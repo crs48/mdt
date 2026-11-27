@@ -75,6 +75,7 @@ function PublicPost({ id }: { id: string }) {
         </figure>
       ))}
       <p className="small">Author signature verified in your browser.</p>
+      {post.metadata.revision ? <p className="small">This signed version references <a href={`/p/${post.metadata.revision.root}`}>an earlier original post</a>. The signature alone does not verify the full revision history.</p> : null}
       <details>
         <summary>Signed document</summary>
         <p className="small">

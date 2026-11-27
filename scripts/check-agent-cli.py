@@ -95,6 +95,30 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
         watched = call(root, 'watch', '--publish-outbox', '--account', account, '--once')['data']['processed']
         assert len(watched) == 1 and watched[0]['ok']
         assert call(root, 'index', 'rebuild')['data']['public'] == 4
+        original = portable['post']['id']
+        left = call(root, 'revise', original, '-', '--idempotency-key', 'edit-left', stdin='Left revision')['data']['post']
+        assert call(root, 'revise', original, '-', '--idempotency-key', 'edit-left', stdin='Left revision')['data']['replayed']
+        right = call(root, 'revise', original, '-', '--idempotency-key', 'edit-right', stdin='Right revision')['data']['post']
+        assert len(call(root, 'history', original)['data']['heads']) == 2
+        merged = call(root, 'revise', left['id'], '-', '--parent', right['id'], '--idempotency-key', 'merge', stdin='Merged revision')['data']['post']
+        assert call(root, 'history', original)['data']['heads'] == [merged['id']]
+        editable = Path(call(root, 'draft', 'edit', merged['id'])['data']['path'])
+        editable.write_text(editable.read_text().replace('Merged revision', 'Edited with a portable draft'))
+        final = call(root, 'publish', str(editable), '--literal')['data']['post']
+        assert final['metadata']['revision']['parents'] == [merged['id']]
+        assert call(root, 'publish', str(editable), '--literal')['data']['replayed']
+        assert call(root, 'read', original)['data'] == portable['post']
+        flat = root / 'flat-export'
+        assert call(root, 'library', 'export', str(flat), '--flat')['data']['documents'] == 8
+        for index, file in enumerate(flat.glob('*.mdt')):
+            file.rename(flat / f'arbitrary-{index}.bin')
+        reconstructed = root / 'reconstructed'
+        result = call(reconstructed, 'library', 'import', str(flat))['data']
+        assert result['imported'] == 8 and not result['diagnostics']['invalid'] and result['missing_media'] == 0
+        assert not call(reconstructed, 'query')['data']['posts']
+        assert call(reconstructed, 'history', final['id'], '--include-private')['data']['heads'] == [final['id']]
+        assert call(reconstructed, 'library', 'organize')['data']['original_files_retained']
+        assert call(reconstructed, 'read', final['id'], '--include-private')['data'] == final
     finally:
         daemon.send_signal(signal.SIGINT)
         daemon.communicate(timeout=10)
@@ -102,9 +126,10 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
     for database in ('mdt.sqlite', 'social-graph.sqlite', 'private-contacts.sqlite', 'discovery.sqlite'):
         for suffix in ('', '-wal', '-shm'):
             (root / (database + suffix)).unlink(missing_ok=True)
-    assert call(root, 'status')['data']['library']['posts'] == 4
+    assert call(root, 'status')['data']['library']['posts'] == 8
+    assert call(root, 'history', original)['data']['heads'] == [final['id']]
     assert call(root, 'read', first['id'])['data'] == first
     assert call(root, 'contacts-status')['data']['contacts'] == 1
     assert call(root, 'import-contacts', str(contact))['data']['duplicates'] == 1
     assert len(call(root, 'index', 'rebuild')['data']['rebuilt_indexes']) == 4
-print('PASS: JSON contract, persisted seeding configuration, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, MCP coexistence, TOML drafts/posts/settings, portable bundles, watched publication, and recovery after deleting all local SQLite indexes.')
+print('PASS: JSON contract, running-daemon posting, attachments, idempotency, pagination, signed reads, private contacts, MCP, TOML drafts/settings, bundles, watched publication, signed edits/branches/merges, revision drafts, arbitrary flat filenames, metadata-derived organization, private imports, and recovery after deleting all local SQLite indexes.')

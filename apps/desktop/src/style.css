@@ -987,3 +987,9 @@
     }
   }
 }
+/* Signed versions use the same monochrome controls as the rest of the feed. */
+.revision-panel { margin-block: .5rem; }
+.revision-content { padding: .75rem; border: 1px solid var(--border, currentColor); border-radius: .5rem; }
+.revision-list { list-style: none; padding: 0; margin: .5rem 0; }
+.revision-list li { margin-block: .25rem; }
+.revision-merge { display: flex; align-items: center; gap: .5rem; margin-block: .5rem; font-size: .875rem; }

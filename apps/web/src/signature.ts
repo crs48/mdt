@@ -17,8 +17,32 @@ function fromHex(value: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(value.match(/../g)!, (value) => parseInt(value, 16));
 }
 export async function verify(post: Post) {
+  const version =
+    post.metadata.format === "mdt.post.v1"
+      ? 1
+      : post.metadata.format === "mdt.post.v2"
+        ? 2
+        : undefined;
+  if (!version) throw new Error("Unsupported MDT document format");
+  const revision = post.metadata.revision;
+  if (
+    revision &&
+    (version !== 2 ||
+      !/^[0-9a-f]{64}$/.test(revision.root) ||
+      revision.root === post.id ||
+      !Array.isArray(revision.parents) ||
+      revision.parents.length < 1 ||
+      revision.parents.length > 8 ||
+      revision.parents.some(
+        (id, index) =>
+          !/^[0-9a-f]{64}$/.test(id) ||
+          id === post.id ||
+          (index > 0 && revision.parents[index - 1] >= id),
+      ))
+  )
+    throw new Error("Invalid signed revision metadata");
   const payload = new TextEncoder().encode(
-    `MDT signed post v1\0${canonical({ metadata: post.metadata, body: post.body })}`,
+    `MDT signed post v${version}\0${canonical({ metadata: post.metadata, body: post.body })}`,
   );
   const digest = await crypto.subtle.digest("SHA-256", payload);
   const id = Array.from(new Uint8Array(digest), (byte) =>

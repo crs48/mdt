@@ -29,6 +29,7 @@ import { ConnectedPlatforms } from "./ConnectedPlatforms";
 import { Contacts } from "./Contacts";
 import { CrosspostOptions, SocialDeliveries } from "./Crossposting";
 import { Discovery } from "./Discovery";
+import { Revisions } from "./Revisions";
 const Vibe = lazy(() => import("./Vibe"));
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
@@ -498,6 +499,7 @@ export function App() {
                       </p>
                     ) : null}
                     <Markdown body={post.body} attachments={post.metadata.attachments} />
+                    <Revisions post={post} author={data.author} onSaved={() => refresh()} />
                     {post.metadata.attachments.map((a) => (
                       <div className="media-item" key={a.hash}>
                         {data.media[a.hash] &&

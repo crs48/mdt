@@ -1,9 +1,68 @@
 use crate::{Host, PublishInput};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
 impl Host {
+    pub(crate) async fn revise(
+        &self,
+        parents: Vec<String>,
+        body: String,
+        paths: Vec<PathBuf>,
+        keep_media: bool,
+        key: Option<String>,
+    ) -> Result<Value> {
+        ensure!(
+            paths.len() <= 8 && paths.iter().all(|p| p.is_absolute()),
+            "Choose up to eight absolute attachment paths"
+        );
+        let store = self.store.clone();
+        let attachments = tokio::task::spawn_blocking(move || {
+            paths
+                .iter()
+                .map(|path| store.blobs().import(path))
+                .collect::<Result<Vec<_>>>()
+        })
+        .await??;
+        self.revise_prepared(parents, body, attachments, keep_media, key)
+            .await
+    }
+
+    async fn revise_prepared(
+        &self,
+        mut parents: Vec<String>,
+        body: String,
+        additional: Vec<mdt_core::Attachment>,
+        keep_media: bool,
+        key: Option<String>,
+    ) -> Result<Value> {
+        ensure!(
+            (1..=8).contains(&parents.len())
+                && parents.iter().all(|id| mdt_core::document::valid_id(id)),
+            "Choose one to eight parent IDs"
+        );
+        parents.sort();
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || {
+            use sha2::{Digest,Sha256};
+            let mut media = std::collections::BTreeMap::new();
+            if keep_media {
+                for id in &parents {
+                    for attachment in store.get(id)?.context("Parent post not found")?.metadata.attachments {
+                        media.entry(attachment.hash.clone()).or_insert(attachment);
+                    }
+                }
+            }
+            for attachment in additional { media.entry(attachment.hash.clone()).or_insert(attachment); }
+            let attachments: Vec<_> = media.into_values().collect();
+            let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&json!({"operation":"revise","parents":parents,"body":body,"attachments":attachments}))?));
+            let replayed = if let Some(key) = &key { store.published_request(key,&fingerprint)?.is_some() } else { false };
+            let post = store.revise(parents,body,attachments,key.as_deref().map(|key|(key,fingerprint.as_str())))?;
+            let public = mdt_core::catalog::Catalog::open(store.root())?.document(&post.id,false)?.is_some();
+            Ok(json!({"path":store.post_path(&post.id)?,"post":post,"replayed":replayed,"availability":if public {"public_local"} else {"private_local"},"delivered":false,"crossposted":false,"deliveries":[],"unresolved_mentions":[]}))
+        }).await?
+    }
+
     pub(crate) async fn publish_file(
         &self,
         path: PathBuf,
@@ -17,6 +76,29 @@ impl Host {
             mdt_core::draft::prepare(&path, store.blobs(), &store.identity().public_key())
         })
         .await??;
+        if !draft.parents.is_empty() {
+            ensure!(
+                destinations.is_empty(),
+                "MDT revisions do not edit other platforms"
+            );
+            let root = self
+                .store
+                .get(&draft.parents[0])?
+                .context("Parent post not found")?;
+            ensure!(
+                draft.reply_to == root.metadata.reply_to,
+                "A revision cannot change the original reply context"
+            );
+            return self
+                .revise_prepared(
+                    draft.parents,
+                    draft.body,
+                    draft.attachments,
+                    true,
+                    Some(idempotency_key.unwrap_or(draft.request_id)),
+                )
+                .await;
+        }
         let mut result = self
             .publish(PublishInput {
                 body: draft.body,

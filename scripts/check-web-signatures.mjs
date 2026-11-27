@@ -1,7 +1,7 @@
 // Exercise the browser verifier against the actual Rust CLI's signed documents.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {verify} from '../apps/web/src/signature.ts';
@@ -10,9 +10,17 @@ try {
   const result=JSON.parse(execFileSync('target/debug/mdt',['--profile',profile,'post','--stdin','--literal'],{input:'# Hello 🌎\n\nUnicode: café / 你好 / 𝄞\n\n```mermaid\ngraph LR\n A-->B\n```\n',encoding:'utf8'}));
   assert.equal(result.ok,true);
   const post=result.data.post;
+  assert.equal(post.metadata.format,'mdt.post.v2');
   await verify(post);
+  const revision=JSON.parse(execFileSync('target/debug/mdt',['--profile',profile,'revise',post.id,'-','--idempotency-key','web-revision'],{input:'A new signed version 🌎',encoding:'utf8'})).data.post;
+  await verify(revision);
+  await assert.rejects(verify({...revision,metadata:{...revision.metadata,revision:{...revision.metadata.revision,root:'f'.repeat(64)}}}));
+  const legacyText=readFileSync('crates/mdt-core/tests/fixtures/legacy-post.md','utf8');
+  const boundary=legacyText.indexOf('\n---\n',4);
+  const header=JSON.parse(legacyText.slice(4,boundary));
+  await verify({...header,body:legacyText.slice(boundary+5)});
   await assert.rejects(verify({...post,body:post.body+' changed'}));
   const signature=(post.signature.startsWith('00')?'01':'00')+post.signature.slice(2);
   await assert.rejects(verify({...post,signature}));
-  process.stdout.write('Rust → browser signatures: Unicode document verified; content and signature tampering rejected.\n');
+  process.stdout.write('Rust → browser signatures: v1 legacy file, v2 Unicode post and revision verified; content, ancestry and signature tampering rejected.\n');
 } finally {rmSync(profile,{recursive:true,force:true});}

@@ -128,6 +128,7 @@ fn missing_ancestors_resolve_in_any_order_and_private_edits_do_not_hide_public_v
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("author.key"), [21; 32]).unwrap();
     let store = Store::open(dir.path()).unwrap();
     store
         .import_document(&second.to_markdown().unwrap())
@@ -137,6 +138,7 @@ fn missing_ancestors_resolve_in_any_order_and_private_edits_do_not_hide_public_v
         "pending"
     );
     assert!(store.feed(None, false, None).unwrap().posts.is_empty());
+    assert!(store.make_public(&second.id).is_err());
     store.receive_public(&original).unwrap();
     store
         .import_document(&first.to_markdown().unwrap())
@@ -162,6 +164,16 @@ fn missing_ancestors_resolve_in_any_order_and_private_edits_do_not_hide_public_v
     assert!(catalog.history(&second.id, false, None).is_err());
     assert_eq!(
         catalog.search(Query::default(), true).unwrap().posts[0].id,
+        second.id
+    );
+    // Sharing a child never implicitly publishes its private ancestors.
+    assert!(store.make_public(&second.id).is_err());
+    assert_eq!(store.public_page(0).unwrap().posts.len(), 1);
+    store.make_public(&first.id).unwrap();
+    store.make_public(&second.id).unwrap();
+    assert_eq!(store.public_page(0).unwrap().posts.len(), 3);
+    assert_eq!(
+        catalog.search(Query::default(), false).unwrap().posts[0].id,
         second.id
     );
 }

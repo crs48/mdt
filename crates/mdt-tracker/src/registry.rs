@@ -38,11 +38,13 @@ impl Registry {
             CREATE TABLE IF NOT EXISTS bindings(platform TEXT NOT NULL,account TEXT NOT NULL,author TEXT NOT NULL,alias TEXT,expires INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(platform,account,author));
             CREATE INDEX IF NOT EXISTS binding_alias ON bindings(alias,expires);
             CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,author TEXT NOT NULL,created INTEGER NOT NULL,data TEXT NOT NULL,bytes INTEGER NOT NULL);
+            CREATE VIEW IF NOT EXISTS posts AS SELECT id,data FROM documents;
             CREATE INDEX IF NOT EXISTS documents_created ON documents(created DESC,id DESC);
             CREATE TABLE IF NOT EXISTS media(hash TEXT PRIMARY KEY,manifest TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS documents_author_created ON documents(author,created DESC,id DESC);
             CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED,body,tokenize='unicode61');
             INSERT INTO search(id,body) SELECT id,json_extract(data,'$.body') FROM documents WHERE id NOT IN (SELECT id FROM search);")?;
+        mdt_core::revisions::initialize(&db)?;
         // Migration scans existing rows once. Triggers keep admission checks constant-time.
         let initialized: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='registry_usage')", [], |r| r.get(0))?;
         db.execute_batch("BEGIN;
@@ -268,6 +270,7 @@ impl Registry {
             "INSERT INTO search(id,body) VALUES(?,?)",
             params![post.id, post.body],
         )?;
+        mdt_core::revisions::index(&tx, post)?;
         for attachment in &post.metadata.attachments {
             tx.execute(
                 "INSERT OR IGNORE INTO media VALUES(?,?)",
@@ -307,7 +310,10 @@ impl Registry {
             "d.id IN (SELECT id FROM search WHERE search MATCH ?4)"
         };
         let sql = format!(
-            "SELECT d.data FROM documents d WHERE (d.created,d.id)<(?1,?2) AND (?3 IS NULL OR d.author=?3) AND {predicate} ORDER BY d.created DESC,d.id DESC LIMIT ?5"
+            "SELECT d.data FROM documents d WHERE (d.created,d.id)<(?1,?2) AND (?3 IS NULL OR d.author=?3) AND {predicate}
+            AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=d.id AND n.status='verified')
+            AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=d.id AND n.status='verified')
+            ORDER BY d.created DESC,d.id DESC LIMIT ?5"
         );
         let rows = db
             .prepare(&sql)?

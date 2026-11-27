@@ -10,6 +10,94 @@ fn host(root: &std::path::Path) -> Arc<Host> {
 }
 
 #[tokio::test]
+async fn revision_drafts_and_flat_collections_work_through_the_agent_bridge() {
+    let root = tempfile::tempdir().unwrap();
+    let app = host(root.path());
+    let _server = mdt_api::listen(app.clone()).await.unwrap();
+    let original = app
+        .store
+        .publish("Original agent post".into(), None)
+        .unwrap();
+    let draft = app
+        .call(Request::DraftEdit {
+            id: original.id.clone(),
+            path: None,
+        })
+        .await
+        .unwrap();
+    let path = std::path::PathBuf::from(draft["path"].as_str().unwrap());
+    let text = fs::read_to_string(&path)
+        .unwrap()
+        .replace("Original agent post", "Revised agent post");
+    fs::write(&path, text).unwrap();
+    let publish = || Request::PublishFile {
+        path: path.clone(),
+        idempotency_key: None,
+        resolve_mentions: false,
+        destinations: vec![],
+    };
+    let first = mdt_api::remote(root.path(), &publish())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first["ok"], true, "{first}");
+    let id = first["data"]["post"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        first["data"]["post"]["metadata"]["revision"]["root"],
+        original.id
+    );
+    assert_eq!(app.call(publish()).await.unwrap()["replayed"], true);
+    let history = app
+        .call(Request::History {
+            id: id.clone(),
+            include_private: false,
+            after: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(history["versions"].as_array().unwrap().len(), 2);
+    let destination = root.path().join("flat-export");
+    let exported = app
+        .call(Request::ExportCollection {
+            path: destination.clone(),
+            flat: true,
+            include_private: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(exported["documents"], 2);
+    assert!(destination.join(format!("{id}.mdt")).is_file());
+    let recipient = tempfile::tempdir().unwrap();
+    let other = host(recipient.path());
+    let imported = other
+        .call(Request::ImportCollection { path: destination })
+        .await
+        .unwrap();
+    assert_eq!(imported["imported"], 2);
+    assert!(
+        other
+            .call(Request::History {
+                id: id.clone(),
+                include_private: false,
+                after: None
+            })
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        other
+            .call(Request::History {
+                id: id.clone(),
+                include_private: true,
+                after: None
+            })
+            .await
+            .unwrap()["heads"][0],
+        id
+    );
+}
+
+#[tokio::test]
 async fn ready_outbox_is_opt_in_account_bound_and_idempotent_after_restart() {
     let root = tempfile::tempdir().unwrap();
     let app = host(root.path());

@@ -16,6 +16,7 @@ export type Post = {
     nonce: string;
     reply_to: string | null;
     attachments: Attachment[];
+    revision?: { root: string; parents: string[] };
     source: {
       platform: string;
       account: string;

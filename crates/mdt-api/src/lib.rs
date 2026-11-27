@@ -29,11 +29,46 @@ mod files;
 pub enum Request {
     Status,
     LibraryInfo,
+    ImportCollection {
+        path: PathBuf,
+    },
+    ExportCollection {
+        path: PathBuf,
+        #[serde(default)]
+        flat: bool,
+        #[serde(default)]
+        include_private: bool,
+    },
+    OrganizeLibrary,
+    History {
+        id: String,
+        #[serde(default)]
+        include_private: bool,
+        after: Option<String>,
+    },
+    ReadVersion {
+        id: String,
+        #[serde(default)]
+        include_private: bool,
+    },
+    Revise {
+        parents: Vec<String>,
+        body: String,
+        #[serde(default)]
+        attachments: Vec<PathBuf>,
+        #[serde(default = "yes")]
+        keep_media: bool,
+        idempotency_key: Option<String>,
+    },
     IndexRebuild,
     FilePath {
         id: String,
     },
     DraftNew {
+        path: Option<PathBuf>,
+    },
+    DraftEdit {
+        id: String,
         path: Option<PathBuf>,
     },
     ValidateDraft {
@@ -201,8 +236,72 @@ impl Host {
     }
     pub async fn call(&self, request: Request) -> Result<Value> {
         match request {
+            Request::ImportCollection { path } => {
+                ensure!(path.is_absolute(), "Collection path must be absolute");
+                let store = self.store.clone();
+                Ok(serde_json::to_value(
+                    tokio::task::spawn_blocking(move || store.import_collection(&path)).await??,
+                )?)
+            }
+            Request::ExportCollection {
+                path,
+                flat,
+                include_private,
+            } => {
+                ensure!(path.is_absolute(), "Collection path must be absolute");
+                let store = self.store.clone();
+                Ok(serde_json::to_value(
+                    tokio::task::spawn_blocking(move || {
+                        store.export_collection(&path, flat, include_private)
+                    })
+                    .await??,
+                )?)
+            }
+            Request::OrganizeLibrary => {
+                let store = self.store.clone();
+                let report =
+                    tokio::task::spawn_blocking(move || store.organize_library()).await??;
+                Ok(json!({"report":report,"original_files_retained":true}))
+            }
+            Request::History {
+                id,
+                include_private,
+                after,
+            } => {
+                let root = self.store.root().to_owned();
+                Ok(serde_json::to_value(
+                    tokio::task::spawn_blocking(move || {
+                        Catalog::open(&root)?.history(&id, include_private, after.as_deref())
+                    })
+                    .await??,
+                )?)
+            }
+            Request::ReadVersion {
+                id,
+                include_private,
+            } => {
+                let root = self.store.root().to_owned();
+                Ok(serde_json::to_value(
+                    tokio::task::spawn_blocking(move || {
+                        Catalog::open(&root)?
+                            .document(&id, include_private)?
+                            .context("Post not found")
+                    })
+                    .await??,
+                )?)
+            }
+            Request::Revise {
+                parents,
+                body,
+                attachments,
+                keep_media,
+                idempotency_key,
+            } => {
+                self.revise(parents, body, attachments, keep_media, idempotency_key)
+                    .await
+            }
             Request::LibraryInfo => Ok(
-                json!({"format":"mdt.library.v1","document_format":"mdt.post.v1","profile":self.store.root(),"public_files":self.store.root().join("library"),"private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
+                json!({"format":"mdt.library.v2","document_format":"mdt.post.v2","readable_formats":["mdt.post.v1","mdt.post.v2"],"front_matter":"toml","profile":self.store.root(),"content_files":self.store.root().join("library"),"contains_private_imports":true,"placement":"signed_metadata","legacy_private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
             ),
             Request::IndexRebuild => {
                 let store = self.store.clone();
@@ -232,6 +331,18 @@ impl Host {
                 let file = tokio::task::spawn_blocking(move || store.create_draft(path.as_deref()))
                     .await??;
                 Ok(json!({"path":file,"signed":false,"published":false}))
+            }
+            Request::DraftEdit { id, path } => {
+                ensure!(
+                    path.as_ref().is_none_or(|p| p.is_absolute()),
+                    "Draft path must be absolute"
+                );
+                let store = self.store.clone();
+                let file = tokio::task::spawn_blocking(move || {
+                    store.create_revision_draft(&id, path.as_deref())
+                })
+                .await??;
+                Ok(json!({"path":file,"signed":false,"published":false,"revision":true}))
             }
             Request::ValidateDraft { path } => {
                 ensure!(path.is_absolute(), "Draft path must be absolute");

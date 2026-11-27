@@ -8,6 +8,36 @@ use mdt_tracker::{
 };
 use std::sync::Arc;
 
+#[test]
+fn tracker_cache_converges_on_revision_heads_when_documents_arrive_out_of_order() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("profile")).unwrap();
+    let original = store.publish("Original".into(), None).unwrap();
+    let first = store
+        .revise(vec![original.id.clone()], "First".into(), vec![], None)
+        .unwrap();
+    let second = store
+        .revise(vec![first.id.clone()], "Second".into(), vec![], None)
+        .unwrap();
+    let registry =
+        mdt_tracker::registry::Registry::open(&root.path().join("tracker.sqlite")).unwrap();
+    registry.cache_document(&second).unwrap();
+    assert!(
+        registry
+            .search(Default::default())
+            .unwrap()
+            .posts
+            .is_empty()
+    );
+    registry.cache_document(&original).unwrap();
+    registry.cache_document(&first).unwrap();
+    assert_eq!(
+        registry.search(Default::default()).unwrap().posts,
+        vec![second]
+    );
+    assert_eq!(registry.document(&original.id).unwrap(), original);
+}
+
 #[tokio::test]
 async fn signed_discovery_public_cache_and_media_work_over_http() {
     let data = tempfile::tempdir().unwrap();

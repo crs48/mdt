@@ -3,6 +3,40 @@ use mdt_net::{Node, decode_ticket};
 use std::sync::Arc;
 
 #[tokio::test]
+async fn peers_resolve_revisions_received_before_their_original_and_preserve_history() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let author = Arc::new(Store::open(a.path()).unwrap());
+    let reader = Arc::new(Store::open(b.path()).unwrap());
+    let root = author.publish("Original over QUIC".into(), None).unwrap();
+    let revision = author
+        .revise(
+            vec![root.id.clone()],
+            "Revised over QUIC".into(),
+            vec![],
+            None,
+        )
+        .unwrap();
+    reader.receive_public(&revision).unwrap();
+    assert!(reader.feed(None, false, None).unwrap().posts.is_empty());
+    let source_node = Node::start(author, true).await.unwrap();
+    let reader_node = Node::start(reader.clone(), true).await.unwrap();
+    let result = reader_node
+        .sync(&source_node.ticket().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(result.received, 1);
+    assert_eq!(
+        reader.revision_history(&root.id, None).unwrap().heads,
+        vec![revision.id.clone()]
+    );
+    assert_eq!(reader.feed(None, false, None).unwrap().posts[0], revision);
+    assert_eq!(reader.get(&root.id).unwrap().unwrap(), root);
+    source_node.close().await;
+    reader_node.close().await;
+}
+
+#[tokio::test]
 async fn unavailable_media_does_not_starve_other_files_on_the_same_peer() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();

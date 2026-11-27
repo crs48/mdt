@@ -81,6 +81,30 @@ enum Command {
     },
     /// Locate a retained signed post by content ID.
     Path { id: String },
+    /// Publish an immutable MDT revision. Other platforms are not edited.
+    Revise {
+        id: String,
+        /// Markdown file, or - for stdin.
+        file: PathBuf,
+        /// Additional parent versions to merge.
+        #[arg(long = "parent")]
+        parents: Vec<String>,
+        #[arg(long = "attach")]
+        attachments: Vec<PathBuf>,
+        /// Replace inherited media with only the supplied attachments.
+        #[arg(long)]
+        replace_media: bool,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+    },
+    /// Read signed revision history, including conflicts and missing ancestors.
+    History {
+        id: String,
+        #[arg(long)]
+        include_private: bool,
+        #[arg(long)]
+        after: Option<String>,
+    },
     /// Explicitly consume ready outbox directories for the named account.
     Watch {
         #[arg(long, required = true)]
@@ -289,6 +313,18 @@ enum Command {
 }
 #[derive(Subcommand)]
 enum LibraryCommand {
+    /// Import unordered files; filenames and nesting are ignored. Never publishes.
+    Import { path: PathBuf },
+    /// Export retained versions and media to a new flat or organized directory.
+    Export {
+        path: PathBuf,
+        #[arg(long)]
+        flat: bool,
+        #[arg(long)]
+        include_private: bool,
+    },
+    /// Reconstruct canonical paths without removing original source files.
+    Organize,
     Init {
         path: PathBuf,
         #[arg(long)]
@@ -303,6 +339,7 @@ enum IndexCommand {
 #[derive(Subcommand)]
 enum DraftCommand {
     New { file: Option<PathBuf> },
+    Edit { id: String, file: Option<PathBuf> },
     Validate { file: PathBuf },
 }
 fn absolute(path: PathBuf) -> Result<PathBuf> {
@@ -434,7 +471,78 @@ async fn run(cli: Cli) -> Result<()> {
         .context("No data directory; pass --profile")?;
     let root = absolute(root)?;
     match cli.command {
+        Command::Library {
+            command: Some(LibraryCommand::Import { path }),
+        } => {
+            return request(
+                &root,
+                Request::ImportCollection {
+                    path: absolute(path)?,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Library {
+            command:
+                Some(LibraryCommand::Export {
+                    path,
+                    flat,
+                    include_private,
+                }),
+        } => {
+            return request(
+                &root,
+                Request::ExportCollection {
+                    path: absolute(path)?,
+                    flat,
+                    include_private,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Library {
+            command: Some(LibraryCommand::Organize),
+        } => return request(&root, Request::OrganizeLibrary, false, false).await,
         Command::Library { .. } => return request(&root, Request::LibraryInfo, false, false).await,
+        Command::History {
+            id,
+            include_private,
+            after,
+        } => {
+            return data(Catalog::open(&root)?.history(&id, include_private, after.as_deref())?);
+        }
+        Command::Revise {
+            id,
+            file,
+            mut parents,
+            attachments,
+            replace_media,
+            idempotency_key,
+        } => {
+            parents.push(id);
+            let body = read_input(&file, mdt_core::document::MAX_BODY)?;
+            let attachments = attachments
+                .into_iter()
+                .map(absolute)
+                .collect::<Result<Vec<_>>>()?;
+            return request(
+                &root,
+                Request::Revise {
+                    parents,
+                    body,
+                    attachments,
+                    keep_media: !replace_media,
+                    idempotency_key,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
         Command::Index {
             command: IndexCommand::Rebuild,
         } => return request(&root, Request::IndexRebuild, false, false).await,
@@ -461,6 +569,20 @@ async fn run(cli: Cli) -> Result<()> {
                 &root,
                 Request::ValidateDraft {
                     path: absolute(file)?,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Draft {
+            command: DraftCommand::Edit { id, file },
+        } => {
+            return request(
+                &root,
+                Request::DraftEdit {
+                    id,
+                    path: file.map(absolute).transpose()?,
                 },
                 false,
                 false,
