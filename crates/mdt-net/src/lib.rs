@@ -38,6 +38,19 @@ fn ticket_bytes(info: &PeerInfo) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Sign a transport address without opening a socket (also useful for offline fixtures).
+pub fn encode_ticket(identity: &Identity, info: PeerInfo) -> Result<String> {
+    ensure!(
+        identity.public_key() == info.author,
+        "Ticket signer must match author"
+    );
+    let signature = identity.sign(&ticket_bytes(&info)?);
+    Ok(format!(
+        "mdt1:{}",
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&Ticket { info, signature })?)
+    ))
+}
+
 pub fn decode_ticket(ticket: &str) -> Result<PeerInfo> {
     ensure!(ticket.len() <= 16 * 1024, "Peer ticket too large");
     let raw = URL_SAFE_NO_PAD.decode(
@@ -64,12 +77,14 @@ pub fn decode_ticket(ticket: &str) -> Result<PeerInfo> {
 #[serde(tag = "request", rename_all = "snake_case")]
 enum Request {
     Pull { after: u64 },
+    PullAuthor { author: String, after: u64 },
     Get { id: String },
     Blob { hash: String },
 }
 
 #[derive(Debug, Serialize)]
 pub struct SyncResult {
+    pub author: String,
     pub received: usize,
     pub caught_up: bool,
     pub media_received: usize,
@@ -147,6 +162,12 @@ impl Node {
                                             ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
                                             timeout(TIMEOUT, send.write_all(&bytes)).await??;
                                         }
+                                        Request::PullAuthor {author, after} => {
+                                            let page = tokio::task::spawn_blocking(move || store.public_author_page(&author, after)).await??;
+                                            let bytes = serde_json::to_vec(&page)?;
+                                            ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
+                                            timeout(TIMEOUT, send.write_all(&bytes)).await??;
+                                        }
                                         Request::Get {id} => {
                                             let post=tokio::task::spawn_blocking(move || mdt_core::catalog::Catalog::open(store.root())?.document(&id,false)).await??;
                                             let bytes=serde_json::to_vec(&post)?;
@@ -207,11 +228,7 @@ impl Node {
                 .setting("sync_epoch")?
                 .context("Missing sync epoch")?,
         };
-        let signature = self.store.identity().sign(&ticket_bytes(&info)?);
-        Ok(format!(
-            "mdt1:{}",
-            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&Ticket { info, signature })?)
-        ))
+        encode_ticket(self.store.identity(), info)
     }
 
     pub async fn ready_ticket(&self) -> Result<String> {
@@ -219,7 +236,15 @@ impl Node {
         self.ticket()
     }
 
+    /// Replicate only this peer's author, never its entire replicated library.
     pub async fn sync(&self, ticket: &str) -> Result<SyncResult> {
+        let author = decode_ticket(ticket)?.author;
+        self.sync_author(ticket, &author).await
+    }
+
+    /// Explicitly retrieve an author's feed from any willing replica.
+    pub async fn sync_author(&self, ticket: &str, author: &str) -> Result<SyncResult> {
+        ensure!(mdt_core::document::valid_id(author), "Invalid author");
         let _guard = self
             .sync_lock
             .try_lock()
@@ -229,7 +254,7 @@ impl Node {
             peer.address.id != self.endpoint.id(),
             "This is your own peer ticket"
         );
-        let peer_key = format!("{}:{}", peer.address.id, peer.epoch);
+        let peer_key = format!("{}:{}:author:{}", peer.address.id, peer.epoch, author);
         let connection = timeout(TIMEOUT, self.endpoint.connect(peer.address.clone(), ALPN))
             .await
             .context("Peer connection timed out")??;
@@ -243,12 +268,19 @@ impl Node {
                 let (mut send, mut recv) = timeout(TIMEOUT, connection.open_bi()).await??;
                 timeout(
                     TIMEOUT,
-                    send.write_all(&serde_json::to_vec(&Request::Pull { after: previous })?),
+                    send.write_all(&serde_json::to_vec(&Request::PullAuthor {
+                        author: author.into(),
+                        after: previous,
+                    })?),
                 )
                 .await??;
                 send.finish()?;
                 let bytes = timeout(TIMEOUT, recv.read_to_end(MAX_RESPONSE)).await??;
                 let page: SyncPage = serde_json::from_slice(&bytes)?;
+                ensure!(
+                    page.posts.iter().all(|post| post.metadata.author == author),
+                    "Peer returned posts outside requested author"
+                );
                 let more = page.more;
                 let store = self.store.clone();
                 let key = peer_key.clone();
@@ -257,6 +289,7 @@ impl Node {
                         .await??;
                 if !more {
                     return Ok(SyncResult {
+                        author: author.into(),
                         received,
                         caught_up: true,
                         media_received: 0,
@@ -266,6 +299,7 @@ impl Node {
                 }
             }
             Ok(SyncResult {
+                author: author.into(),
                 received,
                 caught_up: false,
                 media_received: 0,
@@ -276,7 +310,10 @@ impl Node {
         .await;
         if let Ok(result) = &mut result {
             let store = self.store.clone();
-            let missing = tokio::task::spawn_blocking(move || store.missing_media()).await??;
+            let author = author.to_owned();
+            let missing =
+                tokio::task::spawn_blocking(move || store.missing_media_by_author(&author))
+                    .await??;
             let mut budget = 128 * 1024 * 1024u64;
             result.media_pending = missing.len();
             for attachment in missing {

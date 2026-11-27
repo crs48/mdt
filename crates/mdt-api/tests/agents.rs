@@ -78,7 +78,13 @@ async fn agent_posts_reach_peer_with_media() {
         .as_str()
         .unwrap()
         .to_owned();
-    let sync = b.call(Request::Sync { ticket }).await.unwrap();
+    let sync = b
+        .call(Request::Sync {
+            ticket,
+            author: None,
+        })
+        .await
+        .unwrap();
     assert_eq!(sync["received"], 1);
     assert_eq!(sync["media_received"], 1);
     let post = b

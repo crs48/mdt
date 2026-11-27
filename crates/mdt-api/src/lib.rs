@@ -124,6 +124,8 @@ pub enum Request {
     Ticket,
     Sync {
         ticket: String,
+        #[serde(default)]
+        author: Option<String>,
     },
 }
 fn yes() -> bool {
@@ -404,9 +406,14 @@ impl Host {
                 };
                 Ok(json!({"ticket":ticket,"local_only":self.local_only}))
             }
-            Request::Sync { ticket } => Ok(serde_json::to_value(
-                self.node().await?.sync(&ticket).await?,
-            )?),
+            Request::Sync { ticket, author } => {
+                let node = self.node().await?;
+                let result = match author {
+                    Some(author) => node.sync_author(&ticket, &author).await?,
+                    None => node.sync(&ticket).await?,
+                };
+                Ok(serde_json::to_value(result)?)
+            }
         }
     }
 

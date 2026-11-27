@@ -71,7 +71,19 @@ async fn posts_remain_available_from_a_replica_when_author_is_offline() {
     assert_eq!(result.media_pending, 0);
     assert_eq!(node_b.sync(&ticket).await.unwrap().received, 0);
     node_a.close().await;
-    let result = node_c.sync(&node_b.ticket().unwrap()).await.unwrap();
+    // Default synchronization must not transitively copy Bob's replicas.
+    assert_eq!(
+        node_c
+            .sync(&node_b.ticket().unwrap())
+            .await
+            .unwrap()
+            .received,
+        0
+    );
+    let result = node_c
+        .sync_author(&node_b.ticket().unwrap(), &alice.identity().public_key())
+        .await
+        .unwrap();
     assert_eq!(result.received, 66);
     assert_eq!(result.media_received, 1);
     assert_eq!(

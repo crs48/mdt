@@ -269,9 +269,12 @@ enum Command {
     },
     /// Return the ticket of an already running app or daemon.
     Ticket,
-    /// Pull public posts and media from a peer; inspect caught_up and media_pending.
+    /// Pull one author’s public posts and media; defaults to the ticket owner.
     Sync {
         ticket: String,
+        /// Original author to retrieve from this replica.
+        #[arg(long)]
+        author: Option<String>,
         #[arg(long)]
         local_only: bool,
     },
@@ -704,8 +707,12 @@ async fn run(cli: Cli) -> Result<()> {
             .await;
         }
         Command::Ticket => return request(&root, Request::Ticket, false, true).await,
-        Command::Sync { ticket, local_only } => {
-            return request(&root, Request::Sync { ticket }, local_only, false).await;
+        Command::Sync {
+            ticket,
+            author,
+            local_only,
+        } => {
+            return request(&root, Request::Sync { ticket, author }, local_only, false).await;
         }
         other => {
             let host = host(&root, matches!(other, Command::Serve { local_only: true }))?;

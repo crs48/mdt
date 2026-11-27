@@ -131,6 +131,26 @@ impl Store {
             INSERT OR IGNORE INTO usage VALUES(1,0,0);
             CREATE TRIGGER IF NOT EXISTS count_post AFTER INSERT ON posts BEGIN UPDATE usage SET posts=posts+1,bytes=bytes+new.bytes WHERE singleton=1; END;
             PRAGMA user_version=1;")?;
+        // Disposable routing index: seek directly to one author's next public event.
+        // Build once for existing profiles; journal replay maintains it through triggers.
+        let has_author_log: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='public_author_log')", [], |r| r.get(0))?;
+        db.execute_batch("BEGIN;
+            CREATE TABLE IF NOT EXISTS public_author_log(author TEXT NOT NULL,seq INTEGER NOT NULL,post_id TEXT NOT NULL,PRIMARY KEY(author,seq));
+            CREATE TRIGGER IF NOT EXISTS author_log_insert AFTER INSERT ON public_log BEGIN
+                INSERT INTO public_author_log SELECT author,new.seq,new.post_id FROM posts WHERE id=new.post_id;
+            END;
+            CREATE TRIGGER IF NOT EXISTS author_log_delete AFTER DELETE ON public_log BEGIN
+                DELETE FROM public_author_log WHERE author=(SELECT author FROM posts WHERE id=old.post_id) AND seq=old.seq;
+            END;
+            CREATE TRIGGER IF NOT EXISTS author_log_update AFTER UPDATE ON public_log BEGIN
+                DELETE FROM public_author_log WHERE author=(SELECT author FROM posts WHERE id=old.post_id) AND seq=old.seq;
+                INSERT INTO public_author_log SELECT author,new.seq,new.post_id FROM posts WHERE id=new.post_id;
+            END;")?;
+        if !has_author_log {
+            db.execute("INSERT INTO public_author_log SELECT p.author,l.seq,l.post_id FROM public_log l JOIN posts p ON p.id=l.post_id", [])?;
+        }
+        db.execute_batch("COMMIT;")?;
         db.execute(
             "INSERT OR IGNORE INTO settings VALUES('sync_epoch',?)",
             [hex::encode(rand::random::<[u8; 16]>())],
@@ -528,10 +548,29 @@ impl Store {
     }
 
     pub fn missing_media(&self) -> Result<Vec<crate::Attachment>> {
+        self.missing_media_for(None)
+    }
+
+    pub fn missing_media_by_author(&self, author: &str) -> Result<Vec<crate::Attachment>> {
+        ensure!(crate::document::valid_id(author), "Invalid author");
+        self.missing_media_for(Some(author))
+    }
+
+    fn missing_media_for(&self, author: Option<&str>) -> Result<Vec<crate::Attachment>> {
         let db = self.connection()?;
-        let mut query=db.prepare("SELECT DISTINCT a.manifest FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)")?;
+        let sql = match author {
+            Some(_) => {
+                "SELECT DISTINCT a.manifest FROM public_author_log l JOIN attachments a ON a.post_id=l.post_id WHERE l.author=? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author)"
+            }
+            None => {
+                "SELECT DISTINCT a.manifest FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)"
+            }
+        };
+        let mut query = db.prepare(sql)?;
         let mut missing = Vec::new();
-        for row in query.query_map([], |r| r.get::<_, String>(0))? {
+        for row in query.query_map(rusqlite::params_from_iter(author), |r| {
+            r.get::<_, String>(0)
+        })? {
             let attachment: crate::Attachment = serde_json::from_str(&row?)?;
             if !self.blobs.available(&attachment) {
                 missing.push(attachment);
@@ -544,11 +583,28 @@ impl Store {
     }
 
     pub fn public_page(&self, after: u64) -> Result<SyncPage> {
+        self.public_page_for(after, None)
+    }
+
+    pub fn public_author_page(&self, author: &str, after: u64) -> Result<SyncPage> {
+        ensure!(crate::document::valid_id(author), "Invalid author");
+        self.public_page_for(after, Some(author))
+    }
+
+    fn public_page_for(&self, after: u64, author: Option<&str>) -> Result<SyncPage> {
         ensure!(after <= i64::MAX as u64, "Invalid sync cursor");
         let db = self.connection()?;
-        let mut query = db.prepare("SELECT l.seq,p.data FROM public_log l JOIN posts p ON p.id=l.post_id WHERE l.seq>? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) ORDER BY l.seq LIMIT 33")?;
+        let sql = match author {
+            Some(_) => {
+                "SELECT l.seq,p.data FROM public_author_log l JOIN posts p ON p.id=l.post_id WHERE l.author=?2 AND l.seq>?1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author) ORDER BY l.seq LIMIT 33"
+            }
+            None => {
+                "SELECT l.seq,p.data FROM public_log l JOIN posts p ON p.id=l.post_id WHERE l.seq>?1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) AND ?2 IS NULL ORDER BY l.seq LIMIT 33"
+            }
+        };
+        let mut query = db.prepare_cached(sql)?;
         let rows = query
-            .query_map([after as i64], |r| {
+            .query_map(params![after as i64, author], |r| {
                 Ok((r.get::<_, i64>(0)? as u64, r.get::<_, String>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
