@@ -28,7 +28,7 @@ complete post after the original author goes offline.
 pnpm tauri build --debug --bundles app --config apps/desktop/src-tauri/tauri.conf.json
 
 # Core, transport, and integrity checks
-cargo test --locked -p mdt-core -p mdt-net
+cargo test --locked -p mdt-core -p mdt-net -p mdt-social
 cargo clippy --workspace --all-targets -- -D warnings
 pnpm build
 ```
@@ -50,7 +50,13 @@ phone builds, file pickers, lifecycle behavior, and iOS/Android distribution hav
   idempotent replication. Sync is currently manual and pulls from a chosen peer.
 - Native export/import of signed `.md` plus a neighboring `.media` folder. Imported
   files stay local; they do not become public automatically.
-- A CLI for profiles, posting with attachments, verifying, feeds, and peer sync.
+- Browser sign-in adapters for Bluesky and X, automatic resumable history import,
+  and an X archive ZIP importer that includes media. Live account verification
+  requires completing browser sign-in; X also needs a registered public Client ID.
+- Full Bluesky @handles resolve to verified DIDs before new posts are signed.
+  Imported X @usernames use hashed legacy aliases; they are not canonical identities.
+- A CLI for profiles, posts, verification, feeds, peer sync, provider login/import,
+  identity resolution, and legacy alias hashing.
 
 A signature means **this key signed this content**. It is not proof of factual
 truth or a human/social account identity. The prototype stores its private key in
@@ -91,6 +97,14 @@ cargo run -p mdt-cli -- --profile .local/alice serve
 cargo run -p mdt-cli -- --profile .local/bob sync 'mdt1:…'
 
 cargo run -p mdt-cli -- verify exported-post.md
+
+# Install the standalone `mdt` command:
+cargo install --path crates/mdt-cli --locked
+mdt --profile .local/alice login bluesky --handle alice.bsky.social
+mdt --profile .local/alice login x --client-id YOUR_PUBLIC_CLIENT_ID
+mdt --profile .local/alice import-x-archive /path/to/twitter-archive.zip
+mdt --profile .local/alice import-history bluesky
+mdt x-alias Alice
 ```
 
 `serve --local-only` and `sync --local-only` use loopback only, without public
@@ -108,24 +122,28 @@ to the same beta version; component behavior stays in the SDK and MDT owns styli
 Native file dialogs continue to stream attachments through Rust. No shadcn component
 runtime is installed. See [UI conventions](docs/UI.md).
 
-GPUI remains a desktop comparison candidate and Expo an alternative mobile
-client. Neither has been benchmarked against this implementation yet.
+Native Shell has a matched macOS benchmark: lower startup time and memory, with
+additional integration and rendering work required. Tauri + React remains the
+current app. See [measurements and decision](docs/UI_FRAMEWORK_COMPARISON.md).
+GPUI and Expo have not been benchmarked against this implementation.
 
 | Area | Status |
 | --- | --- |
 | Signed Markdown, storage, peer posts and media | Implemented and locally tested |
 | Tauri desktop client | Implemented; macOS is the current validation platform |
 | Tauri mobile | Shared entry point; physical-device validation pending |
-| X/Bluesky OAuth, automatic history import | Planned; no connected-account flow yet |
+| X/Bluesky OAuth, automatic history import | Desktop/CLI adapters and archive import implemented; live account validation pending |
+| Legacy X aliases | Deterministic import references and local OAuth account lookup; peer directory/proof exchange pending |
 | Publish to MDT, X, and Bluesky together | MDT works; provider adapters/previews/queues pending |
 | Tracker, seed, web viewer, public links | Designed; not implemented or deployed |
 | Identity recovery, device delegation, deletion requests | Planned |
 | MDX | Later consideration; initial documents are Markdown |
 
-The product direction remains social sign-in, automatic historical import, and
-posting to all selected platforms. History adapters must preserve dates,
-provenance, threads, and media, report incomplete retrieval, and avoid re-export
-loops. The current `source` storage model is groundwork, not a provider integration.
+Sign-in starts history import automatically. Imports preserve source dates,
+provenance, replies/quotes as original links, long text, and attached media, and
+remain local. X timeline access stops at its provider limit; use the complete
+archive ZIP for older posts. See [provider setup and limits](docs/SOCIAL.md) and
+[identity and alias semantics](docs/IDENTITY.md). Cross-posting is still pending.
 
 Owned domains **mdt.sh** and **mdtweet.com** are reserved for the public app face,
 short links, and a replaceable tracker at `tracker.mdt.sh`. No DNS or hosting was

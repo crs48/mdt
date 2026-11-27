@@ -45,3 +45,23 @@ The current app is an initial local prototype, not a released social network.
 - [x] Existing signed post, Mermaid diagram, math, and verified image still render.
 
 This pass did not repeat the unchanged Rust protocol tests or validate mobile devices.
+
+## Social import, aliases, and monochrome layout
+
+- [x] All 23 core, transport, social, callback, archive, and alias tests pass.
+- [x] Workspace Clippy passes with warnings denied; Rust formatting and production frontend build pass.
+- [x] CLI imports a complete ZIP with an image, repeats with zero duplicates, exports the post, and verifies its signature.
+- [x] CLI resolves the public `bsky.app` handle to its DID and current PDS using live HTTPS discovery.
+- [x] Native invalid-handle sign-in shows a useful error without opening the browser.
+- [x] Native ZIP picker imports one fixture post and one verified image; counts show complete with zero failures.
+- [x] Imported date, literal currency, source attribution, and hashed X alias render in the native feed.
+- [x] Clicking an unknown legacy alias reports unresolved instead of fabricating an account match.
+- [x] Rebuild and launch monochrome social layout at desktop and approximately 390 CSS-pixel widths.
+- [x] Desktop sidebar/timeline and mobile bottom navigation/compose control display correctly; mobile profile navigation works.
+- [x] Existing Markdown, math, Mermaid, signatures, and media still render after the layout change.
+- [ ] Live user consent, provider token refresh, and full authenticated account history import.
+- [ ] Registered MDT X public Client ID and enabled API access.
+- [ ] Physical iOS/Android UI, keyboard, OAuth callbacks, and media validation.
+- [ ] Portable X alias ownership proofs and peer discovery.
+
+The local archive and UI fixtures are synthetic. No real account sign-in or global alias resolution is implied by these checks. Imported media preserves its original colors; application chrome uses only neutral colors.

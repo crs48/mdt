@@ -1,4 +1,4 @@
-import type { ComponentProps, CSSProperties } from "react";
+import type { ComponentProps } from "react";
 import { Button as SdkButton } from "@ui-sdk/react/button";
 import { Avatar as SdkAvatar, AvatarFallback } from "@ui-sdk/react/avatar";
 
@@ -37,16 +37,10 @@ export function Button({
   );
 }
 
-export function Avatar({
-  name,
-  style,
-}: {
-  name: string;
-  style?: CSSProperties;
-}) {
+export function Avatar({ name }: { name: string }) {
   // Adjacent text names the author; don't announce their initial a second time.
   return (
-    <SdkAvatar className="avatar" style={style} aria-hidden="true">
+    <SdkAvatar className="avatar" aria-hidden="true">
       <AvatarFallback>{name.slice(0, 1).toUpperCase() || "M"}</AvatarFallback>
     </SdkAvatar>
   );

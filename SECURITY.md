@@ -20,6 +20,21 @@ MDT is an early prototype, not a security-audited release.
 - The renderer skips HTML, disables trusted KaTeX commands, limits math expansion,
   and uses strict Mermaid settings. SVG diagrams render as images. External image
   references do not fetch automatically. Native APIs are limited to the app window.
+- Desktop OAuth uses bounded loopback callbacks with random state and PKCE. Bluesky
+  uses Jacquard's OAuth/PAR/DPoP implementation with an identity-only grant. X access
+  and refresh tokens are stored in the OS credential store, with no plaintext
+  fallback. This does not change author-key storage described above.
+- Provider discovery and downloads require public HTTPS. DNS answers are checked
+  and pinned to the connection; private addresses and redirects are rejected.
+  Responses, ZIP entries, post counts, and attachment sizes are bounded. Archive
+  JavaScript is parsed as a JSON assignment and never executed or extracted.
+- History imports and their media are local until explicitly shared. Source dates,
+  account IDs, and legacy mention IDs from archives are assertions, not independently
+  authenticated evidence. Missing media prevents committing an incomplete post.
+- An X username hash is a deterministic, enumerable alias key, not anonymization
+  or proof of ownership. Local OAuth account mappings are not portable third-party
+  attestations. Numeric account mismatches and stale local mappings do not resolve;
+  peer alias publication/verification remains unimplemented. See [identity](docs/IDENTITY.md).
 
 There is no hosted MDT service or public reporting inbox configured in this local
 repository yet. Once a public forge is configured, enable private vulnerability

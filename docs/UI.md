@@ -30,3 +30,17 @@ flowchart LR
 
 The SDK is pinned to `0.1.0-beta.17`. Upgrade core and React together and recheck
 native WebKit behavior, keyboard navigation, notifications, and disabled actions.
+
+## Monochrome social layout
+
+Use only black, white, and neutral gray in application chrome. Keep backgrounds
+white, primary actions black, secondary actions outlined, and separators subtle.
+No tinted avatars, colored status accents, gradients, serif display fonts,
+illustrations, or marketing sidebars. User-authored content and attached media
+retain their original content.
+
+Desktop uses a left navigation column, centered timeline, feed tabs, inline
+composer, and compact post rows with an avatar gutter. Mobile uses a sticky page
+header, fixed bottom navigation, and a black compose button above the safe area.
+Use the existing functional reply/export/follow actions; do not add fake like or
+repost controls solely to resemble another network.

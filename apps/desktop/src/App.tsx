@@ -25,6 +25,7 @@ import {
   SegmentedControlItem,
 } from "./components/ui";
 import { Notifications, useNotifications } from "./components/notifications";
+import { ConnectedPlatforms } from "./ConnectedPlatforms";
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
 );
@@ -46,7 +47,8 @@ type IconName =
   | "plus"
   | "arrow"
   | "file"
-  | "check";
+  | "check"
+  | "reply";
 const paths: Record<IconName, string> = {
   feed: "M4 5h16M4 12h16M4 19h10",
   network: "M12 5v6m0 0-7 6m7-6 7 6M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6z",
@@ -56,6 +58,8 @@ const paths: Record<IconName, string> = {
   arrow: "M5 12h14m-6-6 6 6-6 6",
   file: "M6 2h8l4 4v16H6zM14 2v5h4",
   check: "m5 12 4 4L19 6",
+  reply:
+    "M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z",
 };
 function Icon({ name }: { name: IconName }) {
   return (
@@ -152,14 +156,20 @@ export function App() {
   async function publish() {
     clearTimeout(draftTimer.current);
     await draftQueue.current;
-    await invoke("publish", { body, replyTo, attachments });
+    const result = await invoke<{ unresolved: string[] }>("publish", {
+      body,
+      replyTo,
+      attachments,
+    });
     setBody("");
     setAttachments([]);
     setReplyTo(null);
     setPreview(false);
     await refresh();
     setNotice(
-      "Published locally. Your post and attachments are ready to share with peers.",
+      result.unresolved.length
+        ? `Published locally. These Bluesky handles could not be verified and remain plain text: ${result.unresolved.join(", ")}.`
+        : "Published locally. Your post and attachments are ready to share with peers.",
     );
     // Start serving without making local publication depend on connectivity.
     void invoke<string>("peer_ticket")
@@ -225,12 +235,9 @@ export function App() {
           onClick={() => setView("feed")}
           aria-label="MDT home"
         >
-          <span className="brand-mark">m↓</span>
-          <span>
-            mdt<span className="brand-dot">.</span>
-          </span>
+          MDT
         </Button>
-        <div className="sidebar-tag">MARKDOWN TWEET</div>
+        <div className="sidebar-tag">Markdown Tweet</div>
         <nav aria-label="Main navigation">
           {tabs.map((tab) => (
             <Button
@@ -248,24 +255,19 @@ export function App() {
         <Button
           variant="primary"
           className="write-button"
+          aria-label="Write a post"
           onClick={() => {
             setView("feed");
             setPreview(false);
             setTimeout(() => editor.current?.focus(), 0);
           }}
         >
-          <Icon name="plus" /> Write a post
+          <Icon name="plus" /> <span>New post</span>
         </Button>
         <div className="sidebar-bottom">
           <div className="network-status">
-            <span className="dot" />{" "}
-            {ticket ? "Peer sharing is on" : "Local-first. Yours."}
+            <span className="dot" /> {ticket ? "Peer sharing on" : "Local mode"}
           </div>
-          <p>
-            Words worth keeping.
-            <br />A network worth sharing.
-          </p>
-          <span className="tiny">OPEN SOURCE · MIT · v0.1</span>
         </div>
         <Button className="profile-button" onClick={() => setView("profile")}>
           <Avatar name={data?.name || "M"} />
@@ -276,24 +278,45 @@ export function App() {
         </Button>
       </aside>
 
-      <main>
+      <main className={view === "feed" ? "timeline" : "settings"}>
         <header className="page-header">
           <div>
-            <span className="eyebrow">A LITTLE MORE OPEN</span>
             <h1>
               {view === "feed"
-                ? "Your corner of the internet."
+                ? "Home"
                 : view === "network"
-                  ? "Better, together."
+                  ? "Network"
                   : view === "library"
-                    ? "Your words, portable."
-                    : "An identity you own."}
+                    ? "Library"
+                    : "Profile"}
             </h1>
           </div>
-          <span className="header-badge">mdt / {view}</span>
+          {view === "feed" ? (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => action(() => refresh())}
+            >
+              Refresh
+            </Button>
+          ) : null}
         </header>
         {view === "feed" ? (
           <>
+            <div className="feed-tabs">
+              <SegmentedControl
+                aria-label="Feed filter"
+                value={following ? "following" : "all"}
+                onValueChange={(value) => setFollowing(value === "following")}
+              >
+                <SegmentedControlItem value="all">
+                  Your feed
+                </SegmentedControlItem>
+                <SegmentedControlItem value="following">
+                  Following
+                </SegmentedControlItem>
+              </SegmentedControl>
+            </div>
             <section className="composer" aria-label="New post">
               <div className="composer-heading">
                 <Avatar name={data?.name || "M"} />
@@ -324,9 +347,7 @@ export function App() {
                     value={body}
                     disabled={busy}
                     onValueChange={setBody}
-                    placeholder={
-                      "A thought, a sketch, a little discovery…\n\nMake it yours with Markdown."
-                    }
+                    placeholder={"Write a post in Markdown…"}
                   />
                 </TabsPanel>
                 <TabsPanel value="preview" className="preview">
@@ -384,38 +405,12 @@ export function App() {
                 </Button>
               </div>
             </section>
-            <div className="feed-tabs">
-              <SegmentedControl
-                aria-label="Feed filter"
-                value={following ? "following" : "all"}
-                onValueChange={(value) => setFollowing(value === "following")}
-              >
-                <SegmentedControlItem value="all">
-                  Your feed
-                </SegmentedControlItem>
-                <SegmentedControlItem value="following">
-                  Following
-                </SegmentedControlItem>
-              </SegmentedControl>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => action(() => refresh())}
-              >
-                Refresh
-              </Button>
-            </div>
             <div className="feed">
               {data?.feed.posts.length ? (
                 data.feed.posts.map((post) => (
                   <article className="post" key={post.id}>
                     <div className="post-heading">
-                      <Avatar
-                        name={post.metadata.name}
-                        style={{
-                          background: `#${post.metadata.author.slice(0, 6)}22`,
-                        }}
-                      />
+                      <Avatar name={post.metadata.name} />
                       <div>
                         <strong>{post.metadata.name}</strong>
                         <span className="post-key" title={post.metadata.author}>
@@ -432,6 +427,12 @@ export function App() {
                         ).toLocaleDateString(undefined, {
                           month: "short",
                           day: "numeric",
+                          year:
+                            new Date(
+                              post.metadata.created_at * 1000,
+                            ).getFullYear() !== new Date().getFullYear()
+                              ? "numeric"
+                              : undefined,
                         })}
                       </time>
                     </div>
@@ -505,14 +506,14 @@ export function App() {
                           window.scrollTo({ top: 0, behavior: "smooth" });
                         }}
                       >
-                        Reply
+                        <Icon name="reply" /> Reply
                       </Button>
                       <Button
                         variant="ghost"
                         disabled={busy}
                         onClick={() => action(() => exportPost(post))}
                       >
-                        Export .md
+                        <Icon name="file" /> Export
                       </Button>
                       {post.metadata.author !== data.author ? (
                         <Button
@@ -549,7 +550,6 @@ export function App() {
                 ))
               ) : (
                 <section className="empty">
-                  <span className="empty-symbol">✳</span>
                   <h2>A small beginning.</h2>
                   <p>
                     Write your first post, or connect with a friend.
@@ -580,7 +580,6 @@ export function App() {
 
         {view === "network" ? (
           <section className="panel">
-            <span className="section-number">01 / CONNECT</span>
             <h2>A direct line to your people.</h2>
             <p>
               Exchange a peer ticket to sync public posts and their attachments.
@@ -660,8 +659,7 @@ export function App() {
 
         {view === "library" ? (
           <section className="panel">
-            <span className="section-number">02 / KEEP</span>
-            <h2>A post is a document.</h2>
+            <h2>Export and import</h2>
             <p>
               Export any post as signed Markdown. Its images, videos, and files
               are saved beside it in a matching <code>.media</code> folder. Keep
@@ -700,8 +698,7 @@ export function App() {
 
         {view === "profile" ? (
           <section className="panel">
-            <span className="section-number">03 / YOU</span>
-            <h2>Your name. Your signature.</h2>
+            <h2>Profile details</h2>
             <Field>
               <FieldLabel>Display name</FieldLabel>
               <Input
@@ -739,61 +736,14 @@ export function App() {
               in development.
             </p>
             <Separator />
-            <h3>Connected platforms</h3>
-            <p>
-              X and Bluesky sign-in, history import, and cross-posting are
-              planned. This build publishes to MDT.
-            </p>
-            <div className="provider-row">
-              <span>𝕏 &nbsp; Twitter / X</span>
-              <span className="pill">Coming next</span>
-            </div>
-            <div className="provider-row">
-              <span>☁ &nbsp; Bluesky</span>
-              <span className="pill">Coming next</span>
-            </div>
+            <ConnectedPlatforms
+              onChanged={refresh}
+              onError={setError}
+              onNotice={setNotice}
+            />
           </section>
         ) : null}
-        <footer className="page-footer">
-          <span>Small files. Open possibilities.</span>
-          <span>mdt.sh ↗</span>
-        </footer>
       </main>
-      <aside className="rightbar">
-        <div className="field-note">
-          <span className="eyebrow">THE FIELD NOTES</span>
-          <div className="note-illustration">
-            <span>hello, world.</span>
-            <i>↗</i>
-          </div>
-          <h2>
-            Good ideas
-            <br />
-            deserve to travel.
-          </h2>
-          <p>
-            Plain Markdown. Verifiable signatures. Shared directly, with the
-            files that belong to them.
-          </p>
-          <div className="note-rule" />
-          <span className="tiny">YOURS TO WRITE. YOURS TO KEEP.</span>
-        </div>
-        <div className="right-detail">
-          <span className="eyebrow">MADE FOR THE OPEN WEB</span>
-          <p>
-            MDT is independent, open-source software. There’s no central feed to
-            ask permission from.
-          </p>
-          <div className="mini-stats">
-            <span>
-              <strong>01</strong> signed document
-            </span>
-            <span>
-              <strong>∞</strong> possible connections
-            </span>
-          </div>
-        </div>
-      </aside>
       <Notifications toaster={toaster} />
     </div>
   );

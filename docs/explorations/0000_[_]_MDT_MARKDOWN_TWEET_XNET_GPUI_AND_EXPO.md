@@ -818,6 +818,10 @@ by putting Markdown into an arbitrary short-note event.
 
 ## Implementation checklist
 
+Later identity refinement: Bluesky remains canonical; imported X mentions use
+versioned hashed legacy aliases. See [IDENTITY.md](../IDENTITY.md) for implemented
+local resolution and remaining portable ownership-proof/discovery work.
+
 ### Research completed in this change
 
 - [x] Inspect active xNet networking, post models, profiles, replication, and shell.
@@ -833,13 +837,17 @@ by putting Markdown into an arbitrary short-note event.
 
 ### Gate 0: prove account and history import
 
-- [ ] Implement MDT Bluesky OAuth using a maintained library and native callbacks; verify stable account IDs.
+Implementation is present in the shared Rust service, desktop app, and CLI.
+Live provider consent/refresh and real account history remain unverified; see
+[SOCIAL.md](../SOCIAL.md). Gate 0 is not yet a completed release gate.
+
+- [x] Implement MDT Bluesky OAuth using a maintained library and native callbacks; verify stable account IDs.
 - [ ] Register/configure the X native OAuth client and select a budgeted history-access path.
-- [ ] Implement automatic resumable Bluesky post backfill from the resolved PDS.
-- [ ] Implement automatic X timeline import and full-archive backfill where access permits.
-- [ ] Implement a focused X archive parser as the missing-history fallback, without executing archive JavaScript.
-- [ ] Preserve provenance, dates, threads, long posts, and attachment references; deduplicate overlapping imports.
-- [ ] Show partial/paused/completed import states and let users continue using the app during import.
+- [x] Implement automatic resumable Bluesky post backfill from the resolved PDS.
+- [x] Implement automatic X timeline import and full-archive backfill where access permits.
+- [x] Implement a focused X archive parser as the missing-history fallback, without executing archive JavaScript.
+- [x] Preserve provenance, dates, threads, long posts, and attachment references; deduplicate overlapping imports.
+- [x] Show partial/paused/completed import states and let users continue using the app during import.
 
 ### Gate 1: prove the mobile and transport boundary
 
@@ -849,7 +857,7 @@ by putting Markdown into an arbitrary short-note event.
 - [x] Record an initial reproducible release-core benchmark on this Mac.
 - [ ] Verify rich-media behavior and picker/lifecycle support on physical phones.
 
-- [ ] Establish reference hardware, reproducible datasets, and a release-build performance harness.
+- [x] Establish reference hardware, reproducible datasets, and a release-build performance harness.
 - [x] Create `crates/mdt-core` and a small Tauri React client with desktop/mobile entry points.
 - [x] Define the experiment's event format, separate MDT protocol ID, and bounded peer exchange.
 - [x] Specify canonical signed bytes, embedded proof format, key encoding, and independent signature test vectors.
@@ -862,6 +870,8 @@ by putting Markdown into an arbitrary short-note event.
 - [ ] Decide whether Tauri meets the mobile requirements; record evidence before adopting it.
 
 ### Gate 2: measure and choose clients
+
+- [x] Compare Native Shell 0.7.1 and Tauri with matched macOS release fixtures; retain Tauri for now ([results](../UI_FRAMEWORK_COMPARISON.md)).
 
 - [ ] Compare a focused GPUI composer/feed experiment against Tauri using the same core and datasets.
 - [ ] Test Expo native bindings if Tauri mobile fails a specific required workflow.
