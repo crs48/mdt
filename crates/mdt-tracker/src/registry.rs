@@ -163,7 +163,7 @@ impl Registry {
         Ok(())
     }
     /// Only call after a provider OAuth result or authoritative PDS proof was verified.
-    #[cfg(any(feature = "server", test))]
+    #[cfg(feature = "server")]
     pub(crate) fn bind_verified(&self, binding: &Binding) -> Result<()> {
         AccountQuery {
             platform: binding.platform.clone(),

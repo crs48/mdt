@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-mobile", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "crates/mdt-tracker", "apps/desktop/src-tauri"]
+exclude = ["vendor/n0-dns-resolver"]
 default-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli"]
 resolver = "2"
 
@@ -19,7 +20,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync",
 hex = "0.4"
 rand = "0.8"
 sha2 = "0.10"
-iroh = "=1.4.1"
+iroh = "=1.5.0"
 mdt-core = { path = "crates/mdt-core" }
 mdt-net = { path = "crates/mdt-net" }
 mdt-social = { path = "crates/mdt-social" }
@@ -31,3 +32,8 @@ mdt-tracker = { path = "crates/mdt-tracker" }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# n0-dns-resolver 0.1.1 selects macOS-only SystemConfiguration on iOS.
+# Keep the small iOS dispatch patch local until upstream ships an equivalent.
+[patch.crates-io]
+n0-dns-resolver = { path = "vendor/n0-dns-resolver" }

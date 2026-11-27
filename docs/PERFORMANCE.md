@@ -49,9 +49,11 @@ For 200,000 Zipf-distributed reads, adding 64 already-populated caches to each o
 
 ## Runtime resource policy
 
-See [CLI seeding controls](CLI.md#selective-replication-and-seeding). Auto mode only grants larger serving budgets with detected external power and a declared unmetered network. Battery/unknown conditions use small transfer and connection budgets. Shared byte/request buckets prevent reconnects from acquiring fresh allowances within a running node. Lower power limits affect new admissions and ongoing media transfers; dedicated seeders can explicitly opt into full mode.
+See [CLI seeding controls](CLI.md#selective-replication-and-seeding). Desktop auto mode only grants larger serving budgets with detected external power and a declared unmetered network. Battery/unknown conditions use small transfer and connection budgets. Shared byte/request buckets prevent reconnects from acquiring fresh allowances within a running node. Lower power limits affect new admissions and ongoing media transfers; dedicated seeders can explicitly opt into full mode.
 
-OS-native mobile lifecycle/network-cost integration, automatic replica placement, custody repair, media chunking, independent directory federation/DHT, fair remote admission and adaptive hot-content caches remain unimplemented. A bounded seeder is not yet an archival service.
+Mobile serving now requires current native observations of external power, unmetered Wi-Fi, foreground activity, and power saver being off. See [mobile policy and validation](MOBILE.md).
+
+Automatic replica placement, custody repair, media chunking, independent directory federation/DHT, fair remote admission and adaptive hot-content caches remain unimplemented. A bounded seeder is not yet an archival service.
 
 ## Historical baseline
 

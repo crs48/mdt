@@ -151,7 +151,7 @@ mdt seeding --mode off                          # stop serving; explicit downloa
 mdt seeding --mode full --network unmetered      # explicit provisioning of a dedicated seeder
 ```
 
-The RPC method is `{"method":"seeding","mode":"auto","network":"unmetered"}`; omitted fields retain their existing values. Defaults are `auto` and `unknown`. Network classification is a user declaration, **not automatic detection of Wi-Fi/cellular transitions**. `full` explicitly overrides power detection, but still requires `unmetered` for the larger budget. `auto` uses external-power detection on macOS and Linux; other systems currently report unknown and use light limits. Mobile charging/background integration remains future work.
+The RPC method is `{"method":"seeding","mode":"auto","network":"unmetered"}`; omitted fields retain their existing values. Defaults are `auto` and `unknown`. On desktop, network classification is a user declaration; `full` overrides desktop power detection but still requires `unmetered` for the larger budget. On mobile, fresh native observations of external power, unmetered Wi-Fi, foreground activity, and power saver being off are required regardless of saved settings. Neither `full` nor `unmetered` can bypass those conditions. See [mobile policy](MOBILE.md).
 
 | Serving limit | Light / unknown / battery | Powered auto / explicit full |
 | --- | ---: | ---: |

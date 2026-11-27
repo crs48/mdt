@@ -31,8 +31,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 pnpm build
 ```
 
-The native entry point also supports Tauri mobile project generation. Physical
-phone builds, file pickers, lifecycle behavior, and iOS/Android distribution have
+The native entry point supports Tauri mobile project generation, native power/Wi-Fi
+seeding policy, and mobile file pickers. See [mobile behavior and release checks](docs/MOBILE.md). Physical
+phone builds, full file round trips, and iOS/Android distribution have
 **not yet been validated**. This is not a production release.
 
 ## What works
@@ -133,7 +134,7 @@ GPUI and Expo have not been benchmarked against this implementation.
 | --- | --- |
 | Signed Markdown, storage, peer posts and media | Implemented and locally tested |
 | Tauri desktop client | Implemented; macOS is the current validation platform |
-| Tauri mobile | iOS simulator Rust compilation checked; full app/lifecycle and physical-device validation pending |
+| Tauri mobile | Native power/Wi-Fi policy, mobile file workflows, and shared feature UI; see [validation and remaining release work](docs/MOBILE.md) |
 | X/Bluesky OAuth, automatic history import | Live Bluesky login/history/media/relationships validated; X needs a public OAuth Client ID for live validation |
 | Legacy X aliases | Deterministic import references and local OAuth account lookup; peer directory/proof exchange pending |
 | Publish to MDT, X, and Bluesky together | Previews, atomic outbox and provider media adapters implemented; live provider validation pending |

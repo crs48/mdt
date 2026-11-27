@@ -205,7 +205,7 @@ Local imports stay out of the public log until explicitly shared.
 | Feed page | 50 posts, keyset pagination |
 
 Quota exhaustion stops acceptance with an error. Automatic retention/eviction,
-resumable byte-range media transfers, native mobile background lifecycle,
+resumable byte-range media transfers, mobile background seeding services,
 abuse-resistant distributed discovery, deletion events, and delegated account identity remain
 future work. Bounded tracker discovery, provider lookup and social account adapters are implemented separately. Public iroh relay/discovery services are used in normal mode;
 `--local-only` binds loopback without external discovery or relays.
@@ -239,3 +239,5 @@ Public-feed copies include an excerpt notice. A later full export can create a
 private immutable revision, preserving the original source provenance and
 ancestry. It never automatically publishes that revision, even if its feed-copy
 ancestor was shared. Withdrawn roots cannot be revived by reimport.
+
+Mobile serving additionally requires fresh native power, Wi-Fi, cost, and foreground observations. Saved seeding settings cannot override these requirements. See [mobile policy](MOBILE.md).

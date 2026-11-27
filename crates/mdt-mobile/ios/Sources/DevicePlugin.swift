@@ -13,10 +13,11 @@ final class DevicePlugin: Plugin, UIDocumentPickerDelegate {
     @objc public func exportFile(_ invoke: Invoke) throws {
         let args = try invoke.parseArgs(ExportArgs.self)
         guard exportInvoke == nil else { invoke.reject("An export is already open"); return }
+        guard let presenter = manager.viewController else { invoke.reject("The app is not ready to show the export picker"); return }
         exportInvoke = invoke
         let picker = UIDocumentPickerViewController(forExporting: [URL(fileURLWithPath: args.path)], asCopy: true)
         picker.delegate = self
-        manager.viewController?.present(picker, animated: true)
+        presenter.present(picker, animated: true)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {

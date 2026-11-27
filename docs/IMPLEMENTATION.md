@@ -72,3 +72,11 @@ See [PERFORMANCE.md](PERFORMANCE.md) and the [scale exploration](explorations/00
 - [ ] Add file-history compaction and full-profile backup/restore tooling; current backup uses the documented directory layout.
 
 See [FILES.md](FILES.md) for migration, source/cache boundaries and credential handling.
+
+## Mobile resource policy
+
+- [x] Enforce native charging, unmetered Wi-Fi, power-saver, and foreground requirements for serving.
+- [x] Preserve outgoing sync and the complete shared navigation while seeding is paused.
+- [x] Add mobile document URI handling, native bundle exports, and LAN model support.
+- [x] Link the complete iOS simulator app using compatible interface discovery and DNS libraries.
+- [ ] Complete the [physical-device, Android, and OAuth release checks](MOBILE.md).
