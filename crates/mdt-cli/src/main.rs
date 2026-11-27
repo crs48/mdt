@@ -2,7 +2,20 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use mdt_core::{Document, Store};
 use mdt_net::Node;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+fn read_text(path: &Path, limit: usize) -> Result<String> {
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take((limit + 1) as u64)
+        .read_to_string(&mut text)?;
+    anyhow::ensure!(text.len() <= limit, "Input exceeds the document size limit");
+    Ok(text)
+}
 
 #[derive(Parser)]
 #[command(version, about = "MDT — signed Markdown, shared peer to peer")]
@@ -50,7 +63,7 @@ enum Command {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     if let Command::Verify { file } = &cli.command {
-        let post = Document::from_markdown(&std::fs::read_to_string(file)?)?;
+        let post = Document::from_markdown(&read_text(file, mdt_core::document::MAX_FILE)?)?;
         println!(
             "Verified {}\nAuthor public key: {}",
             post.id, post.metadata.author
@@ -67,9 +80,22 @@ async fn main() -> Result<()> {
             store.set_setting("name", &name)?;
             println!("{}\n{}", store.identity().public_key(), root.display());
         }
-        Command::Post { file, reply_to, attachments } => println!(
+        Command::Post {
+            file,
+            reply_to,
+            attachments,
+        } => println!(
             "{}",
-            store.publish_with_attachments(std::fs::read_to_string(file)?, reply_to, attachments.iter().map(|path|store.blobs().import(path)).collect::<Result<Vec<_>>>()?)?.id
+            store
+                .publish_with_attachments(
+                    read_text(&file, mdt_core::document::MAX_BODY)?,
+                    reply_to,
+                    attachments
+                        .iter()
+                        .map(|path| store.blobs().import(path))
+                        .collect::<Result<Vec<_>>>()?
+                )?
+                .id
         ),
         Command::Feed => println!(
             "{}",
@@ -81,11 +107,20 @@ async fn main() -> Result<()> {
         }
         Command::Import { file } => println!(
             "{}",
-            store.import_document(&std::fs::read_to_string(file)?)?.id
+            store
+                .import_document(&read_text(&file, mdt_core::document::MAX_FILE)?)?
+                .id
         ),
         Command::Serve { local_only } => {
             let node = Node::start(store, local_only).await?;
-            println!("{}", if local_only {node.ticket()?} else {node.ready_ticket().await?});
+            println!(
+                "{}",
+                if local_only {
+                    node.ticket()?
+                } else {
+                    node.ready_ticket().await?
+                }
+            );
             tokio::signal::ctrl_c().await?;
             node.close().await;
         }

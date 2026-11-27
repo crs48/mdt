@@ -1,5 +1,14 @@
 # MDT: a fresh, fast peer-to-peer Markdown social app
 
+> Implementation update (2026-11-26): this exploration is the product direction.
+> The repository now has an MIT-licensed Rust/Tauri prototype with signed posts,
+> local storage, peer exchange, and **media replication**. Attached images, video,
+> and files are part of the post, covered by its signature and served by replicas.
+> See [the implemented protocol](../PROTOCOL.md) and [current README](../../README.md)
+> for exact behavior. Social login, provider import/publishing, hosted discovery,
+> and physical-mobile verification remain incomplete.
+
+
 **Research date:** November 26, 2026 (America/Los_Angeles).
 
 **Status:** research complete; implementation proposed, not started.
@@ -834,13 +843,19 @@ by putting Markdown into an arbitrary short-note event.
 
 ### Gate 1: prove the mobile and transport boundary
 
+- [x] Add an MIT license, contributor instructions, and CI definitions.
+- [x] Sign attachment descriptors and transfer image/video/file bytes by content hash.
+- [x] Verify received media before serving it; replicate media with the author offline.
+- [x] Record an initial reproducible release-core benchmark on this Mac.
+- [ ] Verify rich-media behavior and picker/lifecycle support on physical phones.
+
 - [ ] Establish reference hardware, reproducible datasets, and a release-build performance harness.
-- [ ] Create `crates/mdt-core` and a small Tauri React client with desktop/mobile entry points.
-- [ ] Define the experiment's event format, separate MDT protocol ID, and bounded peer exchange.
-- [ ] Specify canonical signed bytes, embedded proof format, key encoding, and independent signature test vectors.
-- [ ] Save a draft, atomically publish to local storage/outbox, and restart without data loss.
+- [x] Create `crates/mdt-core` and a small Tauri React client with desktop/mobile entry points.
+- [x] Define the experiment's event format, separate MDT protocol ID, and bounded peer exchange.
+- [x] Specify canonical signed bytes, embedded proof format, key encoding, and independent signature test vectors.
+- [x] Save a draft, atomically publish to local storage/outbox, and restart without data loss.
 - [ ] Exchange and verify a post between desktop and a physical phone.
-- [ ] Let a second peer serve that post after the original author closes the app.
+- [x] Let a second peer serve that post after the original author closes the app.
 - [ ] Suspend/resume the phone and switch Wi-Fi/cellular with recoverable sync state.
 - [ ] Test keyboard, selection, IME, safe areas, navigation, and screen-reader use.
 - [ ] Render a post containing prose, code, a Mermaid diagram, and inline/display math on both clients offline.
@@ -883,7 +898,7 @@ by putting Markdown into an arbitrary short-note event.
 These are future implementation checks. None has been run against an MDT app.
 
 - [ ] Modified body, author, reply target, or signature is rejected.
-- [ ] Verify a copied single `.md` offline, with no sidecar, tracker, or account-provider access.
+- [x] Verify a copied single `.md` offline, with no sidecar, tracker, or account-provider access.
 - [ ] Reject duplicate/ambiguous header keys and unauthorized signers; preserve signature validity across allowed header formatting changes.
 - [ ] Distinguish valid signatures, pinned keys, account-link evidence, revoked/stale authorization, and unsigned imports.
 - [ ] Verify attachment hashes and imported-source claims without overstating original authorship evidence.
@@ -920,8 +935,8 @@ These are future implementation checks. None has been run against an MDT app.
 
 ## Next action
 
-Begin with the fresh signed-document core, local outbox, and reproducible
-performance harness, then connect them to the phone-to-desktop experiment.
+The signed-document core, local publication record, attachment replication, and
+initial performance harness now exist. Connect them to the phone-to-desktop experiment.
 Add provider login/history and the independent publishing adapters against their
 actual access configuration. Compare clients on measured workloads, keeping the
 domain crate independent so the UI choice does not force a new network protocol.

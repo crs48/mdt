@@ -5,7 +5,7 @@ The project is a fresh implementation; do not copy code from xNet or introduce i
 crates as dependencies. Prefer small functional transformations and explicit
 state transitions.
 
-Use Node 24+, pnpm 10, and a current stable Rust toolchain. Install the native
+Use Node 24+, pnpm 10, and a Rust 1.97+ toolchain. Install the native
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS.
 
 ```sh

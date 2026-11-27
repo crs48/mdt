@@ -86,3 +86,53 @@ fn imported_files_stay_local_until_explicitly_shared() {
     store.make_public(&post.id).unwrap();
     assert_eq!(store.public_page(0).unwrap().posts.len(), 1);
 }
+
+#[test]
+fn encoded_imports_cannot_exceed_a_peer_frame() {
+    let key = Identity::from_seed([1; 32]);
+    let source = mdt_core::Source {
+        platform: "x".into(),
+        account: "123".into(),
+        post_id: "456".into(),
+        url: "https://x.com/i/status/456".into(),
+        created_at: "2026-01-01".into(),
+    };
+    assert!(
+        Document::create(
+            &key,
+            "Importer",
+            "\u{0001}".repeat(256 * 1024),
+            None,
+            Some(source)
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn keyset_pagination_has_no_gaps_and_follow_filter_is_explicit() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let key = Identity::from_seed([2; 32]);
+    for i in 0..101 {
+        let post = Document::create(&key, "Friend", format!("Post {i}"), None, None).unwrap();
+        store.import_document(&post.to_markdown().unwrap()).unwrap();
+    }
+    assert!(store.feed(None, true, None).unwrap().posts.is_empty());
+    store.follow(&key.public_key(), "Friend", true).unwrap();
+    let mut ids = std::collections::HashSet::new();
+    let mut cursor = None;
+    loop {
+        let page = store.feed(cursor, true, None).unwrap();
+        for post in page.posts {
+            assert!(ids.insert(post.id));
+        }
+        cursor = page.next;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(ids.len(), 101);
+    store.block(&key.public_key()).unwrap();
+    assert!(store.feed(None, false, None).unwrap().posts.is_empty());
+}

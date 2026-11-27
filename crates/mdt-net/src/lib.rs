@@ -151,9 +151,12 @@ impl Node {
                                                 let attachment=store.public_attachment(&hash)?.context("Attachment is not public")?;
                                                 ensure!(store.blobs().available(&attachment),"Media unavailable");
                                                 store.blobs().path(&hash)
-                                            }).await??;
-                                            let mut file=tokio::fs::File::open(path).await?;
-                                            timeout(Duration::from_secs(90),tokio::io::copy(&mut file,&mut send)).await??;
+                                            }).await?;
+                                            // An unavailable blob ends only this stream. Other
+                                            // attachments may be present on the same replica.
+                                            if let Ok(path)=path && let Ok(mut file)=tokio::fs::File::open(path).await {
+                                                timeout(Duration::from_secs(90),tokio::io::copy(&mut file,&mut send)).await??;
+                                            }
                                         }
                                     }
                                     send.finish()?;

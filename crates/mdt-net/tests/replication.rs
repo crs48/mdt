@@ -3,6 +3,41 @@ use mdt_net::{Node, decode_ticket};
 use std::sync::Arc;
 
 #[tokio::test]
+async fn unavailable_media_does_not_starve_other_files_on_the_same_peer() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let source = Arc::new(Store::open(a.path()).unwrap());
+    let reader = Arc::new(Store::open(b.path()).unwrap());
+    for (name, content) in [("first.txt", "first file"), ("second.txt", "second file")] {
+        let path = a.path().join(name);
+        std::fs::write(&path, content).unwrap();
+        source
+            .publish_with_attachments(
+                content.into(),
+                None,
+                vec![source.blobs().import(&path).unwrap()],
+            )
+            .unwrap();
+    }
+    reader
+        .ingest_page("staged-text", 0, &source.public_page(0).unwrap())
+        .unwrap();
+    let first = reader.missing_media().unwrap().remove(0);
+    std::fs::remove_file(source.blobs().path(&first.hash).unwrap()).unwrap();
+    let source_node = Node::start(source, true).await.unwrap();
+    let reader_node = Node::start(reader.clone(), true).await.unwrap();
+    let result = reader_node
+        .sync(&source_node.ticket().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(result.media_received, 1);
+    assert_eq!(result.media_pending, 1);
+    assert_eq!(reader.missing_media().unwrap(), vec![first]);
+    source_node.close().await;
+    reader_node.close().await;
+}
+
+#[tokio::test]
 async fn posts_remain_available_from_a_replica_when_author_is_offline() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();

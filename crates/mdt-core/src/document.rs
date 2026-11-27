@@ -186,6 +186,11 @@ impl Document {
             metadata: &self.metadata,
             body: &self.body,
         })?);
+        // JSON escaping can expand a short imported body beyond a peer frame.
+        ensure!(
+            bytes.len() <= MAX_FILE - 1024,
+            "Encoded document exceeds the wire limit"
+        );
         Ok(bytes)
     }
 

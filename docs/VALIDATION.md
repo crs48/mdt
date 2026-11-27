@@ -1,0 +1,36 @@
+# Prototype validation — 2026-11-26
+
+Local platform: Apple M1 Max, macOS 26.7. No mobile or other desktop-platform
+result is implied by this record. CI definitions are committed; hosted CI has
+not run because this checkout has no configured remote.
+
+- [x] Rust core and network integration tests pass (10 tests).
+- [x] Workspace Clippy, including all targets, passes with warnings denied.
+- [x] Rust formatting and TypeScript checks pass.
+- [x] Production frontend assets build, with Markdown and Mermaid loaded on demand.
+- [x] Tauri packages a standalone macOS `.app` using the debug Rust profile.
+- [x] Launch the packaged app through the native UI without a Vite server.
+- [x] Edit a profile name, compose a post, and preview Markdown, Mermaid, and math.
+- [x] Attach a PNG through the native picker and publish it with the signed post.
+- [x] Display the local image and verified-signature state in the native feed.
+- [x] Export signed Markdown and an adjacent media directory through the native UI.
+- [x] Verify that exported `.md` offline using the Rust CLI.
+- [x] Independently verify the exported JCS payload, SHA-256 ID, and Ed25519
+  signature with Node/OpenSSL; reject a changed payload.
+- [x] Independently hash the exported PNG and compare it byte for byte to the source.
+- [x] Three loopback peers exchange 66 posts and an attachment across page boundaries;
+  a replica serves the original document and bytes after the author disconnects.
+- [x] Repeated peer sync adds zero duplicate posts.
+- [x] A missing file does not prevent downloading other available files from the same peer.
+- [x] Invalid signature batches never advance a saved cursor.
+- [x] Tampered media and path-traversal hashes are rejected; draft-only media is not served.
+- [x] Profile locking, restart persistence, atomic publication, and draft clearing work.
+- [x] Keyset pagination covers 101 posts without gaps; follow and block filters work.
+- [x] Excessive JSON-escaping expansion cannot create an unsendable imported document.
+- [x] Record the initial [release-core performance baseline](PERFORMANCE.md).
+
+Remaining release gates include physical-phone behavior, cross-network direct and
+relay tests, interrupted-video transfers, native video codec coverage, accessibility
+with assistive technology, multi-device identities, account-provider integrations,
+tracker/gateway hosting, installer signing/notarization, and security review.
+The current app is an initial local prototype, not a released social network.

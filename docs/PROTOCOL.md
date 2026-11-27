@@ -1,0 +1,114 @@
+# MDT experimental protocol v1
+
+This describes the implemented prototype. It is not a finalized interoperable
+standard. The earlier exploration contains longer-term designs that are not yet
+implemented, including device delegation and account proofs.
+
+## Signed Markdown
+
+A document is UTF-8: `---` plus LF, a JSON header, LF plus `---` plus LF, and the
+exact Markdown body. JSON is a deliberately restricted YAML subset. Arbitrary
+YAML, duplicate/unknown fields, aliases, and executable tags are rejected.
+Whitespace inside the header may change. Body bytes must not change, including
+line endings, trailing spaces, and Unicode normalization.
+
+The header contains `metadata`, `id`, and `signature`. Metadata contains:
+
+| Field | Encoding |
+| --- | --- |
+| `format` | `mdt.post.v1` |
+| `author` | Ed25519 public key, 32 bytes as lowercase hex |
+| `name` | Nonblank display name, at most 80 UTF-8 bytes |
+| `created_at` | Integer Unix seconds, at most JavaScript's safe integer limit |
+| `nonce` | 16 random bytes as hex |
+| `reply_to` | Referenced post ID or `null` |
+| `source` | Importer's source attribution or `null`; not an account proof |
+| `attachments` | Array of `{hash, name, mime, size}` descriptors |
+
+Canonical bytes are `MDT signed post v1` followed by a NUL byte, followed by
+RFC 8785 JSON canonicalization of `{metadata, body}`. The ID is SHA-256 of these
+bytes as lowercase hex. The signature is strict Ed25519 over the same bytes,
+encoded as hex. Neither the ID nor signature is included in the signed payload.
+
+Authorship is one key per profile in this version. Changing a name affects future
+documents only. There is no claim that a signature proves factual truth or a
+social account identity. `source` fields are assertions signed by the importer.
+
+## Media belongs to the post
+
+An image, video, or other file is a blob addressed by SHA-256 of its original
+bytes. Its hash, original filename, MIME type, and exact byte length are covered
+by the **post's** signature. Blobs do not need their own author signature.
+The filename is a label; storage and peer requests use only the validated hash.
+No executable or downloaded file is automatically launched.
+
+```mermaid
+sequenceDiagram
+  participant A as Author
+  participant B as Replica
+  participant C as Reader
+  A->>A: Hash media, sign post + manifests
+  B->>A: Pull signed posts
+  A-->>B: Post and attachment descriptors
+  B->>B: Verify post before committing
+  B->>A: Request media by hash
+  A-->>B: Stream file bytes
+  B->>B: Verify size + SHA-256; atomically retain
+  Note over A: Author goes offline
+  C->>B: Pull post and media
+  B-->>C: Same signed document + original files
+  C->>C: Independently verify both
+```
+
+The prototype uses 64 KiB copy/download buffers. Temporary downloads are outside
+the served directory. File commit checks the size and digest before an atomic
+rename. Native text publication requires referenced media to exist locally.
+Receiving text does not require every blob to be reachable: the UI shows missing
+media, and subsequent peer syncs retry it. Sync never substitutes different bytes
+under the same hash. Completed replicas offer both text and media to later peers.
+
+Native export writes `name.md` plus `name.media/<sha256>` for each locally
+available attachment. Keep the folder beside the file when moving it. The single
+`.md` verifies text and attachment **references** offline; verifying attachment
+contents requires the corresponding files. The prototype reports missing files
+in the feed; it does not promise full media retention forever.
+
+## Peer exchange
+
+The iroh ALPN is `mdt/posts/1`. Transport keys are distinct from author signing
+keys. `mdt1:` tickets contain base64url JSON with an endpoint address, author key,
+name, and persistent database epoch; the author signs the typed JSON encoding
+prefixed by `MDT peer ticket v1` and NUL. The ticket signature binds the endpoint
+to that author key, not to a verified human or platform account.
+
+The peer opens a bidirectional QUIC stream, writes a JSON request, and finishes
+its send half. Requests are `{"request":"pull","after":0}` or
+`{"request":"blob","hash":"…"}`. Pull replies are JSON
+`{posts,next,more}`; blob replies are original bytes terminated by stream FIN.
+Only blobs referenced by public, unblocked posts may be served.
+
+Each database has an append-only public log and stable numeric cursor. A cursor
+is scoped to the remote endpoint and database epoch. A whole post batch is
+verified before the insert/cursor transaction commits. Repeated delivery is
+idempotent by content ID. Accepted public posts may be re-offered by that replica.
+Local imports stay out of the public log until explicitly shared.
+
+| Bound | Current value |
+| --- | --- |
+| New body / imported body / `.md` file | 16 / 256 / 300 KiB |
+| Header | 16 KiB |
+| Canonical signed bytes | 299 KiB, including JSON escaping |
+| Attachments | 8; 50 MiB each; 100 MiB total per post |
+| Local post data / media data | 512 MiB each; at most 100,000 posts |
+| Peer ticket / request | 16 KiB / 1 KiB |
+| Response | 600 KiB maximum; pages target 512 KiB and 32 posts |
+| Work per sync | 256 post pages, 100 missing file candidates, 128 MiB media |
+| Incoming connections | 16, maximum 120 seconds each |
+| Network operation timeout | 20 seconds; 90 seconds for one media stream |
+| Feed page | 50 posts, keyset pagination |
+
+Quota exhaustion stops acceptance with an error. Automatic retention/eviction,
+resumable byte-range media transfers, continuous background sync, provider lookup,
+abuse-resistant public discovery, deletion events, and account adapters remain
+future work. Public iroh relay/discovery services are used in normal mode;
+`--local-only` binds loopback without external discovery or relays.

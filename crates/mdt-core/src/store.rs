@@ -433,8 +433,12 @@ impl Store {
             "Invalid peer page"
         );
         ensure!(
-            !page.more || page.next > previous,
+            (!page.more && page.posts.is_empty()) || page.next > previous,
             "Non-advancing peer cursor"
+        );
+        ensure!(
+            serde_json::to_vec(page)?.len() <= 600 * 1024,
+            "Peer page exceeds byte limit"
         );
         for post in &page.posts {
             post.verify()?;

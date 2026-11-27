@@ -174,7 +174,11 @@ async fn node(state: &AppState) -> CommandResult<Arc<Node>> {
 }
 #[tauri::command]
 async fn peer_ticket(state: State<'_, AppState>) -> CommandResult<String> {
-    node(&state).await?.ready_ticket().await.map_err(|e| e.to_string())
+    node(&state)
+        .await?
+        .ready_ticket()
+        .await
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn sync_peer(state: State<'_, AppState>, ticket: String) -> CommandResult<SyncResult> {
