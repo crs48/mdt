@@ -1,6 +1,6 @@
 # Portable MDT files
 
-MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. The core SQLite database is a rebuildable query index. Existing v1 signatures and post IDs remain unchanged.
+MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private file journals and JSON configuration are the system of record. All four local SQLite databases are rebuildable query indexes. Existing v1 signatures and post IDs remain unchanged.
 
 The implemented format is **`mdt.post.v1`**, with JSON front matter. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. General YAML, stable account roots with delegated keys, signed revisions/tombstones, and historical provider evidence remain separate future protocol work.
 
@@ -70,21 +70,30 @@ PROFILE/
 │   └── .ready
 ├── .mdt/
 │   ├── private/imports/<author-key>/posts/YYYY/MM/DD/<post-id>/...
+│   ├── private/state/contacts/    # Private versioned contact records
+│   ├── private/state/social_graph/ # Relationship pages and resumable jobs
+│   ├── private/state/discovery/   # Tracker settings, matches and progress
 │   ├── state/journal/             # Private durable transactions and checksums
 │   ├── state/watch/               # Claims, receipts, processed/failed requests
 │   ├── tmp/                       # Disposable staging
 │   └── quarantine/                # Preserved damaged indexes
-├── blobs/<sha256>                 # Verified media pool
-├── mdt.sqlite                    # Rebuildable core index; WAL/SHM companions
-├── author.key                    # Private signing key; never share
-└── ...                           # Independent provider/contact/discovery state
+├── blobs/<sha256>                 # Verified pool; reconstructable from adjacent media
+├── mdt.sqlite                    # Disposable core projection; WAL/SHM companions
+├── social-graph.sqlite           # Disposable relationship projection
+├── private-contacts.sqlite       # Disposable address-book projection
+├── discovery.sqlite              # Disposable discovery projection
+├── social.json                   # Authoritative provider settings and import progress
+├── vibe-config.json              # Authoritative local AI configuration, when present
+├── vibe-workspace.json           # Authoritative AI workspace, when present
+├── author.key                    # Private signing identity; never share
+└── transport.key                 # Private transport identity, when created
 ```
 
 Dates use signed UTC timestamps; valid v1 dates outside the directory date range use `undated/`. IDs and author keys come from verified document metadata, not from trusting folder names. Each post directory can be copied independently. Files arriving outside the application become visible after `index rebuild` (`index refresh` is an alias for the same full scan).
 
 Library media uses hardlinks to the verified blob pool where supported, with verified copies as a fallback. Treat retained media as immutable: editing a hardlinked file changes all links to those bytes and invalidates its digest. Exports always copy media independently. Fallback copies and exports use additional disk space beyond the blob-pool quota.
 
-The app reads SQLite during normal feed/search operations. It does not traverse the library on every render. Rebuild holds the core writer lock, stages a replacement index, and replaces its contents in one transaction so concurrent WAL readers retain consistent snapshots.
+The app reads SQLite during normal feed/search operations. It does not traverse the library on every render. Explicit document reads, publication retries and peer serving load and verify the signed source file; a missing or damaged source is not replaced by its cached body. File locators are derived index data, so moving a signed file within the retained trees is supported after `index rebuild`. Rebuild holds the core writer lock, stages a replacement index, and replaces its contents in one transaction so concurrent WAL readers retain consistent snapshots.
 
 ## Visibility and recovery
 
@@ -109,9 +118,64 @@ The journal records public visibility, publication order, follows, blocks, name/
 
 Rebuild retains publication request IDs and delivery receipts even when a post file is missing. Retrying that request fails until the file is restored; it never signs another copy. Restart changes interrupted pre-send delivery attempts to `failed` and interrupted sends to `uncertain`. Rebuilding never initiates provider sends. A new peer-sync epoch prevents stale cursors from skipping entries after reconstruction.
 
-Back up `library/` **and `.mdt/`** to retain public/private content and the core local history. Back up signing keys separately and securely. Provider sessions, `social.json`, imported relationship/contact databases and `discovery.sqlite` are independent state; they cannot be recreated from public Markdown. Copying only the public library preserves content, not your signing authority, private preferences or crosspost history.
+Back up `library/` **and `.mdt/`**, drafts/outbox work, and the authoritative JSON configuration files listed above. Keep `author.key` and `transport.key` securely with a complete private profile backup if you intend to retain the same identities. SQLite databases and their WAL/SHM companions are optional caches after migration. Adjacent media can rebuild `blobs/`; if an attachment is missing from every retained post directory, a blob-pool copy or another peer is still needed. Copying only the public library preserves content, not signing authority, private preferences or crosspost history.
+
+OAuth grants, refresh tokens and some provider signing material remain in the OS credential store. A filesystem backup retains their account references, not those secrets; restoring on another device may require signing in again. This does not make SQLite authoritative. `agent-endpoint.json`, locks and temporary files are runtime state and must not be treated as transferable credentials.
 
 Do not publish the whole profile as a Git repository. A repository containing only the public `library/` tree can use `**/post.md -text` in `.gitattributes` to disable automatic line-ending conversion. Never format sealed bodies in place.
+
+## Private records and complete index recovery
+
+Contacts, imported follower/following relationships and device discovery state are retained as private JSON transaction histories:
+
+```text
+.mdt/private/state/<contacts|social_graph|discovery>/
+├── ready.json                    # mdt.state.v1 + collection descriptors and schema hash
+├── head.json                     # Last committed sequence and checksum
+├── transactions/000000/
+│   └── 00000000000000000001.json  # mdt.state.transaction.v1
+└── writer.lock                   # Runtime coordination, not data
+```
+
+Each transaction records its namespace, sequence, previous checksum, and a list of collection upserts/deletes. Collection descriptors specify fields, primary-key fields and JSON columns. JSON columns use `{"json": ...}` to distinguish a structured JSON value from a SQL-null scalar. The checksum is SHA-256 over the JCS canonical transaction object; the outer envelope stores `record` and `checksum`. This is local integrity checking, **not an author signature or a public network format**. No file contains executable SQL; readers apply a fixed collection allowlist.
+
+| Namespace | Collections | Preserved data |
+| --- | --- | --- |
+| `contacts` | `contacts` | Private address-book entries and stable local deduplication IDs |
+| `social_graph` | `jobs`, `edges` | Relationship records, import cursors, generations and completion state |
+| `discovery` | `settings`, `matches`, `cached_posts` | Tracker preferences, verified public bindings, seen notifications, synchronization and cache receipts |
+
+Private email addresses and phone numbers remain private even though their authoritative representation is now JSON. These directories are never included in a post bundle, tracker announcement or public library export.
+
+```mermaid
+sequenceDiagram
+    participant Client as App / agent operation
+    participant Files as Private JSON history
+    participant Cache as SQLite projection
+    Client->>Cache: Validate one bounded transaction
+    Client->>Files: Flush versioned changes and commit head
+    Client->>Cache: Commit derived rows and cursor
+    Note over Files,Cache: On interruption, replay committed files into the cache
+    Client->>Files: Read manifests and complete history for rebuild
+    Files->>Cache: Recreate contacts, graph, and discovery projections
+```
+
+App/daemon startup migrates existing auxiliary databases before treating the profile as file-complete. Migration snapshots existing records in bounded batches and writes `ready.json` last; a temporary `migration.json` marks resumable migration. Existing database files retain their names for compatibility but become disposable. **Open the upgraded app or run `mdt library` once before discarding any legacy databases.** Files cannot restore data that has not yet been migrated.
+
+`mdt index rebuild` / `index refresh` and the `index_rebuild` RPC rebuild all four local projections, returning the usual post report plus `rebuilt_indexes`. A lost index rebuilds when its owning subsystem opens. Corrupt SQLite files are quarantined, then reconstructed from the source files. Missing manifests or corrupt record chains cause an explicit error; the app refuses to silently promote a cache into a new source of truth. Restore damaged source files from backup to recover. Rebuilds do not publish, contact social providers or retry external sends.
+
+Transactions are limited to 32 MiB and histories to four million transactions per namespace, with 1,000 sequence slots per directory. They retain only one bounded transaction in memory during replay. Import pages are batched into one durable record rather than one flushed file per relationship. Large transactions fail atomically before modifying the projection. Histories are append-only; automatic compaction and pruning are not implemented. Keep `ready.json`, `head.json` and every transaction together.
+
+## Editing and moving files
+
+- Edit unsigned drafts or create an explicit ready-outbox request to publish a new signed post.
+- Treat signed post bodies and media as immutable; edits invalidate their signatures/hashes.
+- Run `mdt index refresh` after moving, adding or removing retained signed files. Feed/search caches may remain stale until refresh; explicit reads and peer serving fail if the source is missing or invalid.
+- A moved post remains identified by its signed ID. The rebuilt locator follows `post.md` or `post.mdt` within the public/private retained trees and supports adjacent media at the new location.
+- Public visibility and local intent live in the private journal. Copying a document into a public-looking folder alone does not authorize publication, crossposting or plugin execution.
+- Use CLI/RPC operations to modify private state. Editing a sealed transaction in place breaks its checksum chain; this is not a general editable JSON configuration directory.
+
+The source of truth is therefore the **complete file layout**, not one public Markdown file containing every private account detail. Public posts remain independently readable and portable. The public tracker's SQLite database remains a disposable network cache of expiring claims and authorized public copies; it does not establish authorship or replace participating libraries.
 
 ## Bundles
 
@@ -148,6 +212,6 @@ A writer with access to an enabled outbox has publishing authority for its confi
 
 ## Validation and performance
 
-Automated tests cover legacy migration, fresh-profile reconstruction, journal/index interruption, missing/tampered documents, preserved idempotency and uncertain deliveries, bundle path/duplicate checks, account-bound drafts, and ready-queue retries. `scripts/check-agent-cli.py` exercises these workflows against the actual CLI and a running local daemon.
+Automated tests cover legacy migration, recovery after deleting all four SQLite indexes and the blob pool, private contact deduplication, relationship-import progress, discovery preferences, journal/index interruption, corrupt caches, missing source manifests, moved/missing/tampered documents, preserved idempotency and uncertain deliveries, bundle path/duplicate checks, account-bound drafts, and ready-queue retries. `scripts/check-agent-cli.py` exercises these workflows against the actual CLI and a running local daemon.
 
-A local optimized build on the development Mac measured 1,000 short text posts: 47.4 seconds to create and durably flush individually, 0.76 seconds to rebuild, and 7 milliseconds for 100 first-page matching queries. This is a small synthetic, warm-cache run without media, not a mobile or network throughput claim. Per-post flush cost is material for bulk imports. Rebuild stores file paths rather than all document bodies in memory, and its disposable staging database avoids per-record disk flushes. Larger-scale and mobile runtime benchmarks remain to be done.
+The earlier local file-store benchmark measured 1,000 short text posts: 47.4 seconds to create and durably flush individually, 0.76 seconds to rebuild, and 7 milliseconds for 100 first-page matching queries. See [PERFORMANCE.md](PERFORMANCE.md) for the later scaling measurements; those predate the auxiliary-record and source-read changes described here. This is a small synthetic, warm-cache run without media, not a mobile or network throughput claim. Per-post flush cost is material for bulk imports. Rebuild stores file paths rather than all document bodies in memory, and its disposable staging database avoids per-record disk flushes. Larger-scale and mobile runtime benchmarks remain to be done.

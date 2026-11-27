@@ -56,3 +56,15 @@ See [FILES.md](FILES.md), the [implementation plan](plans/portable-files/README.
 - [ ] Validate physical mobile power/network/lifecycle behavior and multi-host load at scale.
 
 See [PERFORMANCE.md](PERFORMANCE.md) and the [scale exploration](explorations/0002_[_]_SCALING_MDT_TO_BILLIONS_OF_PEERS.md). The model is not a live billion-peer validation.
+
+
+## Filesystem as the system of record
+
+- [x] Retain signed post files, adjacent media, private core history and JSON configuration as authoritative state.
+- [x] Migrate private contacts, social graph and discovery databases to versioned file records with disposable projections.
+- [x] Restore all four local indexes, identity, media and private import state without any SQLite backup.
+- [x] Verify source files for explicit reads/serving; rebuild locators after folder moves.
+- [x] Fail explicitly on damaged source manifests/history and preserve corrupt database caches for inspection.
+- [ ] Add file-history compaction and full-profile backup/restore tooling; current backup uses the documented directory layout.
+
+See [FILES.md](FILES.md) for migration, source/cache boundaries and credential handling.
