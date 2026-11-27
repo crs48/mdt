@@ -3,7 +3,7 @@ use crate::{Attachment, Document, FeedCursor, Source};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,7 +39,7 @@ pub struct Stats {
     pub includes_private: bool,
 }
 
-pub struct Catalog(Connection);
+pub struct Catalog(Connection, PathBuf);
 impl Catalog {
     pub fn open(root: &Path) -> Result<Self> {
         let db = Connection::open_with_flags(
@@ -48,7 +48,7 @@ impl Catalog {
         )?;
         db.busy_timeout(std::time::Duration::from_secs(2))?;
         db.execute_batch("PRAGMA query_only=ON;")?;
-        Ok(Self(db))
+        Ok(Self(db, root.into()))
     }
     pub fn search(&self, query: Query, include_private: bool) -> Result<Page> {
         ensure!(query.text.len() <= 512, "Search is limited to 512 bytes");
@@ -114,7 +114,7 @@ impl Catalog {
             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)", params![id,include_private], |r| Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?))).optional()?;
         raw.map(|(raw, public)| {
             Ok(entry(
-                serde_json::from_str(&raw)?,
+                crate::library::indexed_document(&self.1, &self.0, &serde_json::from_str(&raw)?)?,
                 public,
                 crate::document::MAX_IMPORT_BODY,
             ))
@@ -124,7 +124,10 @@ impl Catalog {
     pub fn document(&self, id: &str, include_private: bool) -> Result<Option<Document>> {
         ensure!(crate::document::valid_id(id), "Invalid post ID");
         let raw:Option<String>=self.0.query_row("SELECT data FROM posts p WHERE p.id=?1 AND (?2 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)",params![id,include_private],|r|r.get(0)).optional()?;
-        raw.map(|raw| Ok(serde_json::from_str(&raw)?)).transpose()
+        raw.map(|raw| {
+            crate::library::indexed_document(&self.1, &self.0, &serde_json::from_str(&raw)?)
+        })
+        .transpose()
     }
     pub fn stats(&self, include_private: bool) -> Result<Stats> {
         let (posts,authors,attachments): (i64,i64,i64) = self.0.query_row("SELECT count(*),count(DISTINCT author),coalesce(sum(json_array_length(json_extract(data,'$.metadata.attachments'))),0) FROM posts p

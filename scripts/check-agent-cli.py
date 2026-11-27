@@ -96,8 +96,12 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
         daemon.send_signal(signal.SIGINT)
         daemon.communicate(timeout=10)
     # Losing a cache must not lose posts or create new publication requests.
-    for name in ('mdt.sqlite', 'mdt.sqlite-wal', 'mdt.sqlite-shm'):
-        (root / name).unlink(missing_ok=True)
+    for database in ('mdt.sqlite', 'social-graph.sqlite', 'private-contacts.sqlite', 'discovery.sqlite'):
+        for suffix in ('', '-wal', '-shm'):
+            (root / (database + suffix)).unlink(missing_ok=True)
     assert call(root, 'status')['data']['library']['posts'] == 4
     assert call(root, 'read', first['id'])['data'] == first
-print('PASS: JSON contract, persisted seeding configuration, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, MCP coexistence, portable drafts/bundles, watched publication, and index recovery.')
+    assert call(root, 'contacts-status')['data']['contacts'] == 1
+    assert call(root, 'import-contacts', str(contact))['data']['duplicates'] == 1
+    assert len(call(root, 'index', 'rebuild')['data']['rebuilt_indexes']) == 4
+print('PASS: JSON contract, persisted seeding configuration, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, MCP coexistence, portable drafts/bundles, watched publication, and recovery after deleting all local SQLite indexes.')

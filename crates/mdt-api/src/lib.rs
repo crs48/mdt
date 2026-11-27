@@ -202,13 +202,25 @@ impl Host {
     pub async fn call(&self, request: Request) -> Result<Value> {
         match request {
             Request::LibraryInfo => Ok(
-                json!({"format":"mdt.library.v1","document_format":"mdt.post.v1","profile":self.store.root(),"public_files":self.store.root().join("library"),"private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
+                json!({"format":"mdt.library.v1","document_format":"mdt.post.v1","profile":self.store.root(),"public_files":self.store.root().join("library"),"private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
             ),
             Request::IndexRebuild => {
                 let store = self.store.clone();
-                Ok(serde_json::to_value(
-                    tokio::task::spawn_blocking(move || store.rebuild_index()).await??,
-                )?)
+                let discovery = self.discovery.clone();
+                tokio::task::spawn_blocking(move || {
+                    discovery.rebuild()?;
+                    mdt_social::graph::Graph::open(store.root())?.rebuild()?;
+                    mdt_social::contacts::Contacts::open(store.root())?.rebuild()?;
+                    let mut report = serde_json::to_value(store.rebuild_index()?)?;
+                    report["rebuilt_indexes"] = json!([
+                        "mdt.sqlite",
+                        "social-graph.sqlite",
+                        "private-contacts.sqlite",
+                        "discovery.sqlite"
+                    ]);
+                    Ok(report)
+                })
+                .await?
             }
             Request::FilePath { id } => Ok(json!({"id":id,"path":self.store.post_path(&id)?})),
             Request::DraftNew { path } => {

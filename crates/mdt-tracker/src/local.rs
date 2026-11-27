@@ -4,9 +4,10 @@ use crate::{
     protocol::{AccountQuery, Announcement, Binding, Match, PublicPost},
 };
 use anyhow::{Context, Result, ensure};
+use mdt_core::file_index::{Collection, FileIndex};
 use mdt_core::{Store, now};
 use mdt_social::{Social, graph::Graph};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
@@ -60,23 +61,48 @@ pub struct Snapshot {
     pub busy: bool,
 }
 pub struct Discovery {
-    db: Mutex<Connection>,
+    db: Mutex<FileIndex>,
     busy: tokio::sync::Mutex<()>,
 }
+const COLLECTIONS: &[Collection] = &[
+    Collection {
+        name: "settings",
+        columns: &["key", "value"],
+        keys: 1,
+        json: &["value"],
+    },
+    Collection {
+        name: "matches",
+        columns: &[
+            "author",
+            "data",
+            "first_seen",
+            "last_sync",
+            "seen",
+            "following",
+        ],
+        keys: 1,
+        json: &["data"],
+    },
+    Collection {
+        name: "cached_posts",
+        columns: &["id"],
+        keys: 1,
+        json: &[],
+    },
+];
 impl Discovery {
     pub fn open(root: &Path) -> Result<Self> {
-        let db = Connection::open(root.join("discovery.sqlite"))?;
-        db.busy_timeout(std::time::Duration::from_secs(5))?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+        let db = FileIndex::open(root,"discovery","discovery.sqlite","
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS matches(author TEXT PRIMARY KEY,data TEXT NOT NULL,first_seen INTEGER NOT NULL,last_sync INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0,following INTEGER NOT NULL DEFAULT 0);
-            CREATE TABLE IF NOT EXISTS cached_posts(id TEXT PRIMARY KEY);")?;
+            CREATE TABLE IF NOT EXISTS cached_posts(id TEXT PRIMARY KEY);",COLLECTIONS)?;
         Ok(Self {
             db: Mutex::new(db),
             busy: tokio::sync::Mutex::new(()),
         })
     }
-    fn db(&self) -> Result<MutexGuard<'_, Connection>> {
+    fn db(&self) -> Result<MutexGuard<'_, FileIndex>> {
         self.db
             .lock()
             .map_err(|_| anyhow::anyhow!("Discovery state lock poisoned"))
@@ -84,6 +110,7 @@ impl Discovery {
     fn setting<T: serde::de::DeserializeOwned + Default>(&self, key: &str) -> Result<T> {
         let raw: Option<String> = self
             .db()?
+            .read()?
             .query_row("SELECT value FROM settings WHERE key=?", [key], |row| {
                 row.get(0)
             })
@@ -92,11 +119,17 @@ impl Discovery {
             .unwrap_or_else(|| Ok(T::default()))
     }
     fn save<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
-        self.db()?.execute(
-            "INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            params![key, serde_json::to_string(value)?],
-        )?;
-        Ok(())
+        self.db()?.write(|db| {
+            db.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",params![key,serde_json::to_string(value)?])?;
+            Ok(())
+        })
+    }
+    pub fn rebuild(&self) -> Result<()> {
+        let _guard = self
+            .busy
+            .try_lock()
+            .context("Wait for discovery to finish before rebuilding")?;
+        self.db()?.rebuild()
     }
     pub fn config(&self) -> Result<Config> {
         self.setting("config")
@@ -107,16 +140,16 @@ impl Discovery {
             .try_lock()
             .context("Wait for the current discovery run to finish")?;
         Client::new(&config.url)?;
-        if config.url != self.config()?.url {
-            self.db()?.execute_batch(
-                "DELETE FROM settings; DELETE FROM matches; DELETE FROM cached_posts;",
-            )?;
-        }
-        self.save("config", &config)
+        let reset = config.url != self.config()?.url;
+        self.db()?.write(|db| {
+            if reset {db.execute_batch("DELETE FROM settings; DELETE FROM matches; DELETE FROM cached_posts;")?;}
+            db.execute("INSERT INTO settings VALUES('config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",[serde_json::to_string(&config)?])?;
+            Ok(())
+        })
     }
     pub fn snapshot(&self) -> Result<Snapshot> {
         let db = self.db()?;
-        let rows=db.prepare("SELECT data,seen,first_seen,last_sync FROM matches ORDER BY first_seen DESC,author LIMIT 200")?
+        let rows=db.read()?.prepare("SELECT data,seen,first_seen,last_sync FROM matches ORDER BY first_seen DESC,author LIMIT 200")?
             .query_map([],|row|Ok((row.get::<_,String>(0)?,row.get::<_,bool>(1)?,row.get::<_,i64>(2)?,row.get::<_,i64>(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         drop(db);
         let matches = rows
@@ -149,8 +182,10 @@ impl Discovery {
         self.save("identity_retry_required", &false)
     }
     pub fn mark_seen(&self) -> Result<()> {
-        self.db()?.execute("UPDATE matches SET seen=1", [])?;
-        Ok(())
+        self.db()?.write(|db| {
+            db.execute("UPDATE matches SET seen=1 WHERE seen=0", [])?;
+            Ok(())
+        })
     }
     pub fn client(&self) -> Result<Client> {
         let config = self.config()?;
@@ -348,10 +383,13 @@ impl Discovery {
                         Ok(Ok(result)) => {
                             progress.received += result.received;
                             progress.media_received += result.media_received;
-                            self.db()?.execute(
-                                "UPDATE matches SET last_sync=? WHERE author=?",
-                                params![now() as i64, contact.author],
-                            )?;
+                            self.db()?.write(|db| {
+                                db.execute(
+                                    "UPDATE matches SET last_sync=? WHERE author=?",
+                                    params![now() as i64, contact.author],
+                                )?;
+                                Ok(())
+                            })?;
                         }
                         _ => continue,
                     }
@@ -406,7 +444,7 @@ impl Discovery {
             if post.metadata.author != store.identity().public_key() {
                 continue;
             }
-            let cached: bool = self.db()?.query_row(
+            let cached: bool = self.db()?.read()?.query_row(
                 "SELECT EXISTS(SELECT 1 FROM cached_posts WHERE id=?)",
                 [&post.id],
                 |row| row.get(0),
@@ -430,8 +468,10 @@ impl Discovery {
                     .upload_media(attachment, &store.blobs().path(&attachment.hash)?)
                     .await?;
             }
-            self.db()?
-                .execute("INSERT OR IGNORE INTO cached_posts VALUES(?)", [&post.id])?;
+            self.db()?.write(|db| {
+                db.execute("INSERT OR IGNORE INTO cached_posts VALUES(?)", [&post.id])?;
+                Ok(())
+            })?;
             progress.cached += 1;
         }
         self.save("cache_cursor", &if page.more { page.next } else { 0 })
@@ -449,6 +489,7 @@ impl Discovery {
         }
         let previous: Option<(bool, String)> = self
             .db()?
+            .read()?
             .query_row(
                 "SELECT following,data FROM matches WHERE author=?",
                 [&binding.author],
@@ -468,7 +509,7 @@ impl Discovery {
         } else {
             binding.clone()
         };
-        self.db()?.execute("INSERT INTO matches(author,data,first_seen,following) VALUES(?,?,?,?) ON CONFLICT(author) DO UPDATE SET data=excluded.data,following=max(matches.following,excluded.following)",params![binding.author,serde_json::to_string(&retained)?,now() as i64,following])?;
+        self.db()?.write(|db| {db.execute("INSERT INTO matches(author,data,first_seen,following) VALUES(?,?,?,?) ON CONFLICT(author) DO UPDATE SET data=excluded.data,following=max(matches.following,excluded.following) WHERE matches.data<>excluded.data OR excluded.following>matches.following",params![binding.author,serde_json::to_string(&retained)?,now() as i64,following])?;Ok(())})?;
         if previous.is_none() {
             progress.matched += 1;
         }

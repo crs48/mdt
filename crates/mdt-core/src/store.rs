@@ -118,6 +118,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY,author TEXT NOT NULL,created INTEGER NOT NULL,data TEXT NOT NULL,bytes INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS feed_order ON posts(created DESC,id DESC);
             CREATE INDEX IF NOT EXISTS author_feed ON posts(author,created DESC,id DESC);
+            CREATE TABLE IF NOT EXISTS post_files(post_id TEXT PRIMARY KEY,path TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS public_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,post_id TEXT NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS follows(author TEXT PRIMARY KEY,name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS blocked(author TEXT PRIMARY KEY);
@@ -306,19 +307,25 @@ impl Store {
         );
         ensure!(valid_id(fingerprint), "Invalid request fingerprint");
         let db = self.connection()?;
-        Self::request_in(&db, key, fingerprint)
+        Self::request_in(self.root(), &db, key, fingerprint)
     }
 
-    fn request_in(db: &Connection, key: &str, fingerprint: &str) -> Result<Option<Document>> {
+    fn request_in(
+        root: &Path,
+        db: &Connection,
+        key: &str,
+        fingerprint: &str,
+    ) -> Result<Option<Document>> {
         let row: Option<(String, Option<String>)> = db.query_row("SELECT r.fingerprint,p.data FROM publish_requests r LEFT JOIN posts p ON p.id=r.post_id WHERE r.key=?", [key], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
         row.map(|(saved, raw)| {
             ensure!(
                 saved == fingerprint,
                 "Idempotency key already used for a different request"
             );
-            Ok(serde_json::from_str(&raw.context(
+            let cached = serde_json::from_str(&raw.context(
                 "Previously published file is missing; restore it before retrying this request",
-            )?)?)
+            )?)?;
+            crate::library::indexed_document(root, db, &cached)
         })
         .transpose()
     }
@@ -363,7 +370,7 @@ impl Store {
         let mut db = self.connection()?;
         let tx = db.transaction()?;
         if let Some((key, fingerprint)) = request
-            && let Some(post) = Self::request_in(&tx, key, fingerprint)?
+            && let Some(post) = Self::request_in(self.root(), &tx, key, fingerprint)?
         {
             return Ok(post);
         }
@@ -464,12 +471,14 @@ impl Store {
     }
 
     pub fn get(&self, id: &str) -> Result<Option<Document>> {
-        let raw: Option<String> = self
-            .connection()?
+        let db = self.connection()?;
+        let raw: Option<String> = db
             .query_row("SELECT data FROM posts WHERE id=?", [id], |r| r.get(0))
             .optional()?;
-        raw.map(|raw| serde_json::from_str(&raw).context("Corrupt local post"))
-            .transpose()
+        raw.map(|raw| {
+            crate::library::indexed_document(self.root(), &db, &serde_json::from_str(&raw)?)
+        })
+        .transpose()
     }
 
     pub fn feed(
@@ -560,9 +569,17 @@ impl Store {
 
     pub fn public_attachment(&self, hash: &str) -> Result<Option<crate::Attachment>> {
         let db = self.connection()?;
-        let raw:Option<String>=db.query_row("SELECT a.manifest FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE a.hash=? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 1",[hash],|r|r.get(0)).optional()?;
-        raw.map(|r| serde_json::from_str(&r).map_err(Into::into))
-            .transpose()
+        let raw:Option<String>=db.query_row("SELECT p.data FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE a.hash=? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 1",[hash],|r|r.get(0)).optional()?;
+        raw.map(|raw| {
+            let post =
+                crate::library::indexed_document(self.root(), &db, &serde_json::from_str(&raw)?)?;
+            post.metadata
+                .attachments
+                .into_iter()
+                .find(|attachment| attachment.hash == hash)
+                .context("Attachment absent from authoritative post")
+        })
+        .transpose()
     }
 
     pub fn missing_media(&self) -> Result<Vec<crate::Attachment>> {
@@ -636,7 +653,11 @@ impl Store {
             }
             bytes += raw.len();
             next = seq;
-            posts.push(serde_json::from_str(&raw)?);
+            posts.push(crate::library::indexed_document(
+                self.root(),
+                &db,
+                &serde_json::from_str(&raw)?,
+            )?);
         }
         Ok(SyncPage {
             more: posts.len() < available,

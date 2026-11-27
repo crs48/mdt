@@ -245,3 +245,78 @@ fn corrupt_index_is_quarantined_and_rebuilt_from_retained_files() {
         1
     );
 }
+
+#[test]
+fn signed_files_override_stale_cache_and_missing_files_are_not_served() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let post = store
+        .publish("Authoritative Markdown".into(), None)
+        .unwrap();
+    let path = store.post_path(&post.id).unwrap();
+    let cache = rusqlite::Connection::open(root.path().join("mdt.sqlite")).unwrap();
+    let mut stale = post.clone();
+    stale.body = "Database-only content".into();
+    cache
+        .execute(
+            "UPDATE posts SET data=? WHERE id=?",
+            rusqlite::params![serde_json::to_string(&stale).unwrap(), post.id],
+        )
+        .unwrap();
+    assert_eq!(store.get(&post.id).unwrap().unwrap(), post);
+    let catalog = Catalog::open(root.path()).unwrap();
+    assert_eq!(catalog.document(&post.id, false).unwrap().unwrap(), post);
+    assert_eq!(store.public_page(0).unwrap().posts[0], post);
+    fs::remove_file(&path).unwrap();
+    assert!(store.get(&post.id).is_err());
+    assert!(catalog.document(&post.id, false).is_err());
+    assert!(store.public_page(0).is_err());
+    store.rebuild_index().unwrap();
+    assert!(store.get(&post.id).unwrap().is_none());
+}
+
+#[test]
+fn refreshed_file_locator_follows_moved_signed_files() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let asset = root.path().join("asset.txt");
+    fs::write(&asset, "Late media at the moved location").unwrap();
+    let attachment = store.blobs().import(&asset).unwrap();
+    let post = store
+        .publish_with_attachments("Moved on disk".into(), None, vec![attachment.clone()])
+        .unwrap();
+    let original = store.post_path(&post.id).unwrap();
+    let moved = root.path().join("library/accounts/collected/post.mdt");
+    fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    fs::rename(original, &moved).unwrap();
+    store.rebuild_index().unwrap();
+    assert_eq!(store.get(&post.id).unwrap().unwrap(), post);
+    assert_eq!(store.post_path(&post.id).unwrap(), moved);
+    let adjacent = moved.parent().unwrap().join("media").join(&attachment.hash);
+    if adjacent.exists() {
+        fs::remove_file(&adjacent).unwrap();
+    }
+    fs::remove_file(store.blobs().path(&attachment.hash).unwrap()).unwrap();
+    store.blobs().import(&asset).unwrap();
+    assert!(adjacent.exists());
+    assert_eq!(
+        store
+            .public_author_page(&post.metadata.author, 0)
+            .unwrap()
+            .posts[0],
+        post
+    );
+}
+
+#[test]
+fn missing_file_manifest_cannot_promote_cached_state_to_authority() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    store.publish("A committed file".into(), None).unwrap();
+    drop(store);
+    fs::remove_file(root.path().join(".mdt/state/journal/ready.json")).unwrap();
+    let error = Store::open(root.path())
+        .err()
+        .expect("Missing source manifest must fail");
+    assert!(error.to_string().contains("manifest is missing"));
+}

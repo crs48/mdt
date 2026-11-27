@@ -129,3 +129,109 @@ async fn a_claimed_request_resumes_after_restart_with_its_original_policy() {
     assert_eq!(resumed["processed"][0]["ok"], true);
     assert_eq!(app.store.public_page(0).unwrap().posts.len(), 1);
 }
+
+#[tokio::test]
+async fn filesystem_alone_recovers_all_local_indexes_and_private_state() {
+    use mdt_social::{
+        contacts::Contacts,
+        graph::{Graph, Person},
+    };
+    let root = tempfile::tempdir().unwrap();
+    let app = host(root.path());
+    let author = app.store.identity().public_key();
+    app.store
+        .set_setting("name", "File authority fixture")
+        .unwrap();
+    let media_path = root.path().join("attachment.txt");
+    fs::write(&media_path, "Retained adjacent media").unwrap();
+    let attachment = app.store.blobs().import(&media_path).unwrap();
+    let post = app
+        .store
+        .publish_with_attachments("File-backed post".into(), None, vec![attachment.clone()])
+        .unwrap();
+    let friend = mdt_core::Identity::generate().public_key();
+    app.store.follow(&friend, "Friend", true).unwrap();
+    let vcard = "BEGIN:VCARD\nVERSION:3.0\nUID:private-fixture\nFN:Private Friend\nEMAIL:private@example.test\nTEL:+15551234567\nEND:VCARD\n";
+    {
+        Contacts::open(root.path()).unwrap().import(vcard).unwrap();
+        let mut graph = Graph::open(root.path()).unwrap();
+        let mut job = graph.start("x", "123", "following", false).unwrap();
+        graph
+            .apply(
+                &mut job,
+                &[Person {
+                    id: "456".into(),
+                    handle: "friend".into(),
+                    name: "Friend".into(),
+                    legacy_alias: None,
+                }],
+                Some("next-page".into()),
+            )
+            .unwrap();
+    }
+    app.discovery
+        .configure(mdt_tracker::local::Config {
+            url: "http://127.0.0.1:34567".into(),
+            enabled: false,
+            cache_posts: false,
+            sync_connections: false,
+        })
+        .unwrap();
+    let report = app.call(Request::IndexRebuild).await.unwrap();
+    assert_eq!(report["rebuilt_indexes"].as_array().unwrap().len(), 4);
+    let info = app.call(Request::LibraryInfo).await.unwrap();
+    assert_eq!(info["disposable_indexes"].as_array().unwrap().len(), 4);
+    drop(app);
+    for database in [
+        "mdt.sqlite",
+        "social-graph.sqlite",
+        "private-contacts.sqlite",
+        "discovery.sqlite",
+    ] {
+        for suffix in ["", "-wal", "-shm"] {
+            let path = root.path().join(format!("{database}{suffix}"));
+            if path.exists() {
+                fs::remove_file(path).unwrap();
+            }
+        }
+    }
+    // The verified pool is also derivable from each retained post's adjacent media.
+    fs::remove_dir_all(root.path().join("blobs")).unwrap();
+    let recovered = host(root.path());
+    assert_eq!(recovered.store.identity().public_key(), author);
+    assert_eq!(recovered.store.name().unwrap(), "File authority fixture");
+    assert_eq!(recovered.store.get(&post.id).unwrap().unwrap(), post);
+    assert!(recovered.store.blobs().available(&attachment));
+    assert_eq!(recovered.store.follows().unwrap()[0].author, friend);
+    assert_eq!(
+        Contacts::open(root.path())
+            .unwrap()
+            .summary()
+            .unwrap()
+            .emails,
+        1
+    );
+    assert_eq!(
+        Contacts::open(root.path())
+            .unwrap()
+            .import(vcard)
+            .unwrap()
+            .duplicates,
+        1
+    );
+    let graph = Graph::open(root.path()).unwrap();
+    assert_eq!(
+        graph.jobs().unwrap()[0].cursor.as_deref(),
+        Some("next-page")
+    );
+    assert_eq!(
+        graph.page("x", "123", None, 10).unwrap().connections[0]
+            .person
+            .id,
+        "456"
+    );
+    let config = recovered.discovery.config().unwrap();
+    assert_eq!(config.url, "http://127.0.0.1:34567");
+    assert!(!config.enabled && !config.cache_posts && !config.sync_connections);
+    assert_eq!(recovered.store.public_page(0).unwrap().posts.len(), 1);
+}

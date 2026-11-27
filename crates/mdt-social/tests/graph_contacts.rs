@@ -73,3 +73,71 @@ fn private_vcard_import_is_local_bounded_and_idempotent() {
     assert!(contacts.import("not a contact").is_err());
     assert_eq!(contacts.summary().unwrap().contacts, 1);
 }
+
+#[test]
+fn legacy_contacts_and_social_graph_migrate_then_survive_cache_corruption() {
+    let root = tempfile::tempdir().unwrap();
+    let contacts = rusqlite::Connection::open(root.path().join("private-contacts.sqlite")).unwrap();
+    contacts
+        .execute_batch("CREATE TABLE contacts(id TEXT PRIMARY KEY,data TEXT NOT NULL);")
+        .unwrap();
+    let value = mdt_social::contacts::Contact {
+        uid: Some("legacy".into()),
+        name: "Legacy friend".into(),
+        emails: vec!["legacy@example.test".into()],
+        ..Default::default()
+    };
+    contacts
+        .execute(
+            "INSERT INTO contacts VALUES('legacy',?)",
+            [serde_json::to_string(&value).unwrap()],
+        )
+        .unwrap();
+    drop(contacts);
+    assert_eq!(
+        Contacts::open(root.path())
+            .unwrap()
+            .summary()
+            .unwrap()
+            .contacts,
+        1
+    );
+    let graph = rusqlite::Connection::open(root.path().join("social-graph.sqlite")).unwrap();
+    graph.execute_batch("CREATE TABLE jobs(platform TEXT,account TEXT,direction TEXT,data TEXT,PRIMARY KEY(platform,account,direction));CREATE TABLE edges(platform TEXT,account TEXT,direction TEXT,id TEXT,handle TEXT,name TEXT,alias TEXT,generation INTEGER,PRIMARY KEY(platform,account,direction,id)); INSERT INTO edges VALUES('x','123','followers','456','legacy','Legacy',NULL,1);").unwrap();
+    drop(graph);
+    assert_eq!(
+        Graph::open(root.path())
+            .unwrap()
+            .page("x", "123", None, 10)
+            .unwrap()
+            .connections
+            .len(),
+        1
+    );
+    for name in ["social-graph.sqlite", "private-contacts.sqlite"] {
+        for suffix in ["", "-wal", "-shm"] {
+            let path = root.path().join(format!("{name}{suffix}"));
+            if path.exists() {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+        std::fs::write(root.path().join(name), b"damaged cache").unwrap();
+    }
+    assert_eq!(
+        Contacts::open(root.path())
+            .unwrap()
+            .summary()
+            .unwrap()
+            .contacts,
+        1
+    );
+    assert_eq!(
+        Graph::open(root.path())
+            .unwrap()
+            .page("x", "123", None, 10)
+            .unwrap()
+            .connections
+            .len(),
+        1
+    );
+}

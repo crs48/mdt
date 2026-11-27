@@ -2,6 +2,7 @@
 pub mod catalog;
 pub mod document;
 pub mod draft;
+pub mod file_index;
 pub mod identity;
 mod journal;
 pub mod library;

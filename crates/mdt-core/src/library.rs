@@ -102,6 +102,78 @@ pub fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Atomically retain private JSON configuration, including the directory entry.
+pub fn write_private_json(
+    root: &Path,
+    relative: &Path,
+    value: &impl Serialize,
+    limit: usize,
+) -> Result<()> {
+    let bytes = serde_json::to_vec(value)?;
+    ensure!(bytes.len() <= limit, "Private JSON file exceeds size limit");
+    let path = checked_path(root, relative)?;
+    if let Some(parent) = relative.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        create_directories(root, parent)?;
+    }
+    atomic_write(&path, &bytes, true)
+}
+
+/// The index supplies a locator; signed source bytes supply the returned document.
+pub(crate) fn indexed_document(
+    root: &Path,
+    db: &rusqlite::Connection,
+    cached: &Document,
+) -> Result<Document> {
+    let path = indexed_path(root, db, cached)?;
+    let post = read_post(&path).with_context(|| {
+        format!(
+            "Invalid authoritative post {}; restore it or rebuild the index",
+            path.display()
+        )
+    })?;
+    ensure!(
+        post.id == cached.id,
+        "Source file differs from indexed post ID; rebuild the index"
+    );
+    Ok(post)
+}
+
+fn indexed_path(root: &Path, db: &rusqlite::Connection, post: &Document) -> Result<PathBuf> {
+    use rusqlite::OptionalExtension;
+    let has_paths: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='post_files' AND type='table')",
+        [],
+        |r| r.get(0),
+    )?;
+    if has_paths {
+        let relative: Option<String> = db
+            .query_row(
+                "SELECT path FROM post_files WHERE post_id=?",
+                [&post.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(relative) = relative {
+            let relative = Path::new(&relative);
+            ensure!(
+                relative.starts_with(PUBLIC_ROOT) || relative.starts_with(PRIVATE_ROOT),
+                "Post locator is outside the retained library"
+            );
+            return checked_path(root, relative);
+        }
+    }
+    // Existing v1 projections have canonical paths but predate the locator index.
+    for public in [true, false] {
+        let path = checked_path(root, &relative_path(post, public))?;
+        if path.exists() {
+            return Ok(path);
+        }
+    }
+    anyhow::bail!("Authoritative post file missing; restore it or rebuild the index")
+}
+
 pub fn read_post(path: &Path) -> Result<Document> {
     Document::from_markdown(std::str::from_utf8(&read_bounded(path, MAX_FILE)?)?)
 }
@@ -228,10 +300,21 @@ pub(crate) fn hydrate_media(root: &Path, attachment: &crate::Attachment) -> Resu
     let mut stmt = db.prepare("SELECT p.data FROM posts p JOIN attachments a ON a.post_id=p.id WHERE a.hash=? LIMIT 100000")?;
     for row in stmt.query_map([&attachment.hash], |r| r.get::<_, String>(0))? {
         let post: Document = serde_json::from_str(&row?)?;
+        let mut paths = std::collections::BTreeSet::new();
+        if let Ok(path) = indexed_path(root, &db, &post) {
+            paths.insert(path);
+        }
         for public in [true, false] {
-            let path = checked_path(root, &relative_path(&post, public))?;
+            paths.insert(checked_path(root, &relative_path(&post, public))?);
+        }
+        for path in paths {
             if path.exists() {
-                materialize_media(root, &post, &path)?;
+                let source = read_post(&path)?;
+                ensure!(
+                    source.id == post.id,
+                    "Media source file differs from indexed post"
+                );
+                materialize_media(root, &source, &path)?;
             }
         }
     }
@@ -291,12 +374,7 @@ impl Store {
 
     pub fn post_path(&self, id: &str) -> Result<PathBuf> {
         let post = self.get(id)?.context("Post not found")?;
-        for public in [true, false] {
-            let path = checked_path(self.root(), &relative_path(&post, public))?;
-            if path.exists() {
-                return Ok(path);
-            }
-        }
-        anyhow::bail!("Retained post file is missing; restore it before using this post")
+        let db = self.connection()?;
+        indexed_path(self.root(), &db, &post)
     }
 }

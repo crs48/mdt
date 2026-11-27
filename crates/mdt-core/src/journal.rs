@@ -263,6 +263,7 @@ fn retain_change(
             retained.insert(id.into(), path.clone());
             path
         };
+        db.execute("INSERT INTO post_files VALUES(?,?) ON CONFLICT(post_id) DO UPDATE SET path=excluded.path",params![id,path.to_string_lossy()])?;
         if change.table == "posts" {
             change
                 .values
@@ -361,6 +362,8 @@ fn replay_change(
                 "Noncanonical journal post path"
             );
             Store::insert(db, &post, false)?;
+            let source = documents.and_then(|paths| paths.get(id)).unwrap_or(&path);
+            db.execute("INSERT INTO post_files VALUES(?,?) ON CONFLICT(post_id) DO UPDATE SET path=excluded.path",params![id,source.strip_prefix(root)?.to_string_lossy()])?;
         }
         return Ok(());
     }
@@ -482,7 +485,20 @@ pub(crate) fn initialize(root: &Path, db: &mut Connection) -> Result<()> {
     directory(root)?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS library_cursor(singleton INTEGER PRIMARY KEY,sequence INTEGER NOT NULL,checksum TEXT NOT NULL); INSERT OR IGNORE INTO library_cursor VALUES(1,0,'');")?;
     let marker = root.join(ROOT).join("ready.json");
+    let migration = root.join(ROOT).join("migration.json");
     if !marker.exists() {
+        ensure!(
+            migration.exists() || !root.join(ROOT).join("head.json").exists(),
+            "Library manifest is missing; restore ready.json rather than promoting a cache"
+        );
+        if !migration.exists() {
+            library::atomic_write(
+                &migration,
+                b"{\"format\":\"mdt.library.migration.v1\"}",
+                false,
+            )?;
+        }
+
         // Migration is repeatable while the original profile remains locked. Incomplete
         // snapshots may be replayed twice; every snapshot row is an idempotent upsert.
         let mut last = head(root)?;
@@ -543,6 +559,10 @@ pub(crate) fn initialize(root: &Path, db: &mut Connection) -> Result<()> {
             )?;
         }
     }
+    if migration.exists() {
+        std::fs::remove_file(migration)?;
+        library::sync_directory(&root.join(ROOT))?;
+    }
     capture(db)
 }
 
@@ -562,6 +582,7 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
     for path in documents.values() {
         let post = library::read_post(path)?;
         Store::insert(&tx, &post, false)?;
+        tx.execute("INSERT INTO post_files VALUES(?,?) ON CONFLICT(post_id) DO UPDATE SET path=excluded.path",params![post.id,path.strip_prefix(root)?.to_string_lossy()])?;
         for attachment in &post.metadata.attachments {
             let media = library::checked_path(
                 path.parent().unwrap(),
@@ -609,6 +630,7 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
             tx.execute(&format!("DELETE FROM {}", t.name), [])?;
         }
         tx.execute("DELETE FROM attachments", [])?;
+        tx.execute("DELETE FROM post_files", [])?;
         tx.execute("UPDATE usage SET posts=0,bytes=0", [])?;
         for t in TABLES {
             tx.execute(
@@ -616,6 +638,10 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
                 [],
             )?;
         }
+        tx.execute(
+            "INSERT INTO post_files SELECT * FROM rebuilt.post_files",
+            [],
+        )?;
         tx.execute(
             "INSERT INTO attachments SELECT * FROM rebuilt.attachments",
             [],

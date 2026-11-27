@@ -10,7 +10,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    io::Write,
     sync::{Arc, Mutex},
 };
 use tokio::io::AsyncWriteExt;
@@ -60,6 +59,9 @@ impl Drop for JobGuard<'_> {
 
 impl Social {
     pub fn open(store: Arc<Store>, notify: Arc<dyn Fn(&Progress) + Send + Sync>) -> Result<Self> {
+        // Migrate auxiliary indexes before the profile can be treated as file-complete.
+        crate::graph::Graph::open(store.root())?;
+        crate::contacts::Contacts::open(store.root())?;
         let path = store.root().join("social.json");
         let settings = if path.exists() {
             ensure!(
@@ -88,10 +90,12 @@ impl Social {
             .map_err(|_| anyhow::anyhow!("Social settings lock poisoned"))?;
         let mut next = current.clone();
         f(&mut next);
-        let mut temp = tempfile::NamedTempFile::new_in(self.store.root())?;
-        temp.write_all(&serde_json::to_vec(&next)?)?;
-        temp.as_file().sync_all()?;
-        temp.persist(self.store.root().join("social.json"))?;
+        mdt_core::library::write_private_json(
+            self.store.root(),
+            std::path::Path::new("social.json"),
+            &next,
+            1024 * 1024,
+        )?;
         *current = next;
         Ok(())
     }

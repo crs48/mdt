@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
-    io::Write,
     path::{Path, PathBuf},
     sync::Mutex,
     time::Duration,
@@ -122,13 +121,7 @@ fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T>
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 fn save_json(root: &Path, name: &str, value: &impl Serialize) -> Result<()> {
-    let bytes = serde_json::to_vec(value)?;
-    ensure!(bytes.len() <= 1024 * 1024, "Vibe workspace exceeds 1 MiB");
-    let mut temp = tempfile::NamedTempFile::new_in(root)?;
-    temp.write_all(&bytes)?;
-    temp.as_file().sync_all()?;
-    temp.persist(root.join(name))?;
-    Ok(())
+    mdt_core::library::write_private_json(root, Path::new(name), value, 1024 * 1024)
 }
 pub fn cli_path(provider: &str) -> Option<String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);

@@ -1,11 +1,12 @@
 //! Private address-book storage. Never used by tracker serialization or AI tools.
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, OptionalExtension, params};
+use mdt_core::file_index::{Collection, FileIndex};
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path};
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Contact {
     pub uid: Option<String>,
     pub name: String,
@@ -28,12 +29,18 @@ pub struct Imported {
     pub duplicates: usize,
     pub total: Summary,
 }
-pub struct Contacts(Connection);
+pub struct Contacts(FileIndex);
+const COLLECTIONS: &[Collection] = &[Collection {
+    name: "contacts",
+    columns: &["id", "data"],
+    keys: 1,
+    json: &["data"],
+}];
 impl Contacts {
     /// Explicit allowlist: the private identifier fields are never selected or returned.
     pub fn public_handles(&self, after: &str, limit: usize) -> Result<Vec<(String, String)>> {
         ensure!(after.len() <= 512, "Invalid public contact cursor");
-        let mut stmt=self.0.prepare("SELECT 'bluesky' AS platform,j.value AS handle FROM contacts,json_each(contacts.data,'$.bluesky') j
+        let mut stmt=self.0.read()?.prepare("SELECT 'bluesky' AS platform,j.value AS handle FROM contacts,json_each(contacts.data,'$.bluesky') j
             UNION SELECT 'x',j.value FROM contacts,json_each(contacts.data,'$.x') j ORDER BY platform,handle")?;
         let values = stmt.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -50,13 +57,20 @@ impl Contacts {
             .collect()
     }
     pub fn open(root: &Path) -> Result<Self> {
-        let db = Connection::open(root.join("private-contacts.sqlite"))?;
-        db.busy_timeout(std::time::Duration::from_secs(5))?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS contacts(id TEXT PRIMARY KEY,data TEXT NOT NULL);")?;
+        let db = FileIndex::open(
+            root,
+            "contacts",
+            "private-contacts.sqlite",
+            "CREATE TABLE IF NOT EXISTS contacts(id TEXT PRIMARY KEY,data TEXT NOT NULL);",
+            COLLECTIONS,
+        )?;
         Ok(Self(db))
     }
+    pub fn rebuild(&self) -> Result<()> {
+        self.0.rebuild()
+    }
     pub fn summary(&self) -> Result<Summary> {
-        let values:(i64,i64,i64,i64)=self.0.query_row("SELECT count(*),coalesce(sum(json_array_length(json_extract(data,'$.emails'))),0),coalesce(sum(json_array_length(json_extract(data,'$.phones'))),0),coalesce(sum(json_array_length(json_extract(data,'$.bluesky'))+json_array_length(json_extract(data,'$.x'))),0) FROM contacts",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+        let values:(i64,i64,i64,i64)=self.0.read()?.query_row("SELECT count(*),coalesce(sum(json_array_length(json_extract(data,'$.emails'))),0),coalesce(sum(json_array_length(json_extract(data,'$.phones'))),0),coalesce(sum(json_array_length(json_extract(data,'$.bluesky'))+json_array_length(json_extract(data,'$.x'))),0) FROM contacts",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
         Ok(Summary {
             contacts: values.0 as usize,
             emails: values.1 as usize,
@@ -66,36 +80,37 @@ impl Contacts {
     }
     pub fn import(&mut self, raw: &str) -> Result<Imported> {
         let contacts = parse_vcards(raw)?;
-        let tx = self.0.transaction()?;
-        let mut result = Imported::default();
-        for contact in contacts {
-            let data = serde_json::to_string(&contact)?;
-            // This hash is a private local deduplication key, never a discovery token.
-            let id = hex::encode(Sha256::digest(
-                contact.uid.as_deref().unwrap_or(&data).as_bytes(),
-            ));
-            let old: Option<String> = tx
-                .query_row("SELECT data FROM contacts WHERE id=?", [&id], |r| r.get(0))
-                .optional()?;
-            match old {
-                None => result.added += 1,
-                Some(old) if old == data => {
-                    result.duplicates += 1;
-                    continue;
-                }
-                Some(_) => result.updated += 1,
-            };
-            tx.execute(
+        let mut result = self.0.write(|tx| {
+            let mut result = Imported::default();
+            for contact in contacts {
+                let data = serde_json::to_string(&contact)?;
+                // This hash is a private local deduplication key, never a discovery token.
+                let id = hex::encode(Sha256::digest(
+                    contact.uid.as_deref().unwrap_or(&data).as_bytes(),
+                ));
+                let old: Option<String> = tx
+                    .query_row("SELECT data FROM contacts WHERE id=?", [&id], |r| r.get(0))
+                    .optional()?;
+                match old {
+                    None => result.added += 1,
+                    Some(old) if serde_json::from_str::<Contact>(&old)? == contact => {
+                        result.duplicates += 1;
+                        continue;
+                    }
+                    Some(_) => result.updated += 1,
+                };
+                tx.execute(
                 "INSERT INTO contacts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
                 params![id, data],
             )?;
-        }
-        let count: i64 = tx.query_row("SELECT count(*) FROM contacts", [], |r| r.get(0))?;
-        ensure!(
-            count <= 50_000,
-            "Local address-book limit reached (50,000 contacts)"
-        );
-        tx.commit()?;
+            }
+            let count: i64 = tx.query_row("SELECT count(*) FROM contacts", [], |r| r.get(0))?;
+            ensure!(
+                count <= 50_000,
+                "Local address-book limit reached (50,000 contacts)"
+            );
+            Ok(result)
+        })?;
         result.total = self.summary()?;
         Ok(result)
     }
