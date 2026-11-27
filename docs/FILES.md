@@ -264,7 +264,7 @@ media/<sha256>
 
 `export ID post.md` writes adjacent `media/`. `export ID post.mdt.zip` packages the same data. Export never overwrites a different signed document or an existing ZIP. `ingest` accepts a Markdown file, a post directory or a ZIP; legacy adjacent `name.media/<sha256>` exports remain readable. Missing media is reported, while present media must match its signed digest and length. Ingest does not publish or crosspost, and re-importing an already public post does not make it private.
 
-Limits are the existing v1 limits: eight attachments, 50 MiB per attachment, 100 MiB total media and a 300 KiB document. ZIP input is bounded, single-volume, non-ZIP64, with at most ten entries including an optional `media/` directory. Duplicate names, overlapping entries, unexpected files, special files, symlinks and unsafe paths are rejected. Collection bundles are not implemented.
+Limits are 32 attachments for v2 (eight for v1), 50 MiB per attachment, 100 MiB total media and a 300 KiB document. ZIP input is bounded, single-volume, non-ZIP64, with at most 34 entries including an optional `media/` directory. Duplicate names, overlapping entries, unexpected files, special files, symlinks and unsafe paths are rejected. Collection bundles are not implemented.
 
 ## Opt-in outbox watcher
 
@@ -291,3 +291,8 @@ A writer with access to an enabled outbox has publishing authority for its confi
 Automated tests cover legacy migration, recovery after deleting all four SQLite indexes and the blob pool, private contact deduplication, relationship-import progress, discovery preferences, journal/index interruption, corrupt caches, missing source manifests, moved/missing/tampered documents, preserved idempotency and uncertain deliveries, bundle path/duplicate checks, account-bound drafts, and ready-queue retries. `scripts/check-agent-cli.py` exercises these workflows against the actual CLI and a running local daemon.
 
 The earlier local file-store benchmark measured 1,000 short text posts: 47.4 seconds to create and durably flush individually, 0.76 seconds to rebuild, and 7 milliseconds for 100 first-page matching queries. See [PERFORMANCE.md](PERFORMANCE.md) for the later scaling measurements; those predate the auxiliary-record and source-read changes described here. This is a small synthetic, warm-cache run without media, not a mobile or network throughput claim. Per-post flush cost is material for bulk imports. Rebuild stores file paths rather than all document bodies in memory, and its disposable staging database avoids per-record disk flushes. Larger-scale and mobile runtime benchmarks remain to be done.
+
+Substack articles use the same file layout and reconstruction path. Titles and
+subtitles are Markdown text covered by the signature; media references use
+`media/<sha256>`. Publication connection settings live in `social.toml`, outside
+public post exports. See [Substack](SUBSTACK.md) for import semantics and limits.

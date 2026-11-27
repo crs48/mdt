@@ -33,6 +33,11 @@ pulldown-cmark = "0.13"
 rusqlite = "0.38"
 unicode-segmentation = "1"
 serde_jcs = "0.1"
+htmd = "0.5.6"
+rss = "2"
+csv = "1"
+markup5ever_rcdom = "0.38"
+mime_guess = "2"
 
 [dev-dependencies]
 tempfile = "3"

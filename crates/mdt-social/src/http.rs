@@ -89,6 +89,24 @@ impl SafeHttp {
     pub async fn get(&self, url: &str) -> Result<Response> {
         Ok(self.0.get(public_url(url)?).send().await?)
     }
+    /// Public assets may redirect; every hop gets the same pinned public-DNS validation.
+    /// This path never sends cookies or provider authorization headers.
+    pub async fn resource(&self, raw: &str) -> Result<Response> {
+        let mut url = public_url(raw)?;
+        for _ in 0..=5 {
+            let response = self.get(url.as_str()).await?;
+            if !response.status().is_redirection() {
+                return Ok(response);
+            }
+            let location = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .context("Provider redirect has no location")?
+                .to_str()?;
+            url = public_url(url.join(location)?.as_str())?;
+        }
+        bail!("Too many provider redirects")
+    }
     pub async fn json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
         decode(self.get(url).await?).await
     }

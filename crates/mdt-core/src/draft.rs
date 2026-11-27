@@ -104,7 +104,10 @@ pub fn prepare(file: &Path, blobs: &BlobStore, account: &str) -> Result<Prepared
                 && !header.request_id.chars().any(char::is_control),
             "Invalid draft request ID"
         );
-        ensure!(header.attachments.len() <= 8, "At most eight attachments");
+        ensure!(
+            header.attachments.len() <= document::MAX_ATTACHMENTS,
+            "At most 32 attachments"
+        );
         ensure!(
             header.reply_to.as_deref().is_none_or(document::valid_id),
             "Invalid reply ID"
@@ -115,7 +118,7 @@ pub fn prepare(file: &Path, blobs: &BlobStore, account: &str) -> Result<Prepared
     };
     ensure!(
         text.len() <= document::MAX_BODY,
-        "Draft body exceeds 16 KiB"
+        "Draft body exceeds 256 KiB"
     );
     let root = file.parent().context("Draft has no directory")?;
     let events = Parser::new(&text).into_offset_iter().collect::<Vec<_>>();
@@ -158,7 +161,10 @@ pub fn prepare(file: &Path, blobs: &BlobStore, account: &str) -> Result<Prepared
             .entry(attachment.hash.clone())
             .or_insert(attachment);
     }
-    ensure!(attachments.len() <= 8, "At most eight attachments");
+    ensure!(
+        attachments.len() <= document::MAX_ATTACHMENTS,
+        "At most 32 attachments"
+    );
     replacements.sort_by_key(|(range, _)| range.start);
     ensure!(
         replacements.windows(2).all(|w| w[0].0.end <= w[1].0.start),
@@ -187,14 +193,14 @@ pub fn prepare(file: &Path, blobs: &BlobStore, account: &str) -> Result<Prepared
         }
     }
     ensure!(
-        attachments.len() <= 8
+        attachments.len() <= document::MAX_ATTACHMENTS
             && attachments.values().map(|a| a.size).sum::<u64>()
                 <= crate::media::MAX_MEDIA_PER_POST,
         "Draft media exceeds post limits"
     );
     ensure!(
         body.len() <= document::MAX_BODY,
-        "Prepared draft exceeds 16 KiB"
+        "Prepared draft exceeds 256 KiB"
     );
     let request_id = header
         .as_ref()

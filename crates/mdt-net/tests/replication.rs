@@ -315,3 +315,35 @@ async fn scoped_sync_rejects_unrelated_posts_without_advancing_cursor() {
     impostor.close().await;
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn long_form_articles_and_more_than_eight_inline_files_replicate_over_quic() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let source = Arc::new(Store::open(a.path()).unwrap());
+    let reader = Arc::new(Store::open(b.path()).unwrap());
+    let attachments = (0..9)
+        .map(|i| {
+            let path = a.path().join(format!("image-{i}.png"));
+            std::fs::write(&path, [i; 32]).unwrap();
+            source.blobs().import(&path).unwrap()
+        })
+        .collect();
+    let article = source
+        .publish_with_attachments(
+            format!("# A long article\n\n{}", "Paragraph.\n\n".repeat(4000)),
+            None,
+            attachments,
+        )
+        .unwrap();
+    let author_node = Node::start(source, true).await.unwrap();
+    let reader_node = Node::start(reader.clone(), true).await.unwrap();
+    let result = reader_node
+        .sync(&author_node.ticket().unwrap())
+        .await
+        .unwrap();
+    assert_eq!((result.received, result.media_received), (1, 9));
+    assert_eq!(reader.get(&article.id).unwrap(), Some(article));
+    reader_node.close().await;
+    author_node.close().await;
+}

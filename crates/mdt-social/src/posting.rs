@@ -119,7 +119,8 @@ pub fn record_key(post: &Document) -> String {
 pub fn preview(markdown: &str, attachments: &[Attachment], platform: &str) -> Result<Preview> {
     ensure!(matches!(platform, "bluesky" | "x"), "Unknown destination");
     ensure!(
-        markdown.len() <= mdt_core::document::MAX_BODY && attachments.len() <= 8,
+        markdown.len() <= mdt_core::document::MAX_BODY
+            && attachments.len() <= mdt_core::document::MAX_ATTACHMENTS,
         "Post exceeds limits"
     );
     for attachment in attachments {

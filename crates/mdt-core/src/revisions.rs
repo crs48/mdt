@@ -248,10 +248,31 @@ impl Store {
     /// Full immutable snapshot. Private ancestors keep the revision private.
     pub fn revise(
         &self,
+        parents: Vec<String>,
+        body: String,
+        attachments: Vec<crate::Attachment>,
+        request: Option<(&str, &str)>,
+    ) -> Result<Document> {
+        self.revise_visibility(parents, body, attachments, request, true)
+    }
+
+    /// Imported updates stay private even when an earlier version was shared.
+    pub fn revise_locally(
+        &self,
+        parents: Vec<String>,
+        body: String,
+        attachments: Vec<crate::Attachment>,
+    ) -> Result<Document> {
+        self.revise_visibility(parents, body, attachments, None, false)
+    }
+
+    fn revise_visibility(
+        &self,
         mut parents: Vec<String>,
         body: String,
         attachments: Vec<crate::Attachment>,
         request: Option<(&str, &str)>,
+        allow_public: bool,
     ) -> Result<Document> {
         parents.sort();
         ensure!(
@@ -299,7 +320,7 @@ impl Store {
             "Cannot revise incomplete or invalid ancestry: {reason}"
         );
         // Check source files, not merely cache metadata, before signing an authorized edit.
-        let mut public = true;
+        let mut public = allow_public;
         for id in post
             .metadata
             .revision

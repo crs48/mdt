@@ -25,6 +25,8 @@ pub struct Progress {
     pub imported: usize,
     pub duplicates: usize,
     pub failed: usize,
+    #[serde(default)]
+    pub skipped: usize,
     pub media: usize,
     pub detail: String,
     pub cursor: Option<String>,
@@ -35,6 +37,8 @@ pub struct Settings {
     pub x_client_id: String,
     pub accounts: BTreeMap<String, Account>,
     pub jobs: BTreeMap<String, Progress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub substack: Option<crate::substack::Publication>,
 }
 #[derive(Serialize)]
 pub struct SocialSnapshot {
@@ -76,7 +80,7 @@ impl Social {
             notify,
         })
     }
-    fn update(&self, f: impl FnOnce(&mut Settings)) -> Result<()> {
+    pub(crate) fn update(&self, f: impl FnOnce(&mut Settings)) -> Result<()> {
         let mut current = self
             .settings
             .lock()
@@ -152,7 +156,7 @@ impl Social {
             cancel.cancel();
         }
     }
-    fn report(&self, progress: &Progress) -> Result<()> {
+    pub(crate) fn report(&self, progress: &Progress) -> Result<()> {
         self.update(|s| {
             s.jobs.insert(progress.platform.clone(), progress.clone());
         })?;

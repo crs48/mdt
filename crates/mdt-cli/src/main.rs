@@ -215,6 +215,11 @@ enum Command {
         #[arg(long)]
         restart: bool,
     },
+    /// Connect and import a Substack publication; imports remain private locally.
+    Substack {
+        #[command(subcommand)]
+        command: SubstackCommand,
+    },
     /// Import an X archive ZIP and its media.
     ImportXArchive { file: PathBuf },
     /// Inspect connected provider accounts and import progress.
@@ -356,6 +361,26 @@ fn absolute(path: PathBuf) -> Result<PathBuf> {
         std::env::current_dir()?.join(path)
     })
 }
+#[derive(Subcommand)]
+enum SubstackCommand {
+    /// Connect a publication URL and import its recent public feed (no account ownership proof).
+    Connect {
+        url: String,
+        #[arg(long)]
+        no_import: bool,
+    },
+    /// Refresh the feed, or import the complete author export with --archive.
+    Import {
+        #[arg(long)]
+        archive: Option<PathBuf>,
+        /// Required when no publication is connected. Supports offline ZIP imports.
+        #[arg(long)]
+        publication: Option<String>,
+    },
+    /// Forget the connection while retaining imported posts.
+    Disconnect,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum Provider {
     Bluesky,
@@ -848,6 +873,23 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Seeding { mode, network } => {
             return request(&root, Request::Seeding { mode, network }, false, false).await;
+        }
+        Command::Substack { command } => {
+            let input = match command {
+                SubstackCommand::Connect { url, no_import } => Request::SubstackConnect {
+                    url,
+                    import_history: !no_import,
+                },
+                SubstackCommand::Import {
+                    archive,
+                    publication,
+                } => Request::SubstackImport {
+                    archive: archive.map(absolute).transpose()?,
+                    publication,
+                },
+                SubstackCommand::Disconnect => Request::SubstackDisconnect,
+            };
+            return request(&root, input, true, false).await;
         }
         Command::Ticket => return request(&root, Request::Ticket, false, true).await,
         Command::Sync {

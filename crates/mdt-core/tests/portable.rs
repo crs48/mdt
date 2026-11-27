@@ -237,3 +237,24 @@ fn bundle_symlinks_and_oversized_members_are_rejected() {
     fs::write(&path, bytes).unwrap();
     assert!(portable::load(&path).is_err());
 }
+
+#[test]
+fn article_bundle_preserves_all_thirty_two_attachments() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let attachments = (0..32)
+        .map(|i| {
+            let path = root.path().join(format!("image-{i}.png"));
+            fs::write(&path, [i; 16]).unwrap();
+            store.blobs().import(&path).unwrap()
+        })
+        .collect();
+    let article = store
+        .publish_with_attachments("# Gallery\n\nA portable article".into(), None, attachments)
+        .unwrap();
+    let bundle = root.path().join("article.zip");
+    store.export(&article.id, &bundle).unwrap();
+    let decoded = portable::load(&bundle).unwrap();
+    assert_eq!(decoded.post, article);
+    assert!(decoded.verify_media().unwrap().is_empty());
+}

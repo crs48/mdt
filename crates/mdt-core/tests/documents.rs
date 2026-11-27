@@ -202,3 +202,46 @@ fn keyset_pagination_has_no_gaps_and_follow_filter_is_explicit() {
     store.block(&key.public_key()).unwrap();
     assert!(store.feed(None, false, None).unwrap().posts.is_empty());
 }
+
+#[test]
+fn long_form_v2_preserves_markdown_and_keeps_wire_and_legacy_limits() {
+    let key = Identity::from_seed([21; 32]);
+    let body = format!(
+        "# Title\n\nSubtitle\n\n{}",
+        "Long-form Markdown.\n\n".repeat(5000)
+    );
+    let article = Document::create(&key, "Writer", body.clone(), None, None).unwrap();
+    assert_eq!(
+        Document::from_markdown(&article.to_markdown().unwrap())
+            .unwrap()
+            .body,
+        body
+    );
+    let mut legacy = article.clone();
+    legacy.metadata.format = "mdt.post.v1".into();
+    let bytes = legacy.signing_bytes().unwrap();
+    use sha2::{Digest, Sha256};
+    legacy.id = hex::encode(Sha256::digest(&bytes));
+    legacy.signature = key.sign(&bytes);
+    assert!(legacy.verify().is_err());
+    assert!(
+        Document::create(
+            &key,
+            "Writer",
+            "x".repeat(mdt_core::document::MAX_BODY + 1),
+            None,
+            None
+        )
+        .is_err()
+    );
+    assert!(
+        Document::create(
+            &key,
+            "Writer",
+            "\t".repeat(mdt_core::document::MAX_BODY),
+            None,
+            None
+        )
+        .is_err()
+    );
+}

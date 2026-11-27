@@ -192,10 +192,10 @@ Local imports stay out of the public log until explicitly shared.
 
 | Bound | Current value |
 | --- | --- |
-| New body / imported body / `.md` file | 16 / 256 / 300 KiB |
+| v2 body / imported body / `.mdt` file | 256 / 256 / 300 KiB (v1 native bodies remain 16 KiB) |
 | Header | 16 KiB |
 | Canonical signed bytes | 299 KiB, including JSON escaping |
-| Attachments | 8; 50 MiB each; 100 MiB total per post |
+| Attachments | 32 for v2, 8 for v1; 50 MiB each; 100 MiB total per post |
 | Local post data / media data | 512 MiB each; at most 100,000 posts |
 | Peer ticket / request | 16 KiB / 1 KiB |
 | Response | 600 KiB maximum; pages target 512 KiB and 32 posts |
@@ -221,3 +221,21 @@ The `mdt/posts/1` request set includes `{"request":"pull_author","author":"<64 h
 Legacy `pull` is still served within local budgets. Current clients always send `pull_author` and require updated servers; unsupported requests fail rather than falling back to a broad replica dump. Normal sync requests the ticket owner's author key; explicit replica retrieval supplies the original author's key. Media repair during sync is limited to that author. Targeted `get`/`blob` remain available for content-addressed retrieval.
 
 Uploads share node-wide request and byte token buckets, plus per-session byte limits. Exhaustion terminates the request/connection in this protocol version; there is no structured busy/retry-after wire reply yet. Previously committed pages survive, and the next sync resumes from the saved cursor. Media larger than the serving budget remains pending; media transfer still restarts whole files. See [seeding controls](CLI.md#selective-replication-and-seeding).
+
+## Long-form and Substack imports
+
+`metadata.source.platform` accepts `substack`. Its account is the normalized
+publication origin; `post_id` is the source article slug, and `url` and
+`created_at` retain its original location and date. Slug or publication-domain
+changes can create a separate import; a connection does not prove ownership.
+
+Article titles/subtitles are ordinary signed Markdown, not a separate body format.
+The v2 limits above support long articles without changing canonical signing bytes,
+the 16 KiB header cap, or the 300 KiB file/wire budget. Older clients enforcing
+the previous v2 body/media limits or source allowlist require an update to accept
+these records. Existing signatures and v1 limits remain unchanged.
+
+Public-feed copies include an excerpt notice. A later full export can create a
+private immutable revision, preserving the original source provenance and
+ancestry. It never automatically publishes that revision, even if its feed-copy
+ancestor was shared. Withdrawn roots cannot be revived by reimport.

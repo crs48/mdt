@@ -131,6 +131,18 @@ pub enum Request {
         #[serde(default)]
         retry_uncertain: bool,
     },
+    /// Connect a public publication feed. This is not verified Substack account login.
+    SubstackConnect {
+        url: String,
+        #[serde(default = "yes")]
+        import_history: bool,
+    },
+    /// Import recent public feed entries or a full author export ZIP, locally only.
+    SubstackImport {
+        archive: Option<PathBuf>,
+        publication: Option<String>,
+    },
+    SubstackDisconnect,
     ContactsStatus,
     ImportContacts {
         vcard: String,
@@ -179,7 +191,7 @@ fn yes() -> bool {
 }
 
 pub fn schema() -> Value {
-    json!({"schema_version":1,"request":schemars::schema_for!(Request),"limits":{"body_bytes":16384,"attachments":8,"attachment_bytes":52428800,"idempotency_key_bytes":128},"response":{"schema_version":1,"ok":true,"data":{}},"error":{"schema_version":1,"ok":false,"error":{"code":"operation_failed","message":"Description","retryable":false}},"network":"Posts become available locally. Run serve, or leave the desktop app open, for peers to download them. sync pulls the ticket author's public posts and media; set author explicitly to retrieve that author's feed from a replica. seeding configures local upload budgets. network_query searches the configured tracker cache; fetch tries peers, then the cache, and verifies signatures and media. The tracker indexes participating users, not the entire internet."})
+    json!({"schema_version":1,"request":schemars::schema_for!(Request),"limits":{"body_bytes":mdt_core::document::MAX_BODY,"attachments":mdt_core::document::MAX_ATTACHMENTS,"attachment_bytes":52428800,"idempotency_key_bytes":128},"response":{"schema_version":1,"ok":true,"data":{}},"error":{"schema_version":1,"ok":false,"error":{"code":"operation_failed","message":"Description","retryable":false}},"network":"Posts become available locally. Run serve, or leave the desktop app open, for peers to download them. sync pulls the ticket author's public posts and media; set author explicitly to retrieve that author's feed from a replica. seeding configures local upload budgets. network_query searches the configured tracker cache; fetch tries peers, then the cache, and verifies signatures and media. The tracker indexes participating users, not the entire internet."})
 }
 pub fn success(data: Value) -> Value {
     json!({"schema_version":1,"ok":true,"data":data})
@@ -486,6 +498,34 @@ impl Host {
             Request::ContactsStatus => Ok(serde_json::to_value(
                 mdt_social::contacts::Contacts::open(self.store.root())?.summary()?,
             )?),
+            Request::SubstackConnect {
+                url,
+                import_history,
+            } => {
+                let publication = self.social.connect_substack(&url).await?;
+                let history = if import_history {
+                    Some(self.social.import_substack(None, None).await?)
+                } else {
+                    None
+                };
+                Ok(json!({"publication":publication,"ownership_verified":false,"history":history}))
+            }
+            Request::SubstackImport {
+                archive,
+                publication,
+            } => {
+                ensure!(
+                    archive.as_ref().is_none_or(|path| path.is_absolute()),
+                    "Archive path must be absolute"
+                );
+                Ok(serde_json::to_value(
+                    self.social.import_substack(archive, publication).await?,
+                )?)
+            }
+            Request::SubstackDisconnect => {
+                self.social.disconnect_substack()?;
+                Ok(json!({"disconnected":"substack","local_history_retained":true}))
+            }
             Request::ImportContacts { vcard } => {
                 let root = self.store.root().to_path_buf();
                 tokio::task::spawn_blocking(move || {
@@ -511,9 +551,12 @@ impl Host {
             } => {
                 ensure!(
                     body.len() <= mdt_core::document::MAX_BODY,
-                    "Post exceeds 16 KiB"
+                    "Post exceeds 256 KiB"
                 );
-                ensure!(attachments.len() <= 8, "At most eight attachments per post");
+                ensure!(
+                    attachments.len() <= mdt_core::document::MAX_ATTACHMENTS,
+                    "At most 32 attachments per post"
+                );
                 ensure!(
                     attachments.iter().all(|p| p.is_absolute()),
                     "Attachment paths must be absolute"

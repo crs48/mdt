@@ -17,3 +17,5 @@ pub mod graph;
 pub mod contacts;
 
 pub mod credentials;
+
+pub mod substack;

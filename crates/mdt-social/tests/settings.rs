@@ -11,6 +11,7 @@ fn provider_settings_migrate_accounts_and_resumable_jobs_to_toml() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(root.path()).unwrap());
     let settings = Settings {
+        substack: None,
         x_client_id: "public-client-id".into(),
         accounts: BTreeMap::from([(
             "bluesky".into(),

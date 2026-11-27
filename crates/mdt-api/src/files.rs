@@ -13,8 +13,9 @@ impl Host {
         key: Option<String>,
     ) -> Result<Value> {
         ensure!(
-            paths.len() <= 8 && paths.iter().all(|p| p.is_absolute()),
-            "Choose up to eight absolute attachment paths"
+            paths.len() <= mdt_core::document::MAX_ATTACHMENTS
+                && paths.iter().all(|p| p.is_absolute()),
+            "Choose up to 32 absolute attachment paths"
         );
         let store = self.store.clone();
         let attachments = tokio::task::spawn_blocking(move || {

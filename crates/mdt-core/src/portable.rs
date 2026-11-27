@@ -39,7 +39,7 @@ fn is_bundle(path: &Path) -> bool {
 
 /// ZIP 6 indexes entries by name. Inspect the bounded central directory first so
 /// duplicate names cannot disappear in that map. ZIP64/multipart are unnecessary
-/// for MDT's <=100 MiB, <=9-file single-post bundles and are deliberately rejected.
+/// for MDT's <=100 MiB, <=33-file single-post bundles and are deliberately rejected.
 fn zip_member_count(file: &mut File) -> Result<usize> {
     let len = file.metadata()?.len();
     ensure!(
@@ -64,7 +64,7 @@ fn zip_member_count(file: &mut File) -> Result<usize> {
         u16_at(4) == 0
             && u16_at(6) == 0
             && u16_at(8) as usize == count
-            && (1..=10).contains(&count),
+            && (1..=crate::document::MAX_ATTACHMENTS + 2).contains(&count),
         "Unsupported ZIP64/multipart or too many bundle entries"
     );
     let size = u32_at(12) as usize;

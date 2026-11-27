@@ -236,7 +236,7 @@ impl Store {
         } else {
             ensure!(
                 value.len() <= crate::document::MAX_BODY,
-                "Draft exceeds 16 KiB"
+                "Draft exceeds 256 KiB"
             );
         }
         self.write(|db| {
@@ -406,6 +406,28 @@ impl Store {
             params![platform, account, source_id],
             |r| r.get(0),
         )?)
+    }
+
+    /// Return the verified source file for an import, not its disposable cached body.
+    pub fn imported_source(
+        &self,
+        platform: &str,
+        account: &str,
+        source_id: &str,
+    ) -> Result<Option<Document>> {
+        let id: Option<String> = self
+            .connection()?
+            .query_row(
+                "SELECT post_id FROM imports WHERE platform=? AND account=? AND source_id=?",
+                params![platform, account, source_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        id.map(|id| {
+            self.get(&id)?
+                .context("Imported source file is missing; restore it before retrying")
+        })
+        .transpose()
     }
 
     /// Import history with its original date. It remains local until explicitly shared.

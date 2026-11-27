@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const MAX_BODY: usize = 16 * 1024;
+/// v2 supports long-form Markdown while keeping the existing bounded wire frame.
+pub const MAX_BODY: usize = 256 * 1024;
+pub const MAX_ATTACHMENTS: usize = 32;
 pub const MAX_IMPORT_BODY: usize = 256 * 1024;
 pub const MAX_FILE: usize = 300 * 1024;
 const DOMAIN: &[u8] = b"MDT signed post v1\0";
@@ -235,6 +237,8 @@ impl Document {
         );
         let limit = if m.source.is_some() {
             MAX_IMPORT_BODY
+        } else if m.format == "mdt.post.v1" {
+            16 * 1024
         } else {
             MAX_BODY
         };
@@ -245,8 +249,13 @@ impl Document {
             "Post is empty or exceeds the body limit"
         );
         ensure!(
-            m.attachments.len() <= 8,
-            "At most eight attachments per post"
+            m.attachments.len()
+                <= if m.format == "mdt.post.v1" {
+                    8
+                } else {
+                    MAX_ATTACHMENTS
+                },
+            "Too many attachments for this document version"
         );
         let mut hashes = std::collections::HashSet::new();
         for attachment in &m.attachments {
@@ -259,7 +268,7 @@ impl Document {
         );
         if let Some(source) = &m.source {
             ensure!(
-                matches!(source.platform.as_str(), "x" | "bluesky"),
+                matches!(source.platform.as_str(), "x" | "bluesky" | "substack"),
                 "Unsupported source"
             );
             ensure!(
