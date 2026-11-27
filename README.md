@@ -10,6 +10,18 @@ Sign in with **Twitter/X or Bluesky** and automatically build your history from
 existing posts, preserving their original dates, links, and conversation context.
 Connect the other account later to bring both histories into one profile.
 
+## Document format
+
+Start with **Markdown plus Mermaid diagrams and LaTeX math**:
+
+- Ordinary Markdown for prose, headings, links, lists, quotations, and code.
+- Fenced `mermaid` blocks for diagrams.
+- `$...$` for inline math and `$$...$$` for display equations.
+- Keep the original source readable and exportable as `.md`.
+
+MDX is a possible later extension for interactive components. It is outside the
+initial format; future clients should opt into it explicitly.
+
 ## Project status
 
 Research and initial product direction. There is no runnable MDT app yet.
@@ -60,8 +72,8 @@ Imported history appears locally immediately. The proposed onboarding flow also
 lets the user choose whether to share that history on MDT; importing an archive
 must not accidentally publish protected posts or private archive data.
 
-Start with social sign-in, historical post import, text, links, code, replies,
-profiles, and follows. Preserve imported attachment references and show missing
+Start with social sign-in, historical post import, Markdown, diagrams, math,
+replies, profiles, and follows. Preserve imported attachment references and show missing
 media. Treat full media mirroring, global search, algorithmic ranking, and posting
 back to the connected networks as later work.
 

@@ -5,7 +5,8 @@
 **Status:** research complete; implementation proposed, not started.
 
 **Confirmed product direction:** public posts, readable by everyone, like Twitter;
-mobile and desktop applications; Markdown documents; peer-to-peer sharing;
+mobile and desktop applications; Markdown with Mermaid diagrams and LaTeX math;
+MDX as a possible later extension; peer-to-peer sharing;
 Twitter/X or Bluesky sign-in with automatic import of existing post history.
 
 ## 🎯 Problem and recommendation
@@ -22,7 +23,8 @@ product requirements. Import completeness is bounded by what each source exposes
 **Start by testing a small Rust core with Tauri 2 on desktop and mobile.** Tauri
 mobile is a first-class candidate here, not just a desktop fallback. It can retain
 the Rust/React division already present in xNet and avoid adding a separate Expo
-binding layer. Keep GPUI as a desktop alternative and Expo as a mobile alternative
+binding layer. Web rendering also makes Mermaid and KaTeX integration more direct.
+Keep GPUI as a desktop alternative and Expo as a mobile alternative
 if the editing and platform-integration experiments favor them. This is an
 engineering recommendation, not a measured performance result.
 
@@ -231,6 +233,11 @@ targets. Rust networking runs in the native backend, so it is not constrained to
 the WebView's browser networking APIs. Platform APIs still need appropriate
 plugins and permissions.
 
+The requested diagram/math support increases the value of one shared web renderer:
+Markdown parsing, Mermaid, and KaTeX can run in both Tauri clients. Bundle the
+renderers and fonts for offline reading. This is an integration advantage to test,
+not a claim that mobile performance is already established.
+
 Validate mobile text selection, composition/IME, keyboard avoidance, navigation,
 safe areas, accessibility, share-in/share-out, deep links, and suspend/resume on
 physical devices. Audit each required plugin's mobile support. Keep desktop-only
@@ -409,6 +416,7 @@ Proposed event payload, before adding its hash and signature:
   "created_at": 1795737600,
   "nonce": "<random-id>",
   "reply_to": null,
+  "body_format": "mdt.markdown.v1",
   "body_markdown": "Small thought: **a post can be a document you own**."
 }
 ```
@@ -438,10 +446,77 @@ Edits can later create signed revisions referring to the original post. Preserve
 revision conflicts instead of silently overwriting simultaneous edits. A CRDT is
 unnecessary for independently authored posts.
 
-Use a shared Markdown subset: paragraphs, emphasis, lists, quotations, links, and
-code. Initially exclude embedded HTML, executable components, remote embeds, and
-automatic external-image fetching. Bound input size and parser depth; allowlist
-link schemes. These are concrete requirements for rendering untrusted public text.
+### Initial dialect: Markdown, Mermaid, and math
+
+Keep the body as Markdown text and version the supported dialect in the signed
+`body_format` field. Start with a CommonMark-style baseline and these explicit
+extensions; Mermaid and math are not part of core CommonMark.
+
+| Content | Source syntax | Initial behavior |
+| --- | --- | --- |
+| Prose and code | Headings, paragraphs, emphasis, lists, quotations, links, fenced code | Render consistently on desktop and mobile |
+| Diagrams | Fenced blocks tagged `mermaid` | Render locally; retain a source view and useful error state |
+| Inline math | `$a^2 + b^2 = c^2$` | Render LaTeX-style math with KaTeX |
+| Display math | `$$` delimiters on separate lines | Render a display equation with narrow-screen overflow handling |
+| Unknown fenced blocks | A language tag the client does not recognize | Show readable code; preserve the original bytes |
+| MDX | JSX, JavaScript expressions, imports | Future format; not evaluated by the initial renderer |
+
+Example portable post:
+
+````markdown
+## A small network
+
+For $n$ peers, a fully connected graph has:
+
+$$
+E = \frac{n(n-1)}{2}
+$$
+
+```mermaid
+flowchart LR
+  Alice <--> Bob
+  Bob <--> Carol
+```
+````
+
+Treat LaTeX support as math typesetting, not a full TeX document compiler. Specify
+escaping for literal dollars and do not parse math inside inline/fenced code.
+Import adapters should preserve literal source text: a tweet mentioning `$5` or
+containing backticks must not unexpectedly acquire mathematical or code semantics.
+Use escaping where needed while retaining the original provider record.
+
+For the Tauri experiment, use a shared Markdown syntax tree with a small renderer
+registry for diagram and math nodes. Cache output by source hash, renderer version,
+and presentation settings; render only visible or expanded diagrams in long feeds.
+The source text is authoritative. Derived SVG/HTML is a local cache, never the
+signed document. Old clients can show source without changing post identity.
+
+Keep Mermaid in `securityLevel: "strict"`, enforce text/graph bounds, and prevent
+document directives from overriding application policy. Mermaid documents strict
+mode as encoding HTML labels and disabling click functionality. Use KaTeX with
+`trust: false`, finite size/expansion limits, per-document macro state, and error
+fallbacks. Preserve accessible source descriptions and test math accessibility.
+[Mermaid configuration][mermaid-config], [KaTeX options][katex-options]
+
+Initially exclude embedded HTML, executable components, arbitrary remote embeds,
+and automatic external-image fetching. Bound input size and parser depth and
+allowlist link schemes. Additional embeds can join the renderer registry later
+with a versioned syntax and plain-text fallback.
+
+GPUI would need a separate diagram/math rendering strategy, such as a constrained
+local renderer producing supported image artifacts plus accessible source. Expo
+would need native renderers or a dedicated WebView for these blocks. Neither route
+was prototyped here; include equation and diagram fidelity in any client comparison.
+
+### Longer-term MDX
+
+MDX adds JSX, JavaScript expressions, and imports/exports to Markdown. Treat it as
+a separate explicit format with a component and execution model, not a switch
+that evaluates old public posts as code. A curated component vocabulary could be
+an intermediate step, but full MDX would need an isolated runtime without native
+bridge access and a readable fallback for other clients. The initial `.md` format
+should remain valid independently of that future experiment. [MDX format][mdx]
+
 Recommend a short composer with collapsed long posts rather than inheriting xNet's
 280-character protocol limit. An initial 16 KiB body ceiling is a proposed resource
 bound to test, not a settled product limit.
@@ -472,6 +547,7 @@ by putting Markdown into an arbitrary short-note event.
 - [x] Confirm public readership and include Tauri mobile in the comparison.
 - [x] Research current primary documentation for GPUI, Expo, Tauri, iroh, and Nostr.
 - [x] Research X/Bluesky sign-in, historical API limits, and archive/repository import paths.
+- [x] Specify initial Markdown, Mermaid, and math scope, with MDX reserved for later exploration.
 - [x] Record a recommendation, protocol boundaries, and staged validation work.
 
 ### Gate 0: prove account and history import
@@ -493,6 +569,7 @@ by putting Markdown into an arbitrary short-note event.
 - [ ] Let a second peer serve that post after the original author closes the app.
 - [ ] Suspend/resume the phone and switch Wi-Fi/cellular with recoverable sync state.
 - [ ] Test keyboard, selection, IME, safe areas, navigation, and screen-reader use.
+- [ ] Render a post containing prose, code, a Mermaid diagram, and inline/display math on both clients offline.
 - [ ] Decide whether Tauri meets the mobile requirements; record evidence before adopting it.
 
 ### Gate 2: compare alternatives only where needed
@@ -530,6 +607,11 @@ These are future implementation checks. None has been run against an MDT app.
 - [ ] Repeating API/archive imports or resuming after a crash produces no duplicate history entries.
 - [ ] Source timestamps, Unicode facets, long posts, replies, and quotes survive Markdown conversion.
 - [ ] Protected posts and unrelated private archive buckets never become public replication records.
+- [ ] Mermaid and math source survive export/import exactly; unsupported syntax remains readable.
+- [ ] Malformed diagrams/equations fail per block without breaking the feed or changing signed text.
+- [ ] Large diagrams and recursive math macros stay within limits; document settings cannot relax renderer policy.
+- [ ] Literal currency, escaped dollars, and code fences do not accidentally become math during import/rendering.
+- [ ] Diagram and equation layout, source fallback, accessibility, and offline fonts work on physical phones.
 
 ## Next action
 
@@ -587,3 +669,6 @@ Framework support is documentation evidence; platform suitability remains untest
 [nostr-1]: https://github.com/nostr-protocol/nips/blob/master/01.md
 [nostr-10]: https://github.com/nostr-protocol/nips/blob/master/10.md
 [nostr-23]: https://github.com/nostr-protocol/nips/blob/master/23.md
+[mermaid-config]: https://mermaid.js.org/config/schema-docs/config.html
+[katex-options]: https://katex.org/docs/options.html
+[mdx]: https://mdxjs.com/docs/what-is-mdx/
