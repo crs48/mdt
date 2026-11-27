@@ -1,0 +1,21 @@
+[package]
+name = "mdt-vibe"
+description = "Local model transport, read-only AI tools, and MDT view extensions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+mdt-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+url = "2"
+tokio-util = "0.7"
+tempfile = "3"
+
+[dev-dependencies]
+tempfile = "3"

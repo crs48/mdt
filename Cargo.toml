@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli", "crates/mdt-social", "apps/desktop/src-tauri"]
+members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "apps/desktop/src-tauri"]
 default-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli"]
 resolver = "2"
 
@@ -14,7 +14,7 @@ homepage = "https://mdtweet.com"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util","fs"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util","fs","process"] }
 hex = "0.4"
 rand = "0.8"
 sha2 = "0.10"
@@ -22,6 +22,8 @@ iroh = "=1.4.1"
 mdt-core = { path = "crates/mdt-core" }
 mdt-net = { path = "crates/mdt-net" }
 mdt-social = { path = "crates/mdt-social" }
+mdt-vibe = { path = "crates/mdt-vibe" }
+mdt-api = { path = "crates/mdt-api" }
 
 [profile.release]
 lto = "thin"

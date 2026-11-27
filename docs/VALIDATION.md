@@ -65,3 +65,12 @@ This pass did not repeat the unchanged Rust protocol tests or validate mobile de
 - [ ] Portable X alias ownership proofs and peer discovery.
 
 The local archive and UI fixtures are synthetic. No real account sign-in or global alias resolution is implied by these checks. Imported media preserves its original colors; application chrome uses only neutral colors.
+
+## Agent CLI and Vibe (2026-11-27)
+
+- Added tests for authenticated local app/daemon access, rejected unauthorized requests, persisted publication idempotency and conflicts, read-only access while the app holds its profile, private scope, blocked authors, pagination, and streamed UTF-8 model bytes.
+- Real CLI integration (`python3 scripts/check-agent-cli.py`) passed against isolated temporary profiles: daemon posting, stdin, JSON RPC, attachments, retries, conflict errors, pagination, signed reads, exit status, and concurrent MCP access.
+- Native Vibe discovered the existing Ollama models and used `llama3.2:latest` to call a library tool and report the single public fixture post. A manual HTML preview loaded the same count through `window.mdt.stats()`.
+- Native preview isolation check: an attempted `snapshot` invocation returned “Views cannot use native app commands”; a fetch to an external HTTPS origin was blocked. The preview retained scoped catalog access.
+- The small local model printed a `set_view` request as text on one generation. The UI now recovers only HTML drafts from that exact fenced JSON shape, without executing printed tools. Model output quality remains model-dependent.
+- Claude/Codex CLI flags were checked against installed help. Real cloud generation through those adapters has not been validated. Native contact permissions, private contact discovery, tracker identity proofs, and real-account OAuth still require further work.

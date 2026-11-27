@@ -26,6 +26,7 @@ import {
 } from "./components/ui";
 import { Notifications, useNotifications } from "./components/notifications";
 import { ConnectedPlatforms } from "./ConnectedPlatforms";
+const Vibe = lazy(() => import("./Vibe"));
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
 );
@@ -38,8 +39,9 @@ function Markdown({ body }: { body: string }) {
 }
 import type { Attachment, Cursor, Post, Snapshot } from "./types";
 
-type View = "feed" | "network" | "library" | "profile";
+type View = "feed" | "network" | "library" | "profile" | "vibe";
 type IconName =
+  | "vibe"
   | "feed"
   | "network"
   | "library"
@@ -50,6 +52,7 @@ type IconName =
   | "check"
   | "reply";
 const paths: Record<IconName, string> = {
+  vibe: "m8 5-6 7 6 7m8-14 6 7-6 7M14 3l-4 18",
   feed: "M4 5h16M4 12h16M4 19h10",
   network: "M12 5v6m0 0-7 6m7-6 7 6M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6z",
   library: "M5 3h14v18H5zM8 7h8M8 11h8M8 15h5",
@@ -224,6 +227,7 @@ export function App() {
     { view: "feed", label: "Home", icon: "feed" },
     { view: "network", label: "Your network", icon: "network" },
     { view: "library", label: "Library", icon: "library" },
+    { view: "vibe", label: "Vibe", icon: "vibe" },
     { view: "profile", label: "Your profile", icon: "profile" },
   ];
 
@@ -288,7 +292,9 @@ export function App() {
                   ? "Network"
                   : view === "library"
                     ? "Library"
-                    : "Profile"}
+                    : view === "vibe"
+                      ? "Vibe"
+                      : "Profile"}
             </h1>
           </div>
           {view === "feed" ? (
@@ -578,6 +584,11 @@ export function App() {
           </>
         ) : null}
 
+        {view === "vibe" ? (
+          <Suspense fallback={<p className="panel">Loading Vibe…</p>}>
+            <Vibe />
+          </Suspense>
+        ) : null}
         {view === "network" ? (
           <section className="panel">
             <h2>A direct line to your people.</h2>

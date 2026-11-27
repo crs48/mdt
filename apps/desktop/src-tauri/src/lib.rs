@@ -1,17 +1,24 @@
+use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
     Attachment, Document, FeedCursor, FeedPage, Store,
     store::{Contact, Delivery},
 };
 use mdt_net::{Node, SyncResult};
 use mdt_social::{Progress, Social, SocialSnapshot};
+use mdt_vibe::{
+    preview::Preview,
+    runtime::{Config, Message, Transport, Vibe, Workspace},
+};
 use serde::Serialize;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::sync::Mutex;
 
 struct AppState {
     store: Arc<Store>,
-    node: Mutex<Option<Arc<Node>>>,
+    agent: Arc<mdt_api::Host>,
+    _agent_server: mdt_api::Server,
+    vibe: Arc<Vibe>,
+    preview: Arc<Preview>,
     social: Arc<Social>,
 }
 type CommandResult<T> = Result<T, String>;
@@ -246,17 +253,7 @@ async fn block(state: State<'_, AppState>, author: String) -> CommandResult<()> 
     blocking(move || store.block(&author)).await
 }
 async fn node(state: &AppState) -> CommandResult<Arc<Node>> {
-    let mut node = state.node.lock().await;
-    if let Some(node) = node.as_ref() {
-        return Ok(node.clone());
-    }
-    let started = Arc::new(
-        Node::start(state.store.clone(), false)
-            .await
-            .map_err(|e| e.to_string())?,
-    );
-    *node = Some(started.clone());
-    Ok(started)
+    state.agent.node().await.map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn peer_ticket(state: State<'_, AppState>) -> CommandResult<String> {
@@ -274,6 +271,144 @@ async fn sync_peer(state: State<'_, AppState>, ticket: String) -> CommandResult<
         .await
         .map_err(|e| e.to_string())
 }
+#[tauri::command]
+fn vibe_snapshot(state: State<'_, AppState>) -> CommandResult<mdt_vibe::runtime::Snapshot> {
+    state.vibe.snapshot().map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn vibe_configure(app: AppHandle, state: State<'_, AppState>, config: Config) -> CommandResult<()> {
+    let previous = state
+        .vibe
+        .snapshot()
+        .map_err(|e| e.to_string())?
+        .config
+        .include_private;
+    let changed = previous != config.include_private;
+    state.vibe.configure(config).map_err(|e| e.to_string())?;
+    if changed {
+        state.preview.clear();
+        if let Some(window) = app.get_webview_window("vibe-preview") {
+            window.close().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+#[tauri::command]
+async fn vibe_models(state: State<'_, AppState>) -> CommandResult<Vec<String>> {
+    state.vibe.models().await.map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn vibe_save_workspace(state: State<'_, AppState>, workspace: Workspace) -> CommandResult<()> {
+    state
+        .vibe
+        .save_workspace(workspace)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn vibe_request(
+    state: State<'_, AppState>,
+    id: String,
+    body: String,
+    channel: tauri::ipc::Channel<Transport>,
+) -> CommandResult<()> {
+    state
+        .vibe
+        .request(&id, &body, |event| {
+            channel.send(event)?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn vibe_cancel(state: State<'_, AppState>, id: String) {
+    state.vibe.cancel(&id);
+}
+#[tauri::command]
+async fn vibe_tool(
+    state: State<'_, AppState>,
+    name: String,
+    args: serde_json::Value,
+) -> CommandResult<serde_json::Value> {
+    let root = state.store.root().to_path_buf();
+    let private = state
+        .vibe
+        .snapshot()
+        .map_err(|e| e.to_string())?
+        .config
+        .include_private;
+    blocking(move || mdt_vibe::mcp::call(&Catalog::open(&root)?, &name, args, private)).await
+}
+#[tauri::command]
+async fn vibe_cli_chat(
+    state: State<'_, AppState>,
+    id: String,
+    messages: Vec<Message>,
+) -> CommandResult<String> {
+    let root = state.store.root().to_path_buf();
+    let private = state
+        .vibe
+        .snapshot()
+        .map_err(|e| e.to_string())?
+        .config
+        .include_private;
+    let context=blocking(move ||{let catalog=Catalog::open(&root)?;Ok(serde_json::json!({"scope":"Recent posts stored on this device; not the entire network","stats":catalog.stats(private)?,"recent":catalog.search(Query::default(),private)?}))}).await?;
+    state
+        .vibe
+        .cli_chat(&id, messages, context)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn vibe_open_preview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    code: String,
+) -> CommandResult<()> {
+    let private = state
+        .vibe
+        .snapshot()
+        .map_err(|e| e.to_string())?
+        .config
+        .include_private;
+    state
+        .preview
+        .set(code, private)
+        .map_err(|e| e.to_string())?;
+    if let Some(window) = app.get_webview_window("vibe-preview") {
+        window
+            .eval("window.location.reload()")
+            .map_err(|e| e.to_string())?;
+        window.set_focus().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "vibe-preview",
+        tauri::WebviewUrl::External("mdt-plugin://localhost/view".parse().unwrap()),
+    )
+    .title("MDT — Vibe preview")
+    .inner_size(900.0, 700.0)
+    .on_navigation(|url| {
+        url.scheme() == "mdt-plugin" && url.host_str() == Some("localhost") && url.path() == "/view"
+            || url.scheme() == "http"
+                && url.host_str() == Some("mdt-plugin.localhost")
+                && url.path() == "/view"
+    })
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+    .build()
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+#[tauri::command]
+async fn vibe_export_view(path: PathBuf, code: String) -> CommandResult<()> {
+    blocking(move || {
+        anyhow::ensure!(code.len() <= 128 * 1024, "View exceeds 128 KiB");
+        std::fs::write(path, code)?;
+        Ok(())
+    })
+    .await
+}
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -290,34 +425,90 @@ pub fn run() {
                     let _ = handle.emit("social-progress", progress);
                 }),
             )?);
+            let agent = Arc::new(mdt_api::Host::new(store.clone(), social.clone(), false));
+            let server = tauri::async_runtime::block_on(mdt_api::listen(agent.clone()))?;
             app.manage(AppState {
                 store,
-                node: Mutex::new(None),
                 social,
+                agent,
+                _agent_server: server,
+                vibe: Arc::new(Vibe::open(&root)?),
+                preview: Arc::new(Preview::default()),
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            snapshot,
-            save_setting,
-            publish,
-            attach,
-            export_post,
-            export_media,
-            import_post,
-            follow,
-            block,
-            peer_ticket,
-            sync_peer,
-            social_snapshot,
-            configure_x,
-            connect_social,
-            import_history,
-            import_x_archive,
-            disconnect_social,
-            cancel_social,
-            resolve_x_alias
-        ])
+        .register_uri_scheme_protocol("mdt-plugin", |ctx, request| {
+            let result = if ctx.webview_label() != "vibe-preview" {
+                Err(anyhow::anyhow!("View access denied"))
+            } else {
+                let state = ctx.app_handle().state::<AppState>();
+                state
+                    .preview
+                    .response(state.store.root(), &request.uri().to_string())
+            };
+            let (status, kind, bytes) = match result {
+                Ok((kind, bytes)) => (200, kind, bytes),
+                Err(e) => (
+                    400,
+                    "application/json",
+                    serde_json::to_vec(&serde_json::json!({"error":e.to_string()}))
+                        .unwrap_or_default(),
+                ),
+            };
+            tauri::http::Response::builder()
+                .status(status)
+                .header("Content-Type", kind)
+                .header("Content-Security-Policy", mdt_vibe::preview::CSP)
+                .header("Access-Control-Allow-Origin", "*")
+                .header("Cache-Control", "no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(bytes)
+                .unwrap()
+        })
+        .invoke_handler({
+            let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
+                Box::new(tauri::generate_handler![
+                    snapshot,
+                    save_setting,
+                    publish,
+                    attach,
+                    export_post,
+                    export_media,
+                    import_post,
+                    follow,
+                    block,
+                    peer_ticket,
+                    sync_peer,
+                    social_snapshot,
+                    configure_x,
+                    connect_social,
+                    import_history,
+                    import_x_archive,
+                    disconnect_social,
+                    cancel_social,
+                    resolve_x_alias,
+                    vibe_snapshot,
+                    vibe_configure,
+                    vibe_models,
+                    vibe_save_workspace,
+                    vibe_request,
+                    vibe_cancel,
+                    vibe_tool,
+                    vibe_cli_chat,
+                    vibe_open_preview,
+                    vibe_export_view
+                ]);
+            move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+                if invoke.message.webview_ref().label() != "main" {
+                    invoke
+                        .resolver
+                        .reject("Views cannot use native app commands");
+                    true
+                } else {
+                    handler(invoke)
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("Unable to run MDT");
 }

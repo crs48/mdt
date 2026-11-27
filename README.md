@@ -153,3 +153,9 @@ changed. There is no public Git remote configured in this local checkout yet.
 - [Measured core baseline](docs/PERFORMANCE.md)
 - [Research, framework comparisons, and implementation checklist](docs/explorations/0000_%5B_%5D_MDT_MARKDOWN_TWEET_XNET_GPUI_AND_EXPO.md)
 - [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+
+### Agents and local AI
+
+The CLI now defaults to versioned JSON, accepts Markdown or typed JSON requests on stdin, supports paginated search and signed document reads, and uses persistent idempotency keys for reliable posting retries. It can post through the running desktop app or `mdt serve`, and offers scoped read-only MCP tools. See [the agent CLI guide](docs/CLI.md).
+
+The **Vibe** tab connects to local OpenAI-compatible model servers and includes optional installed Codex/Claude CLI adapters. It can query synced MDT data and draft HTML views with an isolated, read-only preview. See [Vibe](docs/VIBE.md). Private contact matching is a separate design; the public tracker must never contain phone numbers, emails, or their ordinary hashes. See [contact discovery](docs/CONTACT_DISCOVERY.md).

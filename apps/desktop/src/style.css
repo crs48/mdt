@@ -812,3 +812,125 @@
     }
   }
 }
+
+@layer components {
+  .vibe {
+    min-width: 0;
+  }
+  .vibe-settings {
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .vibe-settings summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .vibe-settings summary span {
+    font-weight: 400;
+    margin-left: 12px;
+    font-size: 12px;
+  }
+  .vibe-settings[open] summary {
+    margin-bottom: 20px;
+  }
+  .vibe-settings [data-slot="field"],
+  .vibe-settings > div {
+    margin: 14px 0;
+  }
+  .model-list,
+  .vibe-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .model-list {
+    margin-top: 10px;
+  }
+  .vibe [role="tablist"] {
+    display: flex;
+    gap: 24px;
+    padding: 10px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .vibe-chat {
+    min-height: 260px;
+    max-height: 56vh;
+    overflow-y: auto;
+  }
+  .vibe-empty {
+    padding: 40px 24px;
+  }
+  .vibe-empty h2 {
+    font-size: 23px;
+  }
+  .vibe-empty .ui-button {
+    margin: 12px 8px 0 0;
+  }
+  .vibe-message {
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .vibe-message.user {
+    background: var(--muted);
+  }
+  .vibe-message strong {
+    font-size: 12px;
+  }
+  .vibe-message-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    line-height: 1.6;
+    margin-top: 8px;
+  }
+  .vibe-compose,
+  .vibe-editor {
+    padding: 20px 24px;
+  }
+  .vibe textarea,
+  .vibe input {
+    width: 100%;
+    border: 1px solid var(--input);
+    border-radius: 6px;
+    padding: 10px 12px;
+    background: var(--background);
+  }
+  .vibe-compose textarea {
+    min-height: 100px;
+  }
+  .vibe-actions {
+    margin-top: 12px;
+  }
+  .vibe-compose .vibe-actions > span {
+    flex: 1;
+  }
+  .view-code {
+    min-height: 400px;
+    font:
+      12px/1.6 ui-monospace,
+      monospace;
+  }
+  .vibe-error {
+    margin: 0;
+    padding: 16px 24px;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 700px) {
+    .vibe-settings,
+    .vibe-message,
+    .vibe-compose,
+    .vibe-editor {
+      padding: 16px;
+    }
+    .vibe-settings summary span {
+      display: block;
+      margin: 5px 0 0;
+    }
+    .vibe-chat {
+      max-height: 50vh;
+    }
+  }
+}

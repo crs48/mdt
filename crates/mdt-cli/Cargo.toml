@@ -18,5 +18,7 @@ tokio.workspace = true
 mdt-core.workspace = true
 mdt-net.workspace = true
 mdt-social.workspace = true
+mdt-vibe.workspace = true
+mdt-api.workspace = true
 clap = { version = "4", features = ["derive"] }
 dirs = "6"

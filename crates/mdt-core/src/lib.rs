@@ -1,4 +1,5 @@
 //! MDT's UI-independent, local-first domain core.
+pub mod catalog;
 pub mod document;
 pub mod identity;
 pub mod media;

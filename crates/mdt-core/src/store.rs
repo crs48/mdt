@@ -77,6 +77,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS blocked(author TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS outbox(post_id TEXT NOT NULL REFERENCES posts(id),destination TEXT NOT NULL,status TEXT NOT NULL,detail TEXT,PRIMARY KEY(post_id,destination));
             CREATE TABLE IF NOT EXISTS imports(platform TEXT NOT NULL,account TEXT NOT NULL,source_id TEXT NOT NULL,post_id TEXT NOT NULL REFERENCES posts(id),PRIMARY KEY(platform,account,source_id));
+            CREATE TABLE IF NOT EXISTS publish_requests(key TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,post_id TEXT NOT NULL REFERENCES posts(id));
             CREATE TABLE IF NOT EXISTS peer_cursors(peer TEXT PRIMARY KEY,cursor INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS attachments(post_id TEXT NOT NULL REFERENCES posts(id),hash TEXT NOT NULL,manifest TEXT NOT NULL,PRIMARY KEY(post_id,hash));
             CREATE INDEX IF NOT EXISTS attachment_hash ON attachments(hash);
@@ -196,6 +197,45 @@ impl Store {
         reply_to: Option<String>,
         attachments: Vec<crate::Attachment>,
     ) -> Result<Document> {
+        self.publish_once(body, reply_to, attachments, None)
+    }
+
+    /// A retry returns the original signed post, even across process restarts.
+    /// The fingerprint describes the caller's original request, before handle resolution.
+    pub fn published_request(&self, key: &str, fingerprint: &str) -> Result<Option<Document>> {
+        ensure!(
+            !key.is_empty() && key.len() <= 128 && !key.chars().any(char::is_control),
+            "Invalid idempotency key"
+        );
+        ensure!(valid_id(fingerprint), "Invalid request fingerprint");
+        let db = self.connection()?;
+        Self::request_in(&db, key, fingerprint)
+    }
+
+    fn request_in(db: &Connection, key: &str, fingerprint: &str) -> Result<Option<Document>> {
+        let row: Option<(String, String)> = db.query_row("SELECT r.fingerprint,p.data FROM publish_requests r JOIN posts p ON p.id=r.post_id WHERE r.key=?", [key], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+        row.map(|(saved, raw)| {
+            ensure!(
+                saved == fingerprint,
+                "Idempotency key already used for a different request"
+            );
+            Ok(serde_json::from_str(&raw)?)
+        })
+        .transpose()
+    }
+
+    pub fn publish_once(
+        &self,
+        body: String,
+        reply_to: Option<String>,
+        attachments: Vec<crate::Attachment>,
+        request: Option<(&str, &str)>,
+    ) -> Result<Document> {
+        if let Some((key, fingerprint)) = request
+            && let Some(post) = self.published_request(key, fingerprint)?
+        {
+            return Ok(post);
+        }
         for attachment in &attachments {
             ensure!(
                 self.blobs.available(attachment),
@@ -212,7 +252,18 @@ impl Store {
         )?;
         let mut db = self.connection()?;
         let tx = db.transaction()?;
+        if let Some((key, fingerprint)) = request
+            && let Some(post) = Self::request_in(&tx, key, fingerprint)?
+        {
+            return Ok(post);
+        }
         Self::insert(&tx, &post, true)?;
+        if let Some((key, fingerprint)) = request {
+            tx.execute(
+                "INSERT INTO publish_requests VALUES(?,?,?)",
+                params![key, fingerprint, post.id],
+            )?;
+        }
         tx.execute(
             "INSERT INTO outbox VALUES(?,'mdt','available',NULL)",
             [&post.id],
