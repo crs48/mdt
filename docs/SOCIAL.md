@@ -46,7 +46,7 @@ stateDiagram-v2
 
 Bluesky uses a deterministic valid TID and checks an existing record before retrying. X has no equivalent client record key in this adapter: uncertain X sends require checking the timeline and explicitly confirming a retry. The queue never claims delivery solely because MDT saved a post. X video uploads use initialize/append/finalize and processing-status polling. [X media lifecycle](https://docs.x.com/x-api/media/initialize-media-upload).
 
-Local queue, signature and projection tests pass. Live OAuth and publication still require validation with connected provider accounts. Native TCP connections from the new Rust binaries timed out on the development Mac while Python/curl reached the same host; check per-app firewall permissions before testing.
+Local queue, signature and projection tests pass. Live Bluesky OAuth and import were validated on November 27, 2026 after allowing MDT through the local firewall. The flow imported 157 posts, 11 media files, 42 following and 7 followers with no reported import failures. A persistent Bluesky grant exists in Keychain. Live crossposting receipts and automatic token refresh still need separate validation.
 
 ```sh
 mdt login x --client-id YOUR_PUBLIC_CLIENT_ID
@@ -91,7 +91,7 @@ flowchart TD
 
 ## Validation status
 
-Automated tests cover loopback callback state/cancellation, archive parsing and media, missing-file retry, deduplication, original dates, Unicode facets, private-history behavior, mention rules, and legacy aliases. Native browser consent, actual provider token refresh, and full live account import must still be verified with the user's accounts. X requires the registered Client ID. This checkout has not established those live results.
+Automated tests cover loopback callback state/cancellation, archive parsing and media, missing-file retry, deduplication, original dates, Unicode facets, private-history behavior, mention rules, and legacy aliases. Bluesky native sign-in and the full available account import were verified live; provider token refresh and crossposting still need live validation. X requires the registered public Client ID.
 
 Project source remains MIT licensed. Jacquard dependencies retain their MPL-2.0 license and are used unmodified; other dependencies retain their respective licenses.
 
@@ -102,6 +102,6 @@ Sign-in now imports relationships after history. Both directions use stable acco
 
 Use the Profile connection controls or `mdt import-connections bluesky` / `mdt import-connections x`; append `--restart` to refresh. `mdt connections bluesky --account DID --limit 50` pages through saved relationships. These imports work through the running app's local agent connection. X requires `follows.read`; existing connections must sign in again to grant it. Only `id`, `name`, and `username` are requested from X. No email or phone data is requested or persisted in this graph.
 
-The Bluesky public `getFollows` and `getFollowers` endpoints were checked live against a public account. Real-account OAuth and X relationship access still require the user's provider configuration. Tracker matching, automatic peer downloads, and join notifications remain pending verified tracker identity bindings. A locally authenticated association is not a portable ownership proof, and a deterministic handle hash must never be accepted as one.
+The Bluesky public `getFollows` and `getFollowers` endpoints were checked live against a public account. Real-account Bluesky OAuth and relationship import were verified. X relationship access still requires provider configuration. Tracker matching, automatic peer downloads and join notices pass integration tests with verified fixtures; see [tracker trust and operating limits](TRACKER.md). A locally authenticated association is not a portable ownership proof, and a deterministic handle hash must never be accepted as one.
 
 Sources: [Bluesky getFollows lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/graph/getFollows.json), [X following API and permissions](https://docs.x.com/x-api/users/get-following), [X followers API](https://docs.x.com/x-api/users/get-followers).

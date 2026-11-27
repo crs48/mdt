@@ -4,7 +4,7 @@
 people who want to own their words and the files that go with them.
 
 This repository now contains a working **early desktop prototype**, a shared
-Rust core, and a command-line client. Posts are public. A single `.md` file carries
+Rust core, a command-line client, and a hosted public tracker/viewer. Posts are public. A single `.md` file carries
 its author key and signature; images, videos, and other attachments travel between
 peers as verified, content-addressed files.
 
@@ -19,9 +19,7 @@ pnpm desktop
 ```
 
 Set your display name in **Your profile**, write a post, add attachments, preview,
-and publish. In **Your network**, exchange peer tickets and sync. Keep the app
-open to offer public posts and media to other peers. A replica can serve the
-complete post after the original author goes offline.
+and publish. In **Your network**, enable discovery to match verified social connections and download their posts. Manual peer tickets also work. Keep the app open for direct peer availability; replicas and the optional public cache can serve posts while you are offline.
 
 ```sh
 # Native macOS app bundle (development build)
@@ -47,7 +45,7 @@ phone builds, file pickers, lifecycle behavior, and iOS/Android distribution hav
 - Images, video, and files: signed attachment manifests, streaming peer transfer,
   size/hash verification, local rendering, file saving, and replica availability.
 - Bounded iroh peer exchange with separate transport keys, durable cursors, and
-  idempotent replication. Sync is currently manual and pulls from a chosen peer.
+  idempotent replication. Manual sync and bounded background discovery download signed posts and media.
 - Native export/import of signed `.md` plus a neighboring `.media` folder. Imported
   files stay local; they do not become public automatically.
 - Browser sign-in adapters for Bluesky and X, automatic resumable history import,
@@ -55,8 +53,9 @@ phone builds, file pickers, lifecycle behavior, and iOS/Android distribution hav
   requires completing browser sign-in; X also needs a registered public Client ID.
 - Full Bluesky @handles resolve to verified DIDs before new posts are signed.
   Imported X @usernames use hashed legacy aliases; they are not canonical identities.
-- A CLI for profiles, posts, verification, feeds, peer sync, provider login/import,
-  identity resolution, and legacy alias hashing.
+- A JSON CLI for profiles, posts, verification, local/network search, targeted fetching, peer sync, provider import, identity lookup and alias hashing.
+- Expiring signed tracker presence, verified Bluesky account bindings, public post caching, automatic connection matching and persistent join notices.
+- A public Markdown viewer at [mdt.sh](https://mdt.sh) and [mdtweet.com](https://mdtweet.com) that verifies author signatures in the browser.
 
 A signature means **this key signed this content**. It is not proof of factual
 truth or a human/social account identity. The prototype stores its private key in
@@ -110,8 +109,7 @@ mdt x-alias Alice
 
 `serve --local-only` and `sync --local-only` use loopback only, without public
 relays/discovery. Normal mode uses iroh's Number 0 relay and discovery defaults.
-The CLI's `export`/`import` currently operate on the Markdown document; use the
-native client for the accompanying media folder.
+Both CLI and native export/import support the Markdown document and its adjacent media folder.
 
 ## Architecture and next steps
 
@@ -132,11 +130,11 @@ GPUI and Expo have not been benchmarked against this implementation.
 | --- | --- |
 | Signed Markdown, storage, peer posts and media | Implemented and locally tested |
 | Tauri desktop client | Implemented; macOS is the current validation platform |
-| Tauri mobile | Shared entry point; physical-device validation pending |
-| X/Bluesky OAuth, automatic history import | Desktop/CLI adapters and archive import implemented; live account validation pending |
+| Tauri mobile | iOS simulator Rust compilation checked; full app/lifecycle and physical-device validation pending |
+| X/Bluesky OAuth, automatic history import | Live Bluesky login/history/media/relationships validated; X needs a public OAuth Client ID for live validation |
 | Legacy X aliases | Deterministic import references and local OAuth account lookup; peer directory/proof exchange pending |
 | Publish to MDT, X, and Bluesky together | Previews, atomic outbox and provider media adapters implemented; live provider validation pending |
-| Tracker, seed, web viewer, public links | Designed; not implemented or deployed |
+| Tracker, public cache, web viewer, public links | Deployed on mdt.sh and mdtweet.com; see tracker limits |
 | Identity recovery, device delegation, deletion requests | Planned |
 | MDX | Later consideration; initial documents are Markdown |
 
@@ -144,11 +142,11 @@ Sign-in starts history import automatically. Imports preserve source dates,
 provenance, replies/quotes as original links, long text, and attached media, and
 remain local. X timeline access stops at its provider limit; use the complete
 archive ZIP for older posts. See [provider setup and limits](docs/SOCIAL.md) and
-[identity and alias semantics](docs/IDENTITY.md). Cross-posting is still pending.
+[identity and alias semantics](docs/IDENTITY.md). Crossposting adapters and durable retry state are implemented; live provider delivery receipts remain to be validated.
 
-Owned domains **mdt.sh** and **mdtweet.com** are reserved for the public app face,
-short links, and a replaceable tracker at `tracker.mdt.sh`. No DNS or hosting was
-changed. There is no public Git remote configured in this local checkout yet.
+The tracker and public viewer run at **mdt.sh** and **mdtweet.com**. See [tracker setup, agent commands and trust model](docs/TRACKER.md).
+
+The [portable file and directory proposal](docs/explorations/0001_%5B_%5D_PORTABLE_MDT_FILE_FORMAT_AND_REBUILDABLE_FILESYSTEM.md) explores making Markdown files the durable store with a rebuildable database. It is a proposal; the current application still uses SQLite as its primary store.
 
 - [Implemented protocol and limits](docs/PROTOCOL.md)
 - [Measured core baseline](docs/PERFORMANCE.md)

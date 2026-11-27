@@ -323,8 +323,8 @@ impl SafeHttp {
     }
 }
 
-pub fn x_vault(author: &str) -> Result<keyring::Entry> {
-    keyring::Entry::new("sh.mdt.oauth.x", author).context(
+pub fn x_vault(author: &str) -> Result<crate::credentials::Entry> {
+    crate::credentials::Entry::new("sh.mdt.oauth.x", author).context(
         "The OS credential store is unavailable. X tokens will not be stored in plaintext.",
     )
 }

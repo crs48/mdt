@@ -111,6 +111,8 @@ pub fn error(error: &anyhow::Error) -> Value {
     let message = format!("{error:#}");
     let (code, retryable) = if message.contains("Idempotency key already") {
         ("idempotency_conflict", false)
+    } else if message.contains("already running") || message.contains("operation would block") {
+        ("busy", true)
     } else if message.contains("already open") {
         ("profile_busy", true)
     } else if message.contains("not found") || message.contains("Unknown post") {
@@ -193,6 +195,7 @@ impl Host {
                 Ok(serde_json::to_value(self.discovery.snapshot()?)?)
             }
             Request::Discover => {
+                self.discovery.retry_identity()?;
                 let node = self.node().await?;
                 Ok(serde_json::to_value(
                     self.discovery
@@ -498,8 +501,13 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             let Some(host) = weak.upgrade() else { break };
-            if host.discovery.config().is_ok_and(|config| config.enabled) {
-                let _ = host.call(Request::Discover).await;
+            if host.discovery.config().is_ok_and(|config| config.enabled)
+                && let Ok(node) = host.node().await
+            {
+                let _ = host
+                    .discovery
+                    .tick(&host.store, &host.social, &node, host.local_only)
+                    .await;
             }
         }
     });

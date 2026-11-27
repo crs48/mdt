@@ -31,15 +31,15 @@ pub struct VaultStore {
     pending: MemoryAuthStore,
 }
 
-fn vault(author: &str) -> Result<keyring::Entry> {
-    keyring::Entry::new("sh.mdt.oauth.bluesky", author)
+fn vault(author: &str) -> Result<crate::credentials::Entry> {
+    crate::credentials::Entry::new("sh.mdt.oauth.bluesky", author)
         .context("The OS credential store is unavailable. Bluesky credentials will not be saved in plaintext.")
 }
 
 async fn read(author: String) -> Result<Option<Grant>> {
     tokio::task::spawn_blocking(move || match vault(&author)?.get_password() {
         Ok(raw) => Ok(Some(serde_json::from_str(&raw)?)),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(crate::credentials::Error::NoEntry) => Ok(None),
         Err(error) => Err(error.into()),
     })
     .await?
@@ -48,7 +48,7 @@ async fn read(author: String) -> Result<Option<Grant>> {
 pub async fn forget(author: &str) -> Result<()> {
     let author = author.to_owned();
     tokio::task::spawn_blocking(move || match vault(&author)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Ok(()) | Err(crate::credentials::Error::NoEntry) => Ok(()),
         Err(error) => Err(error.into()),
     })
     .await?

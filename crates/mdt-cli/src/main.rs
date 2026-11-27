@@ -320,6 +320,13 @@ async fn main() {
 async fn run(cli: Cli) -> Result<()> {
     match &cli.command {
         Command::Schema => return data(mdt_api::schema()),
+        Command::Resolve { handle } => {
+            return data(
+                mdt_social::http::SafeHttp::new()?
+                    .bluesky_identity(handle)
+                    .await?,
+            );
+        }
         Command::XAlias { username } => {
             return data(
                 json!({"hash":mdt_social::aliases::x_hash(username)?,"url":mdt_social::aliases::reference(username,None)?}),
@@ -600,7 +607,7 @@ async fn run(cli: Cli) -> Result<()> {
                 Command::ImportXArchive { file } => data(social.import_archive(file).await?)?,
                 Command::Accounts => data(social.snapshot()?)?,
                 Command::ResolveAlias { url } => data(social.resolve_x_alias(&url)?)?,
-                Command::Resolve { handle } => data(social.http.bluesky_identity(&handle).await?)?,
+
                 Command::Logout { provider } => {
                     social.disconnect(provider.key()).await?;
                     data(json!({"disconnected":provider.key()}))?;

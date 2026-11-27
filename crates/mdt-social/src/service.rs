@@ -223,7 +223,7 @@ impl Social {
             let author = self.store.identity().public_key();
             tokio::task::spawn_blocking(move || {
                 match auth::x_vault(&author)?.delete_credential() {
-                    Ok(()) | Err(keyring::Error::NoEntry) => Ok::<(), anyhow::Error>(()),
+                    Ok(()) | Err(crate::credentials::Error::NoEntry) => Ok::<(), anyhow::Error>(()),
                     Err(e) => Err(e.into()),
                 }
             })

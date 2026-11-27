@@ -15,3 +15,5 @@ pub mod mentions;
 pub mod graph;
 
 pub mod contacts;
+
+pub mod credentials;

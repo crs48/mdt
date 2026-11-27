@@ -19,3 +19,7 @@ base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3"
+
+# libc 0.2.191 removes iOS routing definitions still required by netwatch/netdev.
+[target.'cfg(target_os = "ios")'.dependencies]
+libc = "=0.2.189"

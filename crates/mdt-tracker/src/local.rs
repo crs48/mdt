@@ -145,6 +145,9 @@ impl Discovery {
             busy,
         })
     }
+    pub fn retry_identity(&self) -> Result<()> {
+        self.save("identity_retry_required", &false)
+    }
     pub fn mark_seen(&self) -> Result<()> {
         self.db()?.execute("UPDATE matches SET seen=1", [])?;
         Ok(())
@@ -231,7 +234,12 @@ impl Discovery {
         }
         let settings = social.snapshot()?.settings;
         let last_link: u64 = self.setting("last_bluesky_link")?;
-        if settings.accounts.contains_key("bluesky")
+        let identity_retry_required: bool = self.setting("identity_retry_required")?;
+        if identity_retry_required {
+            progress.warnings.push("Bluesky identity linking needs attention. Run Discover to retry credential access.".into());
+        }
+        if !identity_retry_required
+            && settings.accounts.contains_key("bluesky")
             && last_link + 12 * 3600 < now()
             && !social.snapshot()?.busy
         {
@@ -244,6 +252,12 @@ impl Discovery {
             }
             .await;
             if let Err(error) = link {
+                if error
+                    .chain()
+                    .any(|cause| cause.is::<mdt_social::credentials::Error>())
+                {
+                    self.save("identity_retry_required", &true)?;
+                }
                 progress
                     .warnings
                     .push(format!("Bluesky identity: {error:#}"));
