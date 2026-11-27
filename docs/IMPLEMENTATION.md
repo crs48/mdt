@@ -32,7 +32,7 @@ flowchart LR
 
 ## Portable file storage
 
-- [x] Preserve v1 signed document bytes and migrate existing SQLite profiles into immutable account/date/ID directories.
+- [x] Preserve v1 signed document bytes and migrate existing SQLite profiles into immutable account/root/revision directories; retain legacy date paths on read.
 - [x] Persist private transaction records and recover files/index after interrupted writes.
 - [x] Rebuild the core index from files and private state, preserving visibility, idempotency, follows/blocks and delivery uncertainty.
 - [x] Ingest/export adjacent media and bounded standard ZIP bundles through the CLI and desktop.
@@ -40,7 +40,7 @@ flowchart LR
 - [x] Verify actual CLI/daemon round trips, lost/corrupt index recovery, bundle validation, and Rust/browser signatures.
 - [x] Build the desktop app and compile the shared Rust app for the iOS simulator.
 - [ ] Validate the full file workflow on physical iOS/Android devices and run larger library benchmarks.
-- [ ] Specify and implement a future format for YAML, delegated account keys, signed revisions and stronger provider evidence.
+- [ ] Specify and implement delegated account keys, signed tombstones and stronger provider evidence.
 
 See [FILES.md](FILES.md), the [implementation plan](plans/portable-files/README.md), and the signed sample under `examples/portable-post/`.
 
@@ -62,6 +62,8 @@ See [PERFORMANCE.md](PERFORMANCE.md) and the [scale exploration](explorations/00
 
 - [x] Retain signed post files, adjacent media, private JSON history and editable TOML configuration as authoritative state.
 - [x] Write TOML post/draft headers, read legacy JSON headers, preserve v1 signatures and migrate editable settings with backups.
+- [x] Derive storage paths and immutable revision ancestry from signed v2 metadata; recover arbitrary flat collections without databases or meaningful filenames.
+- [x] Add revision drafts, history, branches/merges, flat collection tools, and consistent local/tracker current-version queries.
 - [x] Migrate private contacts, social graph and discovery databases to versioned file records with disposable projections.
 - [x] Restore all four local indexes, identity, media and private import state without any SQLite backup.
 - [x] Verify source files for explicit reads/serving; rebuild locators after folder moves.

@@ -92,7 +92,7 @@ See [tracker commands and trust model](TRACKER.md#agent-commands) for `tracker`,
 
 ## Portable files and watched publishing
 
-See [portable files and recovery](FILES.md) for the format, folder layout and backup boundary.
+See [portable files and recovery](FILES.md) for the format, folder layout and backup boundary. New documents use signed v2 metadata; v1 remains readable. `mdt library` reports `mdt.library.v2`, `content_files`, the supported formats and the fact that the content tree includes private imports. Folder placement never grants publication permission.
 
 ```sh
 mdt library
@@ -103,12 +103,25 @@ mdt path POST_ID
 mdt export POST_ID /absolute/path/to/post.mdt.zip
 mdt ingest /absolute/path/to/post.mdt.zip
 mdt index rebuild
+mdt library import /absolute/path/to/unordered-files
+mdt library export /absolute/path/to/new-flat-directory --flat
+mdt library organize
+mdt history POST_ID --include-private
+mdt draft edit POST_ID
+mdt revise POST_ID updated.md --idempotency-key edit-1
+mdt revise LEFT_ID merged.md --parent RIGHT_ID --idempotency-key merge-1
 mdt watch --publish-outbox --account AUTHOR_KEY --once
 ```
 
 The generated draft carries its account and stable request ID. Local attachment links beneath `media/` are hashed and rewritten before signing. Publishing, ingesting, exporting, rebuilding and watching can use the running app's local bridge. A watcher requires completed `outbox/<request-id>/post.md` directories with a `.ready` marker; it never watches drafts or the signed library for automatic publication. Add explicit `--to` flags for crossposting. `watch --once` reports individual results in `processed`; inspect each `ok` even when the batch request succeeds.
 
-The corresponding RPC methods are `library_info`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. `draft new` and signed exports now write TOML front matter between `+++` lines. Plain Markdown and legacy JSON drafts remain supported. Publish unsigned drafts; ingest signed files. File syntax does not change CLI/RPC JSON output, post IDs, signatures, or the v1 network payload.
+The corresponding RPC methods are `library_info`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. `draft new` and signed exports write TOML front matter between `+++` lines. Plain Markdown and legacy JSON drafts remain supported. Publish unsigned drafts; ingest signed files. CLI/RPC responses remain JSON. New signed documents use v2; existing v1 IDs and signatures remain valid without rewriting. Peers and trackers must support v2 to accept new documents.
+
+Revision/collection methods are `revise`, `history`, `read_version`, `draft_edit`, `import_collection`, `export_collection` and `organize_library`. `revise` accepts sorted/distinct parent IDs (the CLI sorts them), literal Markdown, optional absolute attachment paths, `keep_media` (default true), and an idempotency key. The CLI accepts `-` for stdin and `--replace-media` to drop inherited attachments. `draft edit` copies the selected body/media into an unsigned v2 draft with signed-parent IDs to use when publishing. Neither route edits social-platform posts.
+
+History reports the root, current verified `heads`, paginated `versions`, and a `next` cursor. Each version includes `verified`, `pending` or `invalid` ancestry status. Multiple heads are a real branch conflict; merge selected heads explicitly. Public-only history/query never reveals private versions. Local feeds and search show verified current heads; exact `read` requests preserve original versions. Library statistics count retained documents, including historical versions.
+
+Collection import is local/private and returns `imported`, `duplicates`, `missing_media`, and bounded `diagnostics.invalid` entries. Inspect diagnostics even after a successful command. Export defaults to public-only versions, including historical records; `--include-private` must be explicit. Flat exports use `<id>.mdt` plus shared `media/<hash>`. Import/rebuild recognizes signed headers even if filenames or extensions have changed. Organization materializes metadata-derived paths and retains old source files. No command infers publication permission from directory names.
 
 ## Selective replication and seeding
 

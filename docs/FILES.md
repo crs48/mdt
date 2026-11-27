@@ -2,7 +2,7 @@
 
 MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private JSON journals and editable TOML configuration are the system of record. All four local SQLite databases are rebuildable query indexes. Existing v1 signatures and post IDs remain unchanged.
 
-The implemented format is **`mdt.post.v1`**, written with TOML front matter. Legacy JSON front matter remains readable. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys, signed revisions/tombstones, and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
+New posts use **`mdt.post.v2`**, with signed revision metadata and TOML front matter. Existing `mdt.post.v1` files remain valid. Legacy JSON front matter remains readable. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys, signed tombstones, and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
 
 A [genuine signed example](../examples/portable-post/post.md) and [complete ZIP bundle](../examples/portable-post.mdt.zip) are included in the repository. Their disposable signing key makes no social identity claim.
 
@@ -29,7 +29,7 @@ For a separate agent library, use `mdt library init /absolute/path/to/MDT --name
 
 ## Signed documents and drafts
 
-A new signed file contains `+++`, a TOML header, another `+++`, and the exact Markdown body. The header carries `id`, `signature`, a `[metadata]` table, and optional `[metadata.source]` / `[[metadata.attachments]]` sections. All delimiters use LF. Legacy `---` / JSON / `---` files still verify and ingest. [The protocol](PROTOCOL.md) defines the unchanged canonical JSON signing bytes. Formatting and comments in the header do not change the signature; comments are not authenticated. Changing body whitespace, line endings or Unicode changes the signed content.
+A new signed file contains `+++`, a TOML header, another `+++`, and the exact Markdown body. The header carries `id`, `signature`, a `[metadata]` table, and optional `[metadata.revision]`, `[metadata.source]` and `[[metadata.attachments]]` sections. All delimiters use LF. Legacy `---` / JSON / `---` files still verify and ingest. [The protocol](PROTOCOL.md) defines canonical JSON signing bytes for each document version. Formatting and comments in the header do not change the signature; comments are not authenticated. Changing body whitespace, line endings or Unicode changes the signed content. The ID hashes canonical signed content, rather than the raw file bytes, so harmless header formatting cannot produce a different post.
 
 TOML has no `null`: omit absent `reply_to` and `source`. The decoder restores their canonical JSON null values. `created_at` stays integer Unix seconds, and imported source timestamps stay quoted strings. Duplicate or unknown fields, native TOML dates in string/integer fields, and incorrect value types are rejected. Header size remains limited to 16 KiB. The parser handles multiline metadata strings without mistaking their contents for the closing delimiter.
 
@@ -37,7 +37,7 @@ A plain Markdown file can be passed directly to `publish`. `draft new` creates a
 
 ```markdown
 +++
-format = "mdt.draft.v1"
+format = "mdt.draft.v2"
 request_id = "generated-stable-request-id"
 account = "your-64-character-signing-public-key"
 attachments = []
@@ -60,16 +60,19 @@ A signature proves the signing key and exact content. Imported source fields rem
 
 ```text
 PROFILE/
-├── library/accounts/<author-key>/posts/YYYY/MM/DD/<post-id>/
-│   ├── post.md
-│   └── media/<sha256>
+├── library/accounts/<author-key>/posts/<original-id>/
+│   ├── post.mdt
+│   ├── media/<sha256>
+│   └── revisions/<revision-id>/
+│       ├── post.mdt
+│       └── media/<sha256>
 ├── drafts/<author-key>/<request-id>.md
 ├── outbox/<request-id>/
 │   ├── post.md
 │   ├── media/...
 │   └── .ready
 ├── .mdt/
-│   ├── private/imports/<author-key>/posts/YYYY/MM/DD/<post-id>/...
+│   ├── private/imports/...        # Legacy import locations, still readable
 │   ├── private/state/contacts/    # Private versioned contact records
 │   ├── private/state/social_graph/ # Relationship pages and resumable jobs
 │   ├── private/state/discovery/   # Tracker settings, matches and progress
@@ -90,11 +93,74 @@ PROFILE/
 └── transport.key                 # Private transport identity, when created
 ```
 
-Dates use signed UTC timestamps; valid v1 dates outside the directory date range use `undated/`. IDs and author keys come from verified document metadata, not from trusting folder names. Each post directory can be copied independently. Files arriving outside the application become visible after `index rebuild` (`index refresh` is an alias for the same full scan).
+All new locations derive from author, original ID and version ID. Dates and handles do not affect placement. Each version directory can be copied independently. Files arriving under `library/` become visible after `index rebuild` (`index refresh` is an alias). Legacy dated and private-import directories remain readable. Basenames and locations are not trusted: `.md`/`.mdt` extensions are recognized case-insensitively, and other regular files with an MDT front-matter prefix are inspected too.
+
+**The content library now contains both public and private records.** Use `library export` for a public-only collection; copying the entire profile/library directory may include private imports. Visibility is retained only in the private journal.
 
 Library media uses hardlinks to the verified blob pool where supported, with verified copies as a fallback. Treat retained media as immutable: editing a hardlinked file changes all links to those bytes and invalidates its digest. Exports always copy media independently. Fallback copies and exports use additional disk space beyond the blob-pool quota.
 
 The app reads SQLite during normal feed/search operations. It does not traverse the library on every render. Explicit document reads, publication retries and peer serving load and verify the signed source file; a missing or damaged source is not replaced by its cached body. File locators are derived index data, so moving a signed file within the retained trees is supported after `index rebuild`. Rebuild holds the core writer lock, stages a replacement index, and replaces its contents in one transaction so concurrent WAL readers retain consistent snapshots.
+
+## Flat collections and immutable history
+
+All the following represent the same records:
+
+```text
+flat/<any-name>.mdt + flat/media/<hash>
+accounts/<author>/posts/<root>/post.mdt + adjacent media/
+accounts/<author>/posts/<root>/revisions/<id>/post.mdt + adjacent media/
+```
+
+```sh
+mdt library import /absolute/path/to/unordered-files
+mdt library export /absolute/path/to/new-flat-directory --flat
+mdt library export /absolute/path/to/new-organized-directory --include-private
+mdt library organize
+mdt history POST_ID --include-private
+mdt draft edit POST_ID
+# Edit the resulting draft, then use the normal publish/watch workflow.
+mdt revise POST_ID revised.md --idempotency-key correction-1
+mdt revise LEFT_ID merged.md --parent RIGHT_ID --idempotency-key merge-1
+```
+
+Collection import verifies documents/media and copies valid records into canonical
+locations. It reports per-file errors and missing media, is repeatable, and never
+publishes. A flat `library/` also rebuilds without an import receipt or database.
+Collection exports contain all visible versions and adjacent media. They create a
+new directory atomically, default to public-only data, and report missing media.
+`--include-private` is explicit. Existing export destinations are never overwritten.
+
+`library organize` first rebuilds indexes, then materializes canonical paths while
+retaining original source files. It preserves exact signed input bytes, verifies
+existing destinations and never removes old copies or publishes anything. Once
+canonical copies exist, the rebuilt index prefers them. Keep private journals when
+restoring your own profile; documents alone do not carry local publication grants.
+
+`mdt.draft.v2` optionally includes `parents = ["version-id"]`. `draft edit` fills
+this field, copies editable media and preserves reply context. Ordinary v1 drafts
+remain accepted. Revision publication is idempotent, retains inherited media, and
+inherits privacy from the root and parents. `revise --replace-media --attach FILE`
+replaces inherited attachments; ordinary `--attach` adds to them. Revision text is
+literal Markdown. MDT edits do not change posts on other platforms.
+
+Each signed revision includes `[metadata.revision]` with `root` and sorted `parents`.
+Ancestry must match the original author and provenance. Missing ancestors stay
+pending; invalid ancestry cannot replace a post. Current feeds/search show verified
+heads, including concurrent branches. The app's History control reads old versions,
+creates edits and lets authors explicitly merge branches. History is paginated;
+`history --after CURSOR` continues. Replies and exact-ID reads still reference the
+specific version they originally identified.
+
+```mermaid
+flowchart LR
+    Flat[Unordered signed files + media] --> Verify[Verify content and signatures]
+    Verify --> Paths[Derive canonical paths]
+    Verify --> DAG[Resolve signed ancestry]
+    Paths --> Library[Organized view]
+    DAG --> SQLite[Disposable revision index]
+    Private[Private publication records] --> SQLite
+    SQLite --> Feed[Current heads and history]
+```
 
 ## Editable settings and migration
 
@@ -127,11 +193,11 @@ The journal records public visibility, publication order, follows, blocks, name/
 
 Rebuild retains publication request IDs and delivery receipts even when a post file is missing. Retrying that request fails until the file is restored; it never signs another copy. Restart changes interrupted pre-send delivery attempts to `failed` and interrupted sends to `uncertain`. Rebuilding never initiates provider sends. A new peer-sync epoch prevents stale cursors from skipping entries after reconstruction.
 
-Back up `library/` **and `.mdt/`**, drafts/outbox work, and the authoritative TOML configuration files listed above (JSON settings until migrated). Keep `author.key` and `transport.key` securely with a complete private profile backup if you intend to retain the same identities. SQLite databases and their WAL/SHM companions are optional caches after migration. Adjacent media can rebuild `blobs/`; if an attachment is missing from every retained post directory, a blob-pool copy or another peer is still needed. Copying only the public library preserves content, not signing authority, private preferences or crosspost history.
+Back up `library/` **and `.mdt/`**, drafts/outbox work, and the authoritative TOML configuration files listed above (JSON settings until migrated). Keep `author.key` and `transport.key` securely with a complete private profile backup if you intend to retain the same identities. SQLite databases and their WAL/SHM companions are optional caches after migration. Adjacent media can rebuild `blobs/`; if an attachment is missing from every retained post directory, a blob-pool copy or another peer is still needed. Copying only signed files preserves content, not signing authority, publication permission, private preferences or crosspost history.
 
 OAuth grants, refresh tokens and some provider signing material remain in the OS credential store. A filesystem backup retains their account references, not those secrets; restoring on another device may require signing in again. This does not make SQLite authoritative. `agent-endpoint.json`, locks and temporary files are runtime state and must not be treated as transferable credentials.
 
-Do not publish the whole profile as a Git repository. A repository containing only the public `library/` tree can use `**/post.md -text` in `.gitattributes` to disable automatic line-ending conversion. Never format sealed bodies in place.
+Do not publish the whole profile or its raw `library/` tree as a Git repository: the library contains private imports too. Use `mdt library export DIR` to produce a public-only collection first. A repository of exported documents can use `*.md -text` and `*.mdt -text` in `.gitattributes` to disable automatic line-ending conversion. Never format sealed bodies in place.
 
 ## Private records and complete index recovery
 
@@ -180,7 +246,7 @@ Transactions are limited to 32 MiB and histories to four million transactions pe
 - Edit unsigned drafts or create an explicit ready-outbox request to publish a new signed post.
 - Treat signed post bodies and media as immutable; edits invalidate their signatures/hashes.
 - Run `mdt index refresh` after moving, adding or removing retained signed files. Feed/search caches may remain stale until refresh; explicit reads and peer serving fail if the source is missing or invalid.
-- A moved post remains identified by its signed ID. The rebuilt locator follows `post.md` or `post.mdt` within the public/private retained trees and supports adjacent media at the new location.
+- A moved post remains identified by its signed ID. The rebuilt locator recognizes signed headers throughout `library/` and legacy private import trees, regardless of filename, and supports adjacent media at the new location.
 - Public visibility and local intent live in the private journal. Copying a document into a public-looking folder alone does not authorize publication, crossposting or plugin execution.
 - Use CLI/RPC operations to modify private state. Editing a sealed transaction in place breaks its checksum chain; this is not a general editable JSON configuration directory.
 
