@@ -26,6 +26,7 @@ export function CrosspostOptions({
   onValid,
   refreshKey,
   disabled,
+  onConnect,
 }: {
   body: string;
   attachments: Attachment[];
@@ -34,12 +35,14 @@ export function CrosspostOptions({
   onValid: (valid: boolean) => void;
   refreshKey: unknown;
   disabled: boolean;
+  onConnect: () => void;
 }) {
   const [accounts, setAccounts] = useState<Record<string, { handle: string }>>(
     {},
   );
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [error, setError] = useState("");
+  const connected = ["bluesky", "x"].filter((platform) => accounts[platform]);
   useEffect(() => {
     let active = true;
     void invoke<{ settings: { accounts: Record<string, { handle: string }> } }>(
@@ -58,9 +61,18 @@ export function CrosspostOptions({
   useEffect(() => {
     let active = true;
     onValid(destinations.length === 0);
-    if (!destinations.length) {
+    const disconnected = destinations.filter((platform) => !accounts[platform]);
+    if (disconnected.length) {
+      setPreviews([]);
+      setError(
+        `Reconnect ${disconnected.map((platform) => (platform === "x" ? "X" : "Bluesky")).join(" and ")} or turn off that destination before publishing.`,
+      );
+      return;
+    }
+    if (!destinations.length || (!body.trim() && !attachments.length)) {
       setPreviews([]);
       setError("");
+      onValid(true);
       return;
     }
     const timer = setTimeout(() => {
@@ -87,14 +99,15 @@ export function CrosspostOptions({
       active = false;
       clearTimeout(timer);
     };
-  }, [body, attachments, destinations, onValid]);
+  }, [body, attachments, destinations, onValid, accounts]);
   return (
     <div className="crossposting">
       <fieldset disabled={disabled}>
         <legend>Post to</legend>
-        <span className="small">MDT</span>
+        <span className="pill">MDT · always on</span>
         {(["bluesky", "x"] as const).map((platform) => (
           <label
+            className="destination-toggle"
             key={platform}
             title={
               accounts[platform]
@@ -104,8 +117,10 @@ export function CrosspostOptions({
           >
             <input
               type="checkbox"
+              role="switch"
+              aria-label={`Post to ${platform === "bluesky" ? "Bluesky" : "X"}`}
               checked={destinations.includes(platform)}
-              disabled={!accounts[platform]}
+              disabled={!accounts[platform] && !destinations.includes(platform)}
               onChange={(event) =>
                 onChange(
                   event.target.checked
@@ -114,13 +129,52 @@ export function CrosspostOptions({
                 )
               }
             />
-            {platform === "bluesky" ? "Bluesky" : "X"}
+            <span>
+              {platform === "bluesky" ? "Bluesky" : "X"}
+              <small>
+                {accounts[platform]
+                  ? `@${accounts[platform].handle}`
+                  : "Not connected"}
+              </small>
+            </span>
           </label>
         ))}
-        {!Object.keys(accounts).length && (
-          <span className="small muted">Connect accounts in Profile</span>
+        {connected.length > 1 && (
+          <Button
+            variant="ghost"
+            onClick={() =>
+              onChange(
+                connected.every((platform) => destinations.includes(platform))
+                  ? []
+                  : connected,
+              )
+            }
+          >
+            {connected.every((platform) => destinations.includes(platform))
+              ? "MDT only"
+              : "Select all connected"}
+          </Button>
         )}
+        <Button variant="ghost" onClick={onConnect}>
+          Connect accounts
+        </Button>
       </fieldset>
+      <p className="small muted">
+        One publish, separate delivery results for each account. Substack import
+        is supported; automatic Substack publishing is not available.
+      </p>
+      {destinations.includes("x") && (
+        <p className="small muted">
+          X posting uses paid API credits; posts with links have a higher rate.{" "}
+          <a
+            href="https://docs.x.com/x-api/getting-started/pricing"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Current X pricing ↗
+          </a>
+        </p>
+      )}
       {error && (
         <p role="alert" className="small">
           {error}
@@ -151,9 +205,11 @@ export function CrosspostOptions({
 export function SocialDeliveries({
   refreshKey,
   onError,
+  postId,
 }: {
   refreshKey: unknown;
   onError: (message: string) => void;
+  postId?: string;
 }) {
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [busy, setBusy] = useState("");
@@ -163,7 +219,12 @@ export function SocialDeliveries({
     const load = () =>
       invoke<Delivery[]>("social_outbox")
         .then((value) => {
-          if (active) setDeliveries(value);
+          if (active)
+            setDeliveries(
+              postId
+                ? value.filter((delivery) => delivery.post_id === postId)
+                : value,
+            );
         })
         .catch((error) => {
           if (active) onError(String(error));
@@ -174,7 +235,7 @@ export function SocialDeliveries({
       active = false;
       clearInterval(timer);
     };
-  }, [refreshKey, onError]);
+  }, [refreshKey, onError, postId]);
   if (!deliveries.length) return null;
   async function retry(delivery: Delivery) {
     const key = `${delivery.post_id}:${delivery.platform}`;

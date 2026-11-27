@@ -271,7 +271,7 @@ impl Discovery {
         let last_link: u64 = self.setting("last_bluesky_link")?;
         let identity_retry_required: bool = self.setting("identity_retry_required")?;
         if identity_retry_required {
-            progress.warnings.push("Bluesky identity linking needs attention. Run Discover to retry credential access.".into());
+            progress.warnings.push("Bluesky needs access to your saved sign-in. Retry setup (or Discover) and allow the OS credential prompt, or refresh Bluesky sign-in in Profile.".into());
         }
         if !identity_retry_required
             && settings.accounts.contains_key("bluesky")
@@ -292,10 +292,12 @@ impl Discovery {
                     .any(|cause| cause.is::<mdt_social::credentials::Error>())
                 {
                     self.save("identity_retry_required", &true)?;
+                    progress.warnings.push("Bluesky could not access your saved sign-in. Retry setup (or Discover) and allow the OS credential prompt, or refresh Bluesky sign-in in Profile.".into());
+                } else {
+                    progress
+                        .warnings
+                        .push(format!("Bluesky identity: {error:#}"));
                 }
-                progress
-                    .warnings
-                    .push(format!("Bluesky identity: {error:#}"));
             }
         }
         for (platform, account) in &settings.accounts {

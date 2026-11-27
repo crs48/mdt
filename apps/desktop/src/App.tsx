@@ -32,6 +32,7 @@ import { CrosspostOptions, SocialDeliveries } from "./Crossposting";
 import { Discovery } from "./Discovery";
 import { PostContent, hasInlineMedia } from "./PostContent";
 import { Revisions } from "./Revisions";
+import { SetupProgress, type OnboardingState } from "./Onboarding";
 const Vibe = lazy(() => import("./Vibe"));
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
@@ -101,7 +102,13 @@ const size = (n: number) =>
       ? `${Math.max(1, Math.round(n / 1024))} KB`
       : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-export function App() {
+export function App({
+  onboarding,
+  onSetup,
+}: {
+  onboarding?: OnboardingState;
+  onSetup: () => void;
+}) {
   const [view, setView] = useState<View>("feed");
   const [data, setData] = useState<Snapshot>();
   const [body, setBody] = useState("");
@@ -112,6 +119,7 @@ export function App() {
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [destinations, setDestinations] = useState<string[]>([]);
+  const [lastCrosspost, setLastCrosspost] = useState<string>();
   const [crosspostValid, setCrosspostValid] = useState(true);
   const publishRequest = useRef({ content: "", key: "" });
   const { toaster, setNotice, setError } = useNotifications();
@@ -203,6 +211,7 @@ export function App() {
       destinations,
       idempotencyKey: publishRequest.current.key,
     });
+    if (destinations.length) setLastCrosspost(result.post.id);
     setBody("");
     setAttachments([]);
     setReplyTo(null);
@@ -222,7 +231,7 @@ export function App() {
           setNotice(
             deliveries.every((value) => value.status === "sent")
               ? "Published to your selected platforms."
-              : "Your MDT post is saved. Check Crossposts in Library for delivery status.",
+              : "Your MDT post is saved. Check Crossposts below for each delivery result.",
           );
         })
         .catch((error) =>
@@ -342,7 +351,16 @@ export function App() {
         </Button>
         <div className="sidebar-bottom">
           <div className="network-status">
-            <span className="dot" /> {ticket ? "Peer sharing on" : "Local mode"}
+            <span className="dot" />{" "}
+            {onboarding?.network.config.enabled
+              ? onboarding.network.progress.status === "connected"
+                ? "Network connected"
+                : onboarding.network.progress.status === "needs_attention"
+                  ? "Network needs attention"
+                  : "Network connecting"
+              : ticket
+                ? "Peer sharing on"
+                : "Local mode"}
           </div>
         </div>
         <Button className="profile-button" onClick={() => setView("profile")}>
@@ -381,6 +399,7 @@ export function App() {
         </header>
         {view === "feed" ? (
           <>
+            <SetupProgress state={onboarding} />
             <div className="feed-tabs">
               <SegmentedControl
                 aria-label="Feed filter"
@@ -482,6 +501,7 @@ export function App() {
                 onValid={setCrosspostValid}
                 refreshKey={data}
                 disabled={busy}
+                onConnect={() => setView("profile")}
               />
               <div className="composer-footer">
                 <Button
@@ -506,10 +526,20 @@ export function App() {
                   pendingAnnouncement="Publishing post"
                   onClick={() => action(publish)}
                 >
-                  Publish <Icon name="arrow" />
+                  {destinations.length
+                    ? `Publish to ${destinations.length + 1} platforms`
+                    : "Publish"}{" "}
+                  <Icon name="arrow" />
                 </Button>
               </div>
             </section>
+            {lastCrosspost && (
+              <SocialDeliveries
+                postId={lastCrosspost}
+                refreshKey={data}
+                onError={setError}
+              />
+            )}
             <div className="feed">
               {data?.feed.posts.length ? (
                 data.feed.posts.map((post) => (
@@ -827,6 +857,11 @@ export function App() {
         {view === "profile" ? (
           <section className="panel">
             <h2>Profile details</h2>
+            {!onboarding?.setup.provider && (
+              <Button variant="primary" onClick={onSetup}>
+                Connect an account and join MDT
+              </Button>
+            )}
             <Field>
               <FieldLabel>Display name</FieldLabel>
               <Input

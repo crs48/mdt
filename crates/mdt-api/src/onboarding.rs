@@ -106,6 +106,9 @@ impl Host {
                 let mut config = self.discovery.config()?;
                 config.enabled = join_network;
                 self.discovery.configure(config)?;
+                if join_network {
+                    self.discovery.retry_identity()?;
+                }
                 self.save_setup(&Setup {
                     completed: true,
                     provider,

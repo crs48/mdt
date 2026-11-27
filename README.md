@@ -51,6 +51,9 @@ phone builds, file pickers, lifecycle behavior, and iOS/Android distribution hav
 - Browser sign-in adapters for Bluesky and X, automatic resumable history import,
   and an X archive ZIP importer that includes media. Live account verification
   requires completing browser sign-in; X also needs a registered public Client ID.
+- Account-first onboarding with background imports, retry and local mode. The
+  composer offers explicit Bluesky/X switches and separate delivery receipts.
+  See [onboarding and crossposting](docs/ONBOARDING.md) for provider limits.
 - Full Bluesky @handles resolve to verified DIDs before new posts are signed.
   Imported X @usernames use hashed legacy aliases; they are not canonical identities.
 - A JSON CLI for profiles, posts, verification, local/network search, targeted fetching, peer sync, provider import, identity lookup and alias hashing.

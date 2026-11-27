@@ -258,7 +258,8 @@ export function ConnectedPlatforms({
             ) : null}
           </p>
         ) : (
-          <>
+          <details>
+            <summary>Developer connection settings</summary>
             <Field>
               <FieldLabel>X public OAuth Client ID</FieldLabel>
               <Input
@@ -279,7 +280,7 @@ export function ConnectedPlatforms({
               </code>{" "}
               No client secret is needed.
             </p>
-          </>
+          </details>
         )}
         <p className="small">
           X's API returns at most 3,200 recent posts and requires API access.
