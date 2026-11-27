@@ -27,6 +27,13 @@ use tokio::{
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Status,
+    Outbox,
+    Deliver {
+        id: String,
+        platform: String,
+        #[serde(default)]
+        retry_uncertain: bool,
+    },
     ContactsStatus,
     ImportContacts {
         vcard: String,
@@ -47,6 +54,8 @@ pub enum Request {
         idempotency_key: Option<String>,
         #[serde(default = "yes")]
         resolve_mentions: bool,
+        #[serde(default)]
+        destinations: Vec<String>,
     },
     Share {
         id: String,
@@ -96,6 +105,14 @@ pub struct Host {
     pub node: Mutex<Option<Arc<Node>>>,
     local_only: bool,
 }
+pub struct PublishInput {
+    pub body: String,
+    pub reply_to: Option<String>,
+    pub attachments: Vec<mdt_core::Attachment>,
+    pub idempotency_key: Option<String>,
+    pub resolve_mentions: bool,
+    pub destinations: Vec<String>,
+}
 impl Host {
     pub fn new(store: Arc<Store>, social: Arc<Social>, local_only: bool) -> Self {
         Self {
@@ -116,6 +133,14 @@ impl Host {
     }
     pub async fn call(&self, request: Request) -> Result<Value> {
         match request {
+            Request::Outbox => Ok(serde_json::to_value(self.store.social_outbox()?)?),
+            Request::Deliver {
+                id,
+                platform,
+                retry_uncertain,
+            } => Ok(serde_json::to_value(
+                self.social.deliver(&id, &platform, retry_uncertain).await?,
+            )?),
             Request::ContactsStatus => Ok(serde_json::to_value(
                 mdt_social::contacts::Contacts::open(self.store.root())?.summary()?,
             )?),
@@ -140,6 +165,7 @@ impl Host {
                 attachments,
                 idempotency_key,
                 resolve_mentions,
+                destinations,
             } => {
                 ensure!(
                     body.len() <= mdt_core::document::MAX_BODY,
@@ -158,37 +184,19 @@ impl Host {
                         .collect::<Result<Vec<_>>>()
                 })
                 .await??;
-                let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(
-                    &json!({"body":body,"reply_to":reply_to,"attachments":media,"resolve_mentions":resolve_mentions}),
-                )?));
-                if let Some(key) = &idempotency_key
-                    && let Some(post) = self.store.published_request(key, &fingerprint)?
-                {
-                    return Ok(
-                        json!({"post":post,"replayed":true,"availability":"public_local","delivered":false}),
-                    );
-                }
-                let (body, unresolved) = if resolve_mentions {
-                    let resolved = self.social.http.mentions(&body).await?;
-                    (resolved.body, resolved.unresolved)
-                } else {
-                    (body, vec![])
-                };
-                let store = self.store.clone();
-                let post = tokio::task::spawn_blocking(move || {
-                    store.publish_once(
+                let mut result = self
+                    .publish(PublishInput {
                         body,
                         reply_to,
-                        media,
-                        idempotency_key
-                            .as_deref()
-                            .map(|key| (key, fingerprint.as_str())),
-                    )
-                })
-                .await??;
-                Ok(
-                    json!({"post":post,"replayed":false,"unresolved_mentions":unresolved,"availability":"public_local","delivered":false}),
-                )
+                        attachments: media,
+                        idempotency_key,
+                        resolve_mentions,
+                        destinations,
+                    })
+                    .await?;
+                let id = result["post"]["id"].as_str().unwrap().to_owned();
+                result["deliveries"] = self.deliver_queued(&id).await?;
+                Ok(result)
             }
             Request::Share { id } => {
                 self.store.make_public(&id)?;
@@ -215,6 +223,79 @@ impl Host {
                 self.node().await?.sync(&ticket).await?,
             )?),
         }
+    }
+
+    pub async fn publish(&self, input: PublishInput) -> Result<Value> {
+        let PublishInput {
+            body,
+            reply_to,
+            attachments,
+            idempotency_key,
+            resolve_mentions,
+            destinations,
+        } = input;
+        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(
+            &json!({"body":body,"reply_to":reply_to,"attachments":attachments,"resolve_mentions":resolve_mentions,"destinations":destinations}),
+        )?));
+        if let Some(key) = &idempotency_key
+            && let Some(post) = self.store.published_request(key, &fingerprint)?
+        {
+            return Ok(
+                json!({"post":post,"replayed":true,"unresolved_mentions":[],"availability":"public_local","delivered":false}),
+            );
+        }
+        let (body, unresolved) = if resolve_mentions {
+            let resolved = self.social.http.mentions(&body).await?;
+            (resolved.body, resolved.unresolved)
+        } else {
+            (body, vec![])
+        };
+        let plans = self
+            .social
+            .destinations(&body, &attachments, &destinations)?;
+        let store = self.store.clone();
+        let post = tokio::task::spawn_blocking(move || {
+            store.publish_once_to(
+                body,
+                reply_to,
+                attachments,
+                idempotency_key
+                    .as_deref()
+                    .map(|key| (key, fingerprint.as_str())),
+                &plans,
+            )
+        })
+        .await??;
+        Ok(
+            json!({"post":post,"replayed":false,"unresolved_mentions":unresolved,"availability":"public_local","delivered":false}),
+        )
+    }
+
+    pub async fn deliver_queued(&self, id: &str) -> Result<Value> {
+        for delivery in self
+            .store
+            .social_post_outbox(id)?
+            .into_iter()
+            .filter(|d| d.post_id == id && d.status == "queued")
+        {
+            // Publication has already committed. A provider failure cannot undo it.
+            if let Err(error) = self.social.deliver(id, &delivery.platform, false).await {
+                self.store.delivery_state(
+                    id,
+                    &delivery.platform,
+                    "failed",
+                    Some(&error.to_string()),
+                    None,
+                )?;
+            }
+        }
+        Ok(serde_json::to_value(
+            self.store
+                .social_post_outbox(id)?
+                .into_iter()
+                .filter(|d| d.post_id == id)
+                .collect::<Vec<_>>(),
+        )?)
     }
 }
 

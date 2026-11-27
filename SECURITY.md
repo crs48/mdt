@@ -21,8 +21,8 @@ MDT is an early prototype, not a security-audited release.
   and uses strict Mermaid settings. SVG diagrams render as images. External image
   references do not fetch automatically. Native APIs are limited to the app window.
 - Desktop OAuth uses bounded loopback callbacks with random state and PKCE. Bluesky
-  uses Jacquard's OAuth/PAR/DPoP implementation with an identity-only grant. X access
-  and refresh tokens are stored in the OS credential store, with no plaintext
+  uses Jacquard's OAuth/PAR/DPoP implementation with scoped post/media and MDT identity-record grants. Both providers' access
+  and refresh tokens, including Bluesky DPoP keys, are stored in the OS credential store, with no plaintext
   fallback. This does not change author-key storage described above.
 - Provider discovery and downloads require public HTTPS. DNS answers are checked
   and pinned to the connection; private addresses and redirects are rejected.

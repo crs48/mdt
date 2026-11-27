@@ -1,6 +1,48 @@
 @layer ui-sdk;
 @import "tailwindcss";
 
+.crossposting fieldset {
+  border: 0;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.crossposting legend {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.crossposting label,
+.social-deliveries label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.crossposting input,
+.social-deliveries input {
+  accent-color: var(--fg, #fff);
+}
+.crossposting details {
+  border-top: 1px solid var(--border, #333);
+  padding: 10px 0;
+  font-size: 13px;
+}
+.crossposting pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.social-deliveries article {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border, #333);
+}
+.social-deliveries label {
+  display: flex;
+  margin: 10px 0;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

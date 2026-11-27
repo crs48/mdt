@@ -18,6 +18,7 @@ hex.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 jacquard-common = "=0.12.2"
 jacquard-oauth = "=0.12.2"
+jacquard-identity = "=0.12.2"
 http = "1"
 url = "2"
 base64 = "0.22"
@@ -31,6 +32,7 @@ cid = "0.11"
 tempfile = "3"
 pulldown-cmark = "0.13"
 rusqlite = "0.38"
+unicode-segmentation = "1"
 
 [dev-dependencies]
 tempfile = "3"

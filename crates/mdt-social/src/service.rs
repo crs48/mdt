@@ -49,7 +49,7 @@ pub struct Social {
     active: Mutex<Option<CancellationToken>>,
     notify: Arc<dyn Fn(&Progress) + Send + Sync>,
 }
-struct JobGuard<'a>(&'a Social, CancellationToken);
+pub(crate) struct JobGuard<'a>(&'a Social, pub(crate) CancellationToken);
 impl Drop for JobGuard<'_> {
     fn drop(&mut self) {
         if let Ok(mut active) = self.0.active.lock() {
@@ -140,7 +140,7 @@ impl Social {
             mdt_core::now(),
         ))
     }
-    fn start(&self) -> Result<JobGuard<'_>> {
+    pub(crate) fn start(&self) -> Result<JobGuard<'_>> {
         let mut active = self
             .active
             .lock()
@@ -169,9 +169,10 @@ impl Social {
     }
     pub async fn connect_bluesky(&self, handle: &str) -> Result<Account> {
         let guard = self.start()?;
+        let author = self.store.identity().public_key();
         let (account, _) = tokio::select! {
             _=guard.1.cancelled()=>bail!("Sign-in cancelled."),
-            result=auth::login_bluesky(&self.http,handle,&guard.1)=>result?,
+            result=auth::login_bluesky(&self.http,&author,handle,&guard.1)=>result?,
         };
         self.update(|s| {
             s.accounts.insert("bluesky".into(), account.clone());
@@ -200,7 +201,7 @@ impl Social {
         })
         .await?
     }
-    async fn x_session(&self) -> Result<XSession> {
+    pub(crate) async fn x_session(&self) -> Result<XSession> {
         let author = self.store.identity().public_key();
         let mut session: XSession = tokio::task::spawn_blocking(move || {
             let raw = auth::x_vault(&author)?
@@ -227,6 +228,19 @@ impl Social {
                 }
             })
             .await??;
+        } else {
+            // Always remove local credentials even when remote revocation is unavailable.
+            if let Some(account) = self.snapshot()?.settings.accounts.get("bluesky")
+                && let Ok(session) = crate::oauth_store::restore(
+                    &self.http,
+                    &self.store.identity().public_key(),
+                    &account.id,
+                )
+                .await
+            {
+                let _ = session.logout().await;
+            }
+            crate::oauth_store::forget(&self.store.identity().public_key()).await?;
         }
         self.update(|s| {
             s.accounts.remove(platform);

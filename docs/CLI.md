@@ -74,4 +74,14 @@ Read queries can run concurrently. Other provider-login/archive commands still r
 
 `mdt import-contacts contacts.vcf` imports a selected address book locally (512 KiB CLI input limit), and `mdt contacts-status` returns counts without private identifiers. Contact data is excluded from MCP, posts, and tracker payloads.
 
-Automatic tracker discovery, network-wide search, private contact matching/notifications, and crossposting are separate work, not implied by these commands.
+Automatic tracker discovery, network-wide search and private contact matching/notifications are separate work, not implied by these commands.
+
+## Crossposting
+
+```sh
+mdt post note.md --to bluesky --to x --idempotency-key publish-2026-11-27
+mdt outbox
+mdt deliver POST_ID bluesky
+```
+
+`--to` uses connected accounts and validates the provider projection before saving. The post and delivery plans commit atomically. The result includes per-platform delivery status; `ok: true` on publication means the MDT post was saved, so inspect `deliveries` for external receipts. `mdt outbox` lists the latest 200 deliveries. Already-sent deliveries return their saved receipt. An uncertain X send is not retried unless you pass `--retry-uncertain` after checking the X timeline. See [social delivery semantics](SOCIAL.md#crossposting).

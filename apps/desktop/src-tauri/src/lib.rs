@@ -81,26 +81,64 @@ async fn publish(
     body: String,
     reply_to: Option<String>,
     attachments: Vec<Attachment>,
-) -> CommandResult<Published> {
+    destinations: Vec<String>,
+    idempotency_key: String,
+) -> CommandResult<serde_json::Value> {
+    state
+        .agent
+        .publish(mdt_api::PublishInput {
+            body,
+            reply_to,
+            attachments,
+            destinations,
+            idempotency_key: Some(idempotency_key),
+            resolve_mentions: true,
+        })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delivery_preview(
+    state: State<'_, AppState>,
+    body: String,
+    attachments: Vec<Attachment>,
+    platform: String,
+) -> CommandResult<mdt_social::posting::Preview> {
     let resolved = state
         .social
         .http
         .mentions(&body)
         .await
         .map_err(|e| e.to_string())?;
-    let store = state.store.clone();
-    let post =
-        blocking(move || store.publish_with_attachments(resolved.body, reply_to, attachments))
-            .await?;
-    Ok(Published {
-        post,
-        unresolved: resolved.unresolved,
-    })
+    mdt_social::posting::preview(&resolved.body, &attachments, &platform).map_err(|e| e.to_string())
 }
-#[derive(Serialize)]
-struct Published {
-    post: Document,
-    unresolved: Vec<String>,
+#[tauri::command]
+fn social_outbox(
+    state: State<'_, AppState>,
+) -> CommandResult<Vec<mdt_core::outbox::PendingDelivery>> {
+    state.store.social_outbox().map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn deliver_post(state: State<'_, AppState>, id: String) -> CommandResult<serde_json::Value> {
+    state
+        .agent
+        .deliver_queued(&id)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn retry_delivery(
+    state: State<'_, AppState>,
+    id: String,
+    platform: String,
+    retry_uncertain: bool,
+) -> CommandResult<mdt_core::outbox::PendingDelivery> {
+    state
+        .social
+        .deliver(&id, &platform, retry_uncertain)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -506,6 +544,10 @@ pub fn run() {
                     snapshot,
                     save_setting,
                     publish,
+                    delivery_preview,
+                    social_outbox,
+                    deliver_post,
+                    retry_delivery,
                     attach,
                     export_post,
                     export_media,

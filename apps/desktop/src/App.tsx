@@ -27,6 +27,7 @@ import {
 import { Notifications, useNotifications } from "./components/notifications";
 import { ConnectedPlatforms } from "./ConnectedPlatforms";
 import { Contacts } from "./Contacts";
+import { CrosspostOptions, SocialDeliveries } from "./Crossposting";
 const Vibe = lazy(() => import("./Vibe"));
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
@@ -100,6 +101,9 @@ export function App() {
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [destinations, setDestinations] = useState<string[]>([]);
+  const [crosspostValid, setCrosspostValid] = useState(true);
+  const publishRequest = useRef({ content: "", key: "" });
   const { toaster, setNotice, setError } = useNotifications();
   const [ticket, setTicket] = useState("");
   const [peer, setPeer] = useState("");
@@ -160,10 +164,23 @@ export function App() {
   async function publish() {
     clearTimeout(draftTimer.current);
     await draftQueue.current;
-    const result = await invoke<{ unresolved: string[] }>("publish", {
+    const content = JSON.stringify({
       body,
       replyTo,
       attachments,
+      destinations,
+    });
+    if (publishRequest.current.content !== content)
+      publishRequest.current = { content, key: crypto.randomUUID() };
+    const result = await invoke<{
+      post: { id: string };
+      unresolved_mentions: string[];
+    }>("publish", {
+      body,
+      replyTo,
+      attachments,
+      destinations,
+      idempotencyKey: publishRequest.current.key,
     });
     setBody("");
     setAttachments([]);
@@ -171,10 +188,25 @@ export function App() {
     setPreview(false);
     await refresh();
     setNotice(
-      result.unresolved.length
-        ? `Published locally. These Bluesky handles could not be verified and remain plain text: ${result.unresolved.join(", ")}.`
+      result.unresolved_mentions.length
+        ? `Published locally. These Bluesky handles could not be verified and remain plain text: ${result.unresolved_mentions.join(", ")}.`
         : "Published locally. Your post and attachments are ready to share with peers.",
     );
+    if (destinations.length)
+      void invoke<Array<{ status: string }>>("deliver_post", {
+        id: result.post.id,
+      })
+        .then(async (deliveries) => {
+          await refresh();
+          setNotice(
+            deliveries.every((value) => value.status === "sent")
+              ? "Published to your selected platforms."
+              : "Your MDT post is saved. Check Crossposts in Library for delivery status.",
+          );
+        })
+        .catch((error) =>
+          setError(`MDT post saved. Crossposting needs attention: ${error}`),
+        );
     // Start serving without making local publication depend on connectivity.
     void invoke<string>("peer_ticket")
       .then(setTicket)
@@ -386,6 +418,15 @@ export function App() {
                   ))}
                 </ul>
               ) : null}
+              <CrosspostOptions
+                body={body}
+                attachments={attachments}
+                destinations={destinations}
+                onChange={setDestinations}
+                onValid={setCrosspostValid}
+                refreshKey={data}
+                disabled={busy}
+              />
               <div className="composer-footer">
                 <Button
                   variant="ghost"
@@ -402,6 +443,7 @@ export function App() {
                   disabled={
                     busy ||
                     !data ||
+                    !crosspostValid ||
                     (!body.trim() && !attachments.length) ||
                     bytes > 16384
                   }
@@ -686,6 +728,7 @@ export function App() {
             </Button>
             <Separator />
             <h3>Your publishing record</h3>
+            <SocialDeliveries refreshKey={data} onError={setError} />
             {data?.deliveries.length ? (
               <ul className="delivery-list">
                 {data.deliveries.map((d) => (

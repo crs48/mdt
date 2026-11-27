@@ -163,7 +163,8 @@ export function ConnectedPlatforms({
       <p className="small">
         Imported history stays on this device until you choose to share it. A
         local import signature records your copy; it does not prove the original
-        author signed an MDT file. Cross-posting is still in development.
+        author signed an MDT file. Select connected platforms under the composer
+        to crosspost, and check delivery results in Library.
       </p>
       <section aria-labelledby="bluesky-title">
         <h4 id="bluesky-title">Bluesky</h4>
@@ -189,7 +190,8 @@ export function ConnectedPlatforms({
         <p className="small">
           Official @mentions use Bluesky handles and stable DIDs. Imported X
           usernames have hashed legacy aliases. Bluesky sign-in verifies your
-          identity; public history import does not retain an access token.
+          identity and enables posting. Credentials are kept in your device’s
+          secure credential store.
         </p>
         <div className="provider-actions">
           {data?.settings.accounts.bluesky ? (

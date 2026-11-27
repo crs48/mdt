@@ -63,6 +63,17 @@ enum Command {
     },
     /// Inspect the current identity and public library.
     Status,
+    /// Inspect durable provider delivery results and retry requirements.
+    Outbox,
+    /// Retry a queued or failed crosspost. Completed deliveries are idempotent.
+    Deliver {
+        id: String,
+        #[arg(value_enum)]
+        provider: Provider,
+        /// Only use after checking that an uncertain X send did not publish.
+        #[arg(long)]
+        retry_uncertain: bool,
+    },
     /// Search local/replicated posts using literal text, with cursor pagination.
     #[command(alias = "search", alias = "feed")]
     Query {
@@ -159,6 +170,9 @@ enum Command {
         /// Keep all handles literal, avoiding identity-network lookups.
         #[arg(long)]
         literal: bool,
+        /// Also publish to connected accounts. Repeat for both platforms.
+        #[arg(long = "to", value_enum)]
+        destinations: Vec<Provider>,
     },
     /// Make one of your local imported posts available to peers.
     Share { id: String },
@@ -371,6 +385,7 @@ async fn run(cli: Cli) -> Result<()> {
             attachments,
             idempotency_key,
             literal,
+            destinations,
         } => {
             let body = read_input(
                 if stdin { Path::new("-") } else { &file },
@@ -388,6 +403,10 @@ async fn run(cli: Cli) -> Result<()> {
                     attachments,
                     idempotency_key,
                     resolve_mentions: !literal,
+                    destinations: destinations
+                        .into_iter()
+                        .map(|p| p.key().to_owned())
+                        .collect(),
                 },
                 false,
                 false,
@@ -395,6 +414,24 @@ async fn run(cli: Cli) -> Result<()> {
             .await;
         }
         Command::Share { id } => return request(&root, Request::Share { id }, false, false).await,
+        Command::Outbox => return request(&root, Request::Outbox, false, false).await,
+        Command::Deliver {
+            id,
+            provider,
+            retry_uncertain,
+        } => {
+            return request(
+                &root,
+                Request::Deliver {
+                    id,
+                    platform: provider.key().to_owned(),
+                    retry_uncertain,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
         Command::Follow {
             author,
             name,

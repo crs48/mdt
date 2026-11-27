@@ -18,6 +18,7 @@ fn post(body: &str, key: &str) -> Request {
         attachments: vec![],
         idempotency_key: Some(key.into()),
         resolve_mentions: false,
+        destinations: vec![],
     }
 }
 #[tokio::test]
@@ -69,6 +70,7 @@ async fn agent_posts_reach_peer_with_media() {
             attachments: vec![media],
             idempotency_key: Some("media".into()),
             resolve_mentions: false,
+            destinations: vec![],
         })
         .await
         .unwrap();

@@ -90,6 +90,7 @@ impl Store {
             [hex::encode(rand::random::<[u8; 16]>())],
         )?;
         let blobs = crate::BlobStore::open(root)?;
+        crate::outbox::initialize(&db)?;
         Ok(Self {
             db: Mutex::new(db),
             identity,
@@ -99,7 +100,7 @@ impl Store {
         })
     }
 
-    fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
+    pub(crate) fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
         self.db
             .lock()
             .map_err(|_| anyhow::anyhow!("Local store lock poisoned"))
@@ -231,6 +232,17 @@ impl Store {
         attachments: Vec<crate::Attachment>,
         request: Option<(&str, &str)>,
     ) -> Result<Document> {
+        self.publish_once_to(body, reply_to, attachments, request, &[])
+    }
+
+    pub fn publish_once_to(
+        &self,
+        body: String,
+        reply_to: Option<String>,
+        attachments: Vec<crate::Attachment>,
+        request: Option<(&str, &str)>,
+        destinations: &[crate::outbox::Destination],
+    ) -> Result<Document> {
         if let Some((key, fingerprint)) = request
             && let Some(post) = self.published_request(key, fingerprint)?
         {
@@ -269,6 +281,7 @@ impl Store {
             [&post.id],
         )?;
         tx.execute("DELETE FROM settings WHERE key='draft'", [])?;
+        crate::outbox::enqueue(&tx, &post.id, destinations)?;
         tx.commit()?;
         Ok(post)
     }

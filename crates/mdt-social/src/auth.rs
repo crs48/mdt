@@ -6,7 +6,6 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use jacquard_oauth::{
     atproto::AtprotoClientMetadata,
-    authstore::MemoryAuthStore,
     client::OAuthClient,
     scopes::Scopes,
     session::ClientData,
@@ -25,7 +24,8 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 pub const X_CALLBACK: &str = "http://127.0.0.1:34817/oauth/callback";
-const X_SCOPE: &str = "tweet.read users.read follows.read offline.access";
+const X_SCOPE: &str = "tweet.read tweet.write users.read follows.read media.write offline.access";
+pub const BLUESKY_SCOPE: &str = "atproto repo:app.bsky.feed.post?action=create repo:sh.mdt.actor.identity blob:image/* blob:video/*";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Account {
@@ -161,6 +161,7 @@ async fn wait_callback(
 
 pub async fn login_bluesky(
     http: &SafeHttp,
+    author: &str,
     handle: &str,
     cancel: &CancellationToken,
 ) -> Result<(Account, BlueskyIdentity)> {
@@ -170,11 +171,10 @@ pub async fn login_bluesky(
         "http://127.0.0.1:{}/oauth/callback",
         listener.local_addr()?.port()
     );
-    // Identity-only OAuth: importing public repo records needs no write or account-data permission.
-    let scopes = Scopes::new("atproto".into())?;
+    let scopes = Scopes::new(BLUESKY_SCOPE.into())?;
     let config = AtprotoClientMetadata::new_localhost(Some(vec![redirect.parse()?]), Some(scopes));
     let oauth = OAuthClient::new(
-        MemoryAuthStore::new(),
+        crate::oauth_store::VaultStore::new(author, config.clone()),
         ClientData::new_public(config),
         http.clone(),
     );
@@ -210,9 +210,7 @@ pub async fn login_bluesky(
         verified_at: mdt_core::now(),
         legacy_alias: None,
     };
-    // Store the verified public identity, never a Bluesky bearer/DPoP secret in the profile.
-    // Future write access requires a new OAuth grant with the relevant permissions.
-    let _ = session.logout().await;
+    // Jacquard persists the grant in VaultStore, including rotating refresh tokens and DPoP keys.
     Ok((account, identity))
 }
 

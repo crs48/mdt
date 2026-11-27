@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod document;
 pub mod identity;
 pub mod media;
+pub mod outbox;
 pub mod store;
 pub use media::{Attachment, BlobStore};
 

@@ -86,8 +86,9 @@ file to distribute a copy through MDT.
 
 ## Command line
 
-Use separate profile directories when running several peers on one machine. Only
-one process can open a profile at a time.
+Use separate profile directories when running several peers on one machine. One
+process owns each writable profile; CLI posts and sync commands use the running
+app's authenticated local bridge, and read-only queries can run concurrently.
 
 ```sh
 cargo run -p mdt-cli -- --profile .local/alice init --name Alice
@@ -134,7 +135,7 @@ GPUI and Expo have not been benchmarked against this implementation.
 | Tauri mobile | Shared entry point; physical-device validation pending |
 | X/Bluesky OAuth, automatic history import | Desktop/CLI adapters and archive import implemented; live account validation pending |
 | Legacy X aliases | Deterministic import references and local OAuth account lookup; peer directory/proof exchange pending |
-| Publish to MDT, X, and Bluesky together | MDT works; provider adapters/previews/queues pending |
+| Publish to MDT, X, and Bluesky together | Previews, atomic outbox and provider media adapters implemented; live provider validation pending |
 | Tracker, seed, web viewer, public links | Designed; not implemented or deployed |
 | Identity recovery, device delegation, deletion requests | Planned |
 | MDX | Later consideration; initial documents are Markdown |

@@ -6,7 +6,7 @@ The desktop app and `mdt` CLI use `crates/mdt-social`. Open **Your profile → C
 
 Enter the full handle, such as `alice.bsky.social` or a custom domain. MDT resolves the DID, verifies the handle in both directions, and discovers the account's PDS. Jacquard OAuth 0.12.2 handles PAR, PKCE, DPoP, and callback issuer/account validation. The current desktop prototype uses AT Protocol's localhost development-client metadata and an ephemeral `127.0.0.1` callback port. A distributable mobile/production client needs hosted client metadata and platform return handling; those are not deployed.
 
-The requested scope is `atproto` (identity only). MDT retains the verified public identity, then discards/revokes the temporary OAuth session. Import uses the PDS's public `com.atproto.repo.listRecords` endpoint for `app.bsky.feed.post`, following its cursor to current records. No Bluesky write token is retained. Reconnect with appropriate permissions when future cross-posting is implemented. This does not recover deleted posts or import someone else's reposts as authored posts. [OAuth specification](https://atproto.com/specs/oauth), [listRecords](https://docs.bsky.app/docs/api/com-atproto-repo-list-records).
+The requested scopes allow identity verification, creating Bluesky posts, uploading images/video, and managing MDT's `sh.mdt.actor.identity` record. They do not grant permission to edit other profile records, read private messages, or delete Bluesky posts. Access/refresh tokens and DPoP keys persist in the OS credential store and rotate through Jacquard. The exact localhost client metadata is stored with the grant so refresh uses the original client ID. Import reads public `app.bsky.feed.post` records with cursor checkpoints. It cannot recover deleted posts or treat reposts as the account's own authored posts. [OAuth specification](https://atproto.com/specs/oauth), [granular permissions](https://atproto.com/specs/permission).
 
 ```sh
 mdt login bluesky --handle alice.bsky.social
@@ -24,7 +24,29 @@ In the X Developer Console, enable OAuth 2.0 for a **Native App** (public client
 http://127.0.0.1:34817/oauth/callback
 ```
 
-Paste the public Client ID into MDT; no client secret belongs in the app. Distributors may set `MDT_X_CLIENT_ID` at Rust compile time. The flow requests `tweet.read users.read offline.access`, uses S256 PKCE and random state, and obtains the numeric account ID from `/2/users/me`. Tokens live in the OS credential store (Keychain on macOS); access tokens refresh when needed. No X application registration or API purchase is performed by the code. [X OAuth documentation](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code).
+Paste the public Client ID into MDT; no client secret belongs in the app. Distributors may set `MDT_X_CLIENT_ID` at Rust compile time. The flow requests `tweet.read tweet.write users.read follows.read media.write offline.access`, uses S256 PKCE and random state, and obtains the numeric account ID from `/2/users/me`. Tokens live in the OS credential store (Keychain on macOS); access tokens refresh when needed. Reconnect older read-only grants before crossposting. No X application registration or API purchase is performed by the code. [X OAuth documentation](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code).
+
+## Crossposting
+
+Choose connected destinations under the composer. Previews show the plain-text projection and media limits before posting. The original signed Markdown and every attachment stay in MDT. Unsupported files and oversized posts prevent crossposting rather than being silently omitted or shortened. Bluesky mentions use verified DID facets; when projected to X they become Bluesky profile links, avoiding accidental X-handle mentions. Replies currently crosspost as standalone posts.
+
+The signed post and its frozen destination/account plans commit in one SQLite transaction. Delivery results and retry controls appear under **Library → Crossposts**. A changed connected account cannot inherit another account's queued post.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: Post + plans committed
+    queued --> preparing: Refresh credentials and upload media
+    preparing --> failed: No post submitted
+    preparing --> sending: Persist before provider create
+    sending --> sent: Provider receipt
+    sending --> uncertain: Lost response or app stopped
+    uncertain --> sent: Bluesky fixed record key matches
+    failed --> preparing: Retry
+```
+
+Bluesky uses a deterministic valid TID and checks an existing record before retrying. X has no equivalent client record key in this adapter: uncertain X sends require checking the timeline and explicitly confirming a retry. The queue never claims delivery solely because MDT saved a post. X video uploads use initialize/append/finalize and processing-status polling. [X media lifecycle](https://docs.x.com/x-api/media/initialize-media-upload).
+
+Local queue, signature and projection tests pass. Live OAuth and publication still require validation with connected provider accounts. Native TCP connections from the new Rust binaries timed out on the development Mac while Python/curl reached the same host; check per-app firewall permissions before testing.
 
 ```sh
 mdt login x --client-id YOUR_PUBLIC_CLIENT_ID

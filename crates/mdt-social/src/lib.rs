@@ -1,8 +1,11 @@
 pub mod auth;
 pub mod http;
 pub mod identity;
+pub mod oauth_store;
+pub mod posting;
 pub mod records;
 pub mod service;
+pub mod xrpc;
 pub use service::{Progress, Social, SocialSnapshot};
 pub mod aliases;
 pub mod archive;
