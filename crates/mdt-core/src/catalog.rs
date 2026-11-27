@@ -114,7 +114,12 @@ impl Catalog {
             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)", params![id,include_private], |r| Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?))).optional()?;
         raw.map(|(raw, public)| {
             Ok(entry(
-                crate::library::indexed_document(&self.1, &self.0, &serde_json::from_str(&raw)?)?,
+                crate::library::indexed_document(
+                    &self.1,
+                    &self.0,
+                    &serde_json::from_str(&raw)?,
+                    id,
+                )?,
                 public,
                 crate::document::MAX_IMPORT_BODY,
             ))
@@ -125,7 +130,7 @@ impl Catalog {
         ensure!(crate::document::valid_id(id), "Invalid post ID");
         let raw:Option<String>=self.0.query_row("SELECT data FROM posts p WHERE p.id=?1 AND (?2 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)",params![id,include_private],|r|r.get(0)).optional()?;
         raw.map(|raw| {
-            crate::library::indexed_document(&self.1, &self.0, &serde_json::from_str(&raw)?)
+            crate::library::indexed_document(&self.1, &self.0, &serde_json::from_str(&raw)?, id)
         })
         .transpose()
     }

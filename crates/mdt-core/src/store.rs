@@ -316,8 +316,8 @@ impl Store {
         key: &str,
         fingerprint: &str,
     ) -> Result<Option<Document>> {
-        let row: Option<(String, Option<String>)> = db.query_row("SELECT r.fingerprint,p.data FROM publish_requests r LEFT JOIN posts p ON p.id=r.post_id WHERE r.key=?", [key], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
-        row.map(|(saved, raw)| {
+        let row: Option<(String, Option<String>,String)> = db.query_row("SELECT r.fingerprint,p.data,r.post_id FROM publish_requests r LEFT JOIN posts p ON p.id=r.post_id WHERE r.key=?", [key], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
+        row.map(|(saved, raw, id)| {
             ensure!(
                 saved == fingerprint,
                 "Idempotency key already used for a different request"
@@ -325,7 +325,7 @@ impl Store {
             let cached = serde_json::from_str(&raw.context(
                 "Previously published file is missing; restore it before retrying this request",
             )?)?;
-            crate::library::indexed_document(root, db, &cached)
+            crate::library::indexed_document(root, db, &cached, &id)
         })
         .transpose()
     }
@@ -476,7 +476,7 @@ impl Store {
             .query_row("SELECT data FROM posts WHERE id=?", [id], |r| r.get(0))
             .optional()?;
         raw.map(|raw| {
-            crate::library::indexed_document(self.root(), &db, &serde_json::from_str(&raw)?)
+            crate::library::indexed_document(self.root(), &db, &serde_json::from_str(&raw)?, id)
         })
         .transpose()
     }
@@ -569,10 +569,14 @@ impl Store {
 
     pub fn public_attachment(&self, hash: &str) -> Result<Option<crate::Attachment>> {
         let db = self.connection()?;
-        let raw:Option<String>=db.query_row("SELECT p.data FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE a.hash=? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 1",[hash],|r|r.get(0)).optional()?;
-        raw.map(|raw| {
-            let post =
-                crate::library::indexed_document(self.root(), &db, &serde_json::from_str(&raw)?)?;
+        let raw:Option<(String,String)>=db.query_row("SELECT p.id,p.data FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE a.hash=? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 1",[hash],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+        raw.map(|(id, raw)| {
+            let post = crate::library::indexed_document(
+                self.root(),
+                &db,
+                &serde_json::from_str(&raw)?,
+                &id,
+            )?;
             post.metadata
                 .attachments
                 .into_iter()
@@ -631,23 +635,27 @@ impl Store {
         let db = self.connection()?;
         let sql = match author {
             Some(_) => {
-                "SELECT l.seq,p.data FROM public_author_log l JOIN posts p ON p.id=l.post_id WHERE l.author=?2 AND l.seq>?1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author) ORDER BY l.seq LIMIT 33"
+                "SELECT l.seq,p.data,p.id FROM public_author_log l JOIN posts p ON p.id=l.post_id WHERE l.author=?2 AND l.seq>?1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author) ORDER BY l.seq LIMIT 33"
             }
             None => {
-                "SELECT l.seq,p.data FROM public_log l JOIN posts p ON p.id=l.post_id WHERE l.seq>?1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) AND ?2 IS NULL ORDER BY l.seq LIMIT 33"
+                "SELECT l.seq,p.data,p.id FROM public_log l JOIN posts p ON p.id=l.post_id WHERE l.seq>?1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) AND ?2 IS NULL ORDER BY l.seq LIMIT 33"
             }
         };
         let mut query = db.prepare_cached(sql)?;
         let rows = query
             .query_map(params![after as i64, author], |r| {
-                Ok((r.get::<_, i64>(0)? as u64, r.get::<_, String>(1)?))
+                Ok((
+                    r.get::<_, i64>(0)? as u64,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut posts = Vec::new();
         let mut bytes = 0;
         let mut next = after;
         let available = rows.len();
-        for (seq, raw) in rows {
+        for (seq, raw, id) in rows {
             if posts.len() == 32 || bytes + raw.len() > 512 * 1024 {
                 break;
             }
@@ -657,6 +665,7 @@ impl Store {
                 self.root(),
                 &db,
                 &serde_json::from_str(&raw)?,
+                &id,
             )?);
         }
         Ok(SyncPage {

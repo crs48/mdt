@@ -125,7 +125,12 @@ pub(crate) fn indexed_document(
     root: &Path,
     db: &rusqlite::Connection,
     cached: &Document,
+    expected_id: &str,
 ) -> Result<Document> {
+    ensure!(
+        cached.id == expected_id,
+        "Cached document ID differs from its index key; rebuild the index"
+    );
     let path = indexed_path(root, db, cached)?;
     let post = read_post(&path).with_context(|| {
         format!(

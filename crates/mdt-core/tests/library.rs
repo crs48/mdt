@@ -267,6 +267,32 @@ fn signed_files_override_stale_cache_and_missing_files_are_not_served() {
     let catalog = Catalog::open(root.path()).unwrap();
     assert_eq!(catalog.document(&post.id, false).unwrap().unwrap(), post);
     assert_eq!(store.public_page(0).unwrap().posts[0], post);
+    let private = Document::create(
+        &Identity::generate(),
+        "Private",
+        "Unrelated private body".into(),
+        None,
+        None,
+    )
+    .unwrap();
+    store
+        .import_document(&private.to_markdown().unwrap())
+        .unwrap();
+    cache
+        .execute(
+            "UPDATE posts SET data=? WHERE id=?",
+            rusqlite::params![serde_json::to_string(&private).unwrap(), post.id],
+        )
+        .unwrap();
+    assert!(store.get(&post.id).is_err());
+    assert!(catalog.document(&post.id, false).is_err());
+    assert!(store.public_page(0).is_err());
+    cache
+        .execute(
+            "UPDATE posts SET data=? WHERE id=?",
+            rusqlite::params![serde_json::to_string(&stale).unwrap(), post.id],
+        )
+        .unwrap();
     fs::remove_file(&path).unwrap();
     assert!(store.get(&post.id).is_err());
     assert!(catalog.document(&post.id, false).is_err());
