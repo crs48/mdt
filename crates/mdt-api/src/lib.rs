@@ -23,11 +23,19 @@ use tokio::{
     task::{JoinHandle, JoinSet},
 };
 mod files;
+pub mod onboarding;
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Status,
+    OnboardingStatus,
+    OnboardingComplete {
+        provider: Option<onboarding::Provider>,
+        join_network: bool,
+        import_history: bool,
+    },
+    OnboardingRetry,
     LibraryInfo,
     ImportCollection {
         path: PathBuf,
@@ -223,6 +231,9 @@ pub struct Host {
     pub node: Mutex<Option<Arc<Node>>>,
     pub discovery: Arc<mdt_tracker::local::Discovery>,
     local_only: bool,
+    onboarding: Mutex<()>,
+    network_wake: Arc<tokio::sync::Notify>,
+    import_wake: Arc<tokio::sync::Notify>,
 }
 pub struct PublishInput {
     pub body: String,
@@ -241,6 +252,9 @@ impl Host {
             node: Mutex::new(None),
             local_only,
             discovery,
+            onboarding: Mutex::new(()),
+            network_wake: Arc::new(tokio::sync::Notify::new()),
+            import_wake: Arc::new(tokio::sync::Notify::new()),
         })
     }
     pub async fn node(&self) -> Result<Arc<Node>> {
@@ -254,6 +268,16 @@ impl Host {
     }
     pub async fn call(&self, request: Request) -> Result<Value> {
         match request {
+            Request::OnboardingStatus => self.onboarding_status().await,
+            Request::OnboardingComplete {
+                provider,
+                join_network,
+                import_history,
+            } => {
+                self.onboarding_complete(provider, join_network, import_history)
+                    .await
+            }
+            Request::OnboardingRetry => self.onboarding_retry().await,
             Request::ImportCollection { path } => {
                 ensure!(path.is_absolute(), "Collection path must be absolute");
                 let store = self.store.clone();
@@ -776,12 +800,14 @@ struct Frame {
 pub struct Server {
     task: JoinHandle<()>,
     background: JoinHandle<()>,
+    imports: JoinHandle<()>,
     path: PathBuf,
 }
 impl Drop for Server {
     fn drop(&mut self) {
         self.task.abort();
         self.background.abort();
+        self.imports.abort();
         let _ = std::fs::remove_file(&self.path);
     }
 }
@@ -820,10 +846,14 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
     file.as_file().sync_all()?;
     file.persist(&path)?;
     let weak = Arc::downgrade(&host);
+    let wake = host.network_wake.clone();
     let background = tokio::spawn(async move {
         loop {
             // Spread fleet restarts across the heartbeat window.
-            tokio::time::sleep(Duration::from_secs(45 + rand::random::<u64>() % 31)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(45 + rand::random::<u64>() % 31)) => {},
+                _ = wake.notified() => {},
+            }
             let Some(host) = weak.upgrade() else { break };
             if host.discovery.config().is_ok_and(|config| config.enabled)
                 && let Ok(node) = host.node().await
@@ -832,6 +862,19 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
                     .discovery
                     .tick(&host.store, &host.social, &node, host.local_only)
                     .await;
+            }
+        }
+    });
+    let weak = Arc::downgrade(&host);
+    let wake = host.import_wake.clone();
+    let imports = tokio::spawn(async move {
+        loop {
+            let Some(host) = weak.upgrade() else { break };
+            let _ = host.onboarding_import().await;
+            drop(host);
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {},
+                _ = wake.notified() => {},
             }
         }
     });
@@ -864,6 +907,7 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
     Ok(Server {
         task,
         background,
+        imports,
         path,
     })
 }
