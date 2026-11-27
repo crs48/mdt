@@ -30,6 +30,25 @@ pub struct Imported {
 }
 pub struct Contacts(Connection);
 impl Contacts {
+    /// Explicit allowlist: the private identifier fields are never selected or returned.
+    pub fn public_handles(&self, after: &str, limit: usize) -> Result<Vec<(String, String)>> {
+        ensure!(after.len() <= 512, "Invalid public contact cursor");
+        let mut stmt=self.0.prepare("SELECT 'bluesky' AS platform,j.value AS handle FROM contacts,json_each(contacts.data,'$.bluesky') j
+            UNION SELECT 'x',j.value FROM contacts,json_each(contacts.data,'$.x') j ORDER BY platform,handle")?;
+        let values = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        values
+            .filter_map(|row| match row {
+                Ok((platform, handle)) if format!("{platform}:{handle}").as_str() > after => {
+                    Some(Ok((platform, handle)))
+                }
+                Ok(_) => None,
+                Err(error) => Some(Err(error.into())),
+            })
+            .take(limit.clamp(1, 100))
+            .collect()
+    }
     pub fn open(root: &Path) -> Result<Self> {
         let db = Connection::open(root.join("private-contacts.sqlite"))?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;

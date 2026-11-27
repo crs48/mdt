@@ -28,6 +28,7 @@ import { Notifications, useNotifications } from "./components/notifications";
 import { ConnectedPlatforms } from "./ConnectedPlatforms";
 import { Contacts } from "./Contacts";
 import { CrosspostOptions, SocialDeliveries } from "./Crossposting";
+import { Discovery } from "./Discovery";
 const Vibe = lazy(() => import("./Vibe"));
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
@@ -634,6 +635,7 @@ export function App() {
         ) : null}
         {view === "network" ? (
           <section className="panel">
+            <Discovery onChanged={refresh} onError={setError} onNotice={setNotice} />
             <h2>A direct line to your people.</h2>
             <p>
               Exchange a peer ticket to sync public posts and their attachments.

@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Button } from "./components/ui";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -30,6 +30,10 @@ function LegacyAlias({ url, children }: { url: string; children: ReactNode }) {
         onClick={async () => {
           try {
             setError("");
+            if (!isTauri()) {
+              setResult({status:"unresolved",detail:"Open this post in MDT to resolve its imported X alias.",author:null,bluesky_did:null,x_handle:null});
+              return;
+            }
             setResult(
               await invoke<AliasResolution>("resolve_x_alias", { url }),
             );

@@ -85,3 +85,7 @@ mdt deliver POST_ID bluesky
 ```
 
 `--to` uses connected accounts and validates the provider projection before saving. The post and delivery plans commit atomically. The result includes per-platform delivery status; `ok: true` on publication means the MDT post was saved, so inspect `deliveries` for external receipts. `mdt outbox` lists the latest 200 deliveries. Already-sent deliveries return their saved receipt. An uncertain X send is not retried unless you pass `--retry-uncertain` after checking the X timeline. See [social delivery semantics](SOCIAL.md#crossposting).
+
+## Public network discovery
+
+See [tracker commands and trust model](TRACKER.md#agent-commands) for `tracker`, `discover`, `network-status`, `lookup`, `network-query`, and `fetch`. Local `query` continues to search the device library.

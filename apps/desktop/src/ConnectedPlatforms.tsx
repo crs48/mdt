@@ -369,8 +369,8 @@ export function ConnectedPlatforms({
       <h3>Your imported connections</h3>
       <p className="small">
         Relationships stay on this device. MDT retains stable Bluesky DIDs and X
-        account IDs so they can be matched to verified MDT identities. Tracker
-        matching and automatic downloads are still in development.
+        account IDs so they can be matched to verified MDT identities. Enable
+        discovery in Your network to find their MDT accounts and download public posts.
       </p>
       {(["bluesky", "x"] as Provider[])
         .filter((platform) => data?.settings.accounts[platform])

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "apps/desktop/src-tauri"]
+members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "crates/mdt-tracker", "apps/desktop/src-tauri"]
 default-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli"]
 resolver = "2"
 
@@ -24,6 +24,7 @@ mdt-net = { path = "crates/mdt-net" }
 mdt-social = { path = "crates/mdt-social" }
 mdt-vibe = { path = "crates/mdt-vibe" }
 mdt-api = { path = "crates/mdt-api" }
+mdt-tracker = { path = "crates/mdt-tracker" }
 
 [profile.release]
 lto = "thin"

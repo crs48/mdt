@@ -22,6 +22,18 @@ struct AppState {
     social: Arc<Social>,
 }
 type CommandResult<T> = Result<T, String>;
+#[tauri::command]
+async fn network_request(
+    state: State<'_, AppState>,
+    request: mdt_api::Request,
+) -> CommandResult<serde_json::Value> {
+    // Native commands are guarded to the main window; schema remains shared with the CLI.
+    state
+        .agent
+        .call(request)
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
 ) -> CommandResult<T> {
@@ -498,7 +510,7 @@ pub fn run() {
                     let _ = handle.emit("social-progress", progress);
                 }),
             )?);
-            let agent = Arc::new(mdt_api::Host::new(store.clone(), social.clone(), false));
+            let agent = Arc::new(mdt_api::Host::new(store.clone(), social.clone(), false)?);
             let server = tauri::async_runtime::block_on(mdt_api::listen(agent.clone()))?;
             app.manage(AppState {
                 store,
@@ -544,6 +556,7 @@ pub fn run() {
                     snapshot,
                     save_setting,
                     publish,
+                    network_request,
                     delivery_preview,
                     social_outbox,
                     deliver_post,

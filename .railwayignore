@@ -1,0 +1,11 @@
+/.git
+/target
+/node_modules
+/.local
+/dist
+/dist-web
+/output
+.env
+.env.*
+*.key
+**/gen

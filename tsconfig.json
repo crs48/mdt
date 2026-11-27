@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["apps/desktop/src", "vite.config.ts"]
+  "include": ["apps/desktop/src", "apps/web/src", "vite.config.ts", "vite.web.config.ts"]
 }

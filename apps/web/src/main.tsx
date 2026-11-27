@@ -1,0 +1,158 @@
+import { lazy, Suspense, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Avatar, Button, Input } from "../../desktop/src/components/ui";
+import type { Post } from "../../desktop/src/types";
+import "../../desktop/src/style.css";
+import "katex/dist/katex.min.css";
+import "./web.css";
+const Markdown = lazy(() =>
+  import("../../desktop/src/Markdown").then((module) => ({
+    default: module.Markdown,
+  })),
+);
+
+import { verify } from "./signature";
+
+function PublicPost({ id }: { id: string }) {
+  const [post, setPost] = useState<Post>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(`/v1/posts/${id}`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok)
+          throw new Error(
+            "This post is not cached here yet. Open MDT to find a peer that has it.",
+          );
+        const post = (await response.json()) as Post;
+        if (post.id !== id)
+          throw new Error("The server returned a different post");
+        await verify(post);
+        if (!controller.signal.aborted) setPost(post);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted)
+          setError(String(error.message ?? error));
+      });
+    return () => controller.abort();
+  }, [id]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!post) return <p role="status">Loading and checking signature…</p>;
+  return (
+    <article className="public-post">
+      <div className="post-heading">
+        <Avatar name={post.metadata.name} />
+        <div>
+          <strong>{post.metadata.name}</strong>
+          <p className="small muted">
+            {new Date(post.metadata.created_at * 1000).toLocaleString()}
+          </p>
+        </div>
+      </div>
+      <Suspense fallback={<pre className="plain-fallback">{post.body}</pre>}>
+        <Markdown body={post.body} />
+      </Suspense>
+      {post.metadata.attachments.map((attachment) => (
+        <figure key={attachment.hash}>
+          {/^image\/(png|jpeg|gif|webp)$/.test(attachment.mime) ? (
+            <img
+              src={`/v1/media/${attachment.hash}`}
+              alt={attachment.name}
+              loading="lazy"
+            />
+          ) : attachment.mime === "video/mp4" ? (
+            <video
+              controls
+              preload="metadata"
+              src={`/v1/media/${attachment.hash}`}
+            />
+          ) : null}
+          <figcaption>
+            <a href={`/v1/media/${attachment.hash}`} download={attachment.name}>
+              {attachment.name} · {(attachment.size / 1024).toFixed(1)} KB
+            </a>
+          </figcaption>
+        </figure>
+      ))}
+      <p className="small">Author signature verified in your browser.</p>
+      <details>
+        <summary>Signed document</summary>
+        <p className="small">
+          A signature confirms the signing key and protects the document from
+          changes.
+        </p>
+        <code>{post.metadata.author}</code>
+        <p>
+          <a href={`/v1/posts/${post.id}`} download={`${post.id}.json`}>
+            Download signed JSON
+          </a>
+        </p>
+      </details>
+    </article>
+  );
+}
+
+function Home() {
+  const [id, setId] = useState("");
+  return (
+    <>
+      <h1>Posts you can keep.</h1>
+      <p>Write Markdown. Share it peer to peer. Verify who signed it.</p>
+      <p>
+        MDT brings posts, files, diagrams and equations together in a public,
+        portable format.
+      </p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (/^[0-9a-f]{64}$/.test(id.trim()))
+            location.assign(`/p/${id.trim()}`);
+        }}
+      >
+        <label htmlFor="post-id">Open a post</label>
+        <div className="post-search">
+          <Input
+            id="post-id"
+            value={id}
+            onValueChange={setId}
+            placeholder="Paste a post’s 64-character ID"
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!/^[0-9a-f]{64}$/.test(id.trim())}
+          >
+            Open
+          </Button>
+        </div>
+      </form>
+      <section>
+        <h2>Built for people and agents.</h2>
+        <p>
+          The desktop app and the <code>mdt</code> CLI share the same signed
+          library. Query posts, publish Markdown, and connect your Bluesky and X
+          history.
+        </p>
+        <p>
+          MIT licensed open source. Native clients are in active development.
+        </p>
+      </section>
+    </>
+  );
+}
+function App() {
+  const id = location.pathname.match(/^\/p\/([0-9a-f]{64})$/)?.[1];
+  return (
+    <div className="public-web">
+      <header>
+        <a href="/" className="public-brand">
+          MDT<span>Markdown Tweet</span>
+        </a>
+        <a href="/v1/info">Network info</a>
+      </header>
+      <main>{id ? <PublicPost id={id} /> : <Home />}</main>
+      <footer>Public posts. Portable signatures. Your data.</footer>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

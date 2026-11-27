@@ -3,6 +3,7 @@ pub mod http;
 pub mod identity;
 pub mod oauth_store;
 pub mod posting;
+pub mod proof;
 pub mod records;
 pub mod service;
 pub mod xrpc;

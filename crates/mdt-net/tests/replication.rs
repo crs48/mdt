@@ -86,3 +86,39 @@ async fn posts_remain_available_from_a_replica_when_author_is_offline() {
     node_b.close().await;
     node_c.close().await;
 }
+
+#[tokio::test]
+async fn targeted_fetch_downloads_only_requested_public_post_and_media() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let source = Arc::new(Store::open(a.path()).unwrap());
+    let reader = Arc::new(Store::open(b.path()).unwrap());
+    let path = a.path().join("file.txt");
+    std::fs::write(&path, "signed attachment").unwrap();
+    let attachment = source.blobs().import(&path).unwrap();
+    let post = source
+        .publish_with_attachments("Requested".into(), None, vec![attachment.clone()])
+        .unwrap();
+    let unrelated = source.publish("Unrelated".into(), None).unwrap();
+    let private = mdt_core::Document::create(
+        &mdt_core::Identity::generate(),
+        "Other",
+        "Private imported post".into(),
+        None,
+        None,
+    )
+    .unwrap();
+    source
+        .import_document(&private.to_markdown().unwrap())
+        .unwrap();
+    let a = Node::start(source, true).await.unwrap();
+    let b = Node::start(reader.clone(), true).await.unwrap();
+    let (received, count) = b.fetch(&a.ticket().unwrap(), &post.id).await.unwrap();
+    assert_eq!(received, post);
+    assert_eq!(count, 1);
+    assert!(reader.blobs().available(&attachment));
+    assert!(reader.get(&unrelated.id).unwrap().is_none());
+    assert!(b.fetch(&a.ticket().unwrap(), &private.id).await.is_err());
+    a.close().await;
+    b.close().await;
+}

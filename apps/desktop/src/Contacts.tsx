@@ -79,9 +79,9 @@ export function Contacts() {
         </p>
       ) : null}
       <p className="small">
-        Private friend matching and “joined MDT” notifications are not available
-        yet. We’re keeping private contact details out of the public tracker;
-        ordinary phone and email hashes do not protect anonymity.
+        Enable discovery in Your network to find contacts with public Bluesky or X
+        profiles and see when they join MDT. Matching by private email or phone
+        number is not enabled; those identifiers stay on this device.
       </p>
     </section>
   );

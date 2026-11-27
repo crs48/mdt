@@ -64,6 +64,7 @@ pub fn decode_ticket(ticket: &str) -> Result<PeerInfo> {
 #[serde(tag = "request", rename_all = "snake_case")]
 enum Request {
     Pull { after: u64 },
+    Get { id: String },
     Blob { hash: String },
 }
 
@@ -146,6 +147,12 @@ impl Node {
                                             ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
                                             timeout(TIMEOUT, send.write_all(&bytes)).await??;
                                         }
+                                        Request::Get {id} => {
+                                            let post=tokio::task::spawn_blocking(move || mdt_core::catalog::Catalog::open(store.root())?.document(&id,false)).await??;
+                                            let bytes=serde_json::to_vec(&post)?;
+                                            ensure!(bytes.len()<=MAX_RESPONSE,"Response exceeds limit");
+                                            timeout(TIMEOUT,send.write_all(&bytes)).await??;
+                                        }
                                         Request::Blob {hash} => {
                                             let path = tokio::task::spawn_blocking(move || {
                                                 let attachment=store.public_attachment(&hash)?.context("Attachment is not public")?;
@@ -178,8 +185,21 @@ impl Node {
     }
 
     pub fn ticket(&self) -> Result<String> {
+        self.ticket_for(self.endpoint.addr())
+    }
+
+    /// The public directory needs a reachable relay, not a user's private LAN addresses.
+    pub async fn public_ticket(&self) -> Result<String> {
+        let _ = timeout(Duration::from_secs(5), self.endpoint.online()).await;
+        let mut address = self.endpoint.addr();
+        address.addrs.retain(|value| value.is_relay());
+        ensure!(!address.is_empty(), "Waiting for a public relay connection");
+        self.ticket_for(address)
+    }
+
+    fn ticket_for(&self, address: EndpointAddr) -> Result<String> {
         let info = PeerInfo {
-            address: self.endpoint.addr(),
+            address,
             author: self.store.identity().public_key(),
             name: self.store.name()?,
             epoch: self
@@ -264,33 +284,7 @@ impl Node {
                     break;
                 }
                 budget -= attachment.size;
-                let download = async {
-                    use tokio::io::AsyncWriteExt;
-                    let (mut send, mut recv) = connection.open_bi().await?;
-                    send.write_all(&serde_json::to_vec(&Request::Blob {
-                        hash: attachment.hash.clone(),
-                    })?)
-                    .await?;
-                    send.finish()?;
-                    let tmp = self.store.blobs().temporary()?;
-                    let mut file = tokio::fs::File::from_std(tmp.reopen()?);
-                    let mut received = 0u64;
-                    let mut chunk = [0u8; 64 * 1024];
-                    while let Some(count) = recv.read(&mut chunk).await? {
-                        received += count as u64;
-                        ensure!(
-                            received <= attachment.size,
-                            "Peer sent oversized attachment"
-                        );
-                        file.write_all(&chunk[..count]).await?;
-                    }
-                    file.flush().await?;
-                    drop(file);
-                    let store = self.store.clone();
-                    tokio::task::spawn_blocking(move || store.blobs().commit(tmp, &attachment))
-                        .await??;
-                    Ok::<(), anyhow::Error>(())
-                };
+                let download = self.download_attachment(&connection, attachment);
                 if matches!(timeout(Duration::from_secs(90), download).await, Ok(Ok(()))) {
                     result.media_received += 1;
                     result.media_pending -= 1;
@@ -298,6 +292,85 @@ impl Node {
             }
         }
         connection.close(0u32.into(), b"sync complete");
+        result
+    }
+
+    async fn download_attachment(
+        &self,
+        connection: &iroh::endpoint::Connection,
+        attachment: mdt_core::Attachment,
+    ) -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+        let (mut send, mut recv) = connection.open_bi().await?;
+        send.write_all(&serde_json::to_vec(&Request::Blob {
+            hash: attachment.hash.clone(),
+        })?)
+        .await?;
+        send.finish()?;
+        let tmp = self.store.blobs().temporary()?;
+        let mut file = tokio::fs::File::from_std(tmp.reopen()?);
+        let mut received = 0u64;
+        let mut chunk = [0u8; 64 * 1024];
+        while let Some(count) = recv.read(&mut chunk).await? {
+            received += count as u64;
+            ensure!(
+                received <= attachment.size,
+                "Peer sent oversized attachment"
+            );
+            file.write_all(&chunk[..count]).await?;
+        }
+        file.flush().await?;
+        drop(file);
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || store.blobs().commit(tmp, &attachment)).await??;
+        Ok::<(), anyhow::Error>(())
+    }
+
+    /// Fetch only the requested public document and its signed attachments.
+    pub async fn fetch(&self, ticket: &str, id: &str) -> Result<(mdt_core::Document, usize)> {
+        ensure!(mdt_core::document::valid_id(id), "Invalid post ID");
+        let _guard = self
+            .sync_lock
+            .try_lock()
+            .context("A peer sync is already running")?;
+        let peer = decode_ticket(ticket)?;
+        ensure!(
+            peer.address.id != self.endpoint.id(),
+            "This is your own peer ticket"
+        );
+        let connection = timeout(TIMEOUT, self.endpoint.connect(peer.address, ALPN)).await??;
+        let result = async {
+            let (mut send, mut recv) = timeout(TIMEOUT, connection.open_bi()).await??;
+            timeout(
+                TIMEOUT,
+                send.write_all(&serde_json::to_vec(&Request::Get { id: id.into() })?),
+            )
+            .await??;
+            send.finish()?;
+            let bytes = timeout(TIMEOUT, recv.read_to_end(MAX_RESPONSE)).await??;
+            let post: mdt_core::Document =
+                serde_json::from_slice::<Option<_>>(&bytes)?.context("Post not found on peer")?;
+            ensure!(post.id == id, "Peer returned a different post");
+            self.store.receive_public(&post)?;
+            let mut media_received = 0;
+            for attachment in &post.metadata.attachments {
+                if !self.store.blobs().available(attachment)
+                    && matches!(
+                        timeout(
+                            Duration::from_secs(90),
+                            self.download_attachment(&connection, attachment.clone())
+                        )
+                        .await,
+                        Ok(Ok(()))
+                    )
+                {
+                    media_received += 1;
+                }
+            }
+            Ok((post, media_received))
+        }
+        .await;
+        connection.close(0u32.into(), b"fetch complete");
         result
     }
 

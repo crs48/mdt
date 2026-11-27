@@ -63,6 +63,39 @@ enum Command {
     },
     /// Inspect the current identity and public library.
     Status,
+    /// Inspect tracker state, discovered accounts, and new-connection notices.
+    NetworkStatus,
+    /// Search signed public posts indexed by the configured tracker.
+    NetworkQuery {
+        #[arg(default_value = "")]
+        text: String,
+        #[arg(long)]
+        author: Option<String>,
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long,default_value_t=20,value_parser=clap::value_parser!(u16).range(1..=50))]
+        limit: u16,
+    },
+    /// Download and verify one public post and its media, trying peers before the cache.
+    Fetch { id: String },
+    /// Configure the public tracker and opt into discovery.
+    Tracker {
+        url: String,
+        #[arg(long)]
+        disable: bool,
+        #[arg(long)]
+        no_cache: bool,
+        #[arg(long)]
+        no_sync: bool,
+    },
+    /// Announce public posts, discover imported connections, and sync a bounded batch.
+    Discover,
+    /// Look up a canonical Bluesky identity, X numeric ID, or X alias.
+    Lookup {
+        #[arg(value_parser=["bluesky","x","x_alias"])]
+        platform: String,
+        account: String,
+    },
     /// Inspect durable provider delivery results and retry requirements.
     Outbox,
     /// Retry a queued or failed crosspost. Completed deliveries are idempotent.
@@ -227,7 +260,7 @@ fn host(root: &Path, local_only: bool) -> Result<Arc<Host>> {
             }
         }),
     )?);
-    Ok(Arc::new(Host::new(store, social, local_only)))
+    Ok(Arc::new(Host::new(store, social, local_only)?))
 }
 async fn request(
     root: &Path,
@@ -414,6 +447,52 @@ async fn run(cli: Cli) -> Result<()> {
             .await;
         }
         Command::Share { id } => return request(&root, Request::Share { id }, false, false).await,
+        Command::NetworkQuery {
+            text,
+            author,
+            cursor,
+            limit,
+        } => {
+            return request(
+                &root,
+                Request::NetworkQuery {
+                    text,
+                    author,
+                    cursor,
+                    limit: Some(limit as usize),
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Fetch { id } => return request(&root, Request::Fetch { id }, false, false).await,
+        Command::NetworkStatus => {
+            return request(&root, Request::NetworkStatus, false, false).await;
+        }
+        Command::Tracker {
+            url,
+            disable,
+            no_cache,
+            no_sync,
+        } => {
+            return request(
+                &root,
+                Request::TrackerConfigure {
+                    url,
+                    enabled: !disable,
+                    cache_posts: !no_cache,
+                    sync_connections: !no_sync,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Discover => return request(&root, Request::Discover, false, true).await,
+        Command::Lookup { platform, account } => {
+            return request(&root, Request::Lookup { platform, account }, false, false).await;
+        }
         Command::Outbox => return request(&root, Request::Outbox, false, false).await,
         Command::Deliver {
             id,

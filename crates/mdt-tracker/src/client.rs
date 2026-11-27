@@ -1,0 +1,293 @@
+use crate::protocol::{
+    AccountQuery, Announcement, Binding, BlueskyLink, Lookup, Match, PublicPost,
+};
+use anyhow::{Context, Result, ensure};
+use mdt_social::http::{SafeHttp, decode, public_url};
+use serde_json::Value;
+use url::Url;
+
+#[derive(Clone)]
+pub struct Client {
+    base: Url,
+    http: reqwest::Client,
+}
+impl Client {
+    pub fn new(base: &str) -> Result<Self> {
+        let base = Url::parse(base)?;
+        ensure!(
+            base.path() == "/"
+                && base.query().is_none()
+                && base.fragment().is_none()
+                && base.username().is_empty()
+                && base.password().is_none(),
+            "Tracker URL must be an origin without a path or credentials"
+        );
+        let loopback = base.scheme() == "http"
+            && match base.host() {
+                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                _ => false,
+            };
+        let http = if loopback {
+            reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(std::time::Duration::from_secs(20))
+                .build()?
+        } else {
+            public_url(base.as_str())?;
+            SafeHttp::new()?.0
+        };
+        Ok(Self { base, http })
+    }
+    pub async fn info(&self) -> Result<Value> {
+        decode(self.http.get(self.base.join("v1/info")?).send().await?).await
+    }
+    pub async fn announce(&self, announcement: &Announcement) -> Result<()> {
+        announcement.verify(mdt_core::now())?;
+        let _: Value = decode(
+            self.http
+                .post(self.base.join("v1/announce")?)
+                .json(announcement)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+    pub async fn link_bluesky(&self, did: &str, author: &str) -> Result<Binding> {
+        let binding: Binding = decode(
+            self.http
+                .post(self.base.join("v1/accounts/bluesky")?)
+                .json(&BlueskyLink {
+                    did: did.into(),
+                    author: author.into(),
+                })
+                .send()
+                .await?,
+        )
+        .await?;
+        ensure!(
+            binding.platform == "bluesky" && binding.account == did && binding.author == author,
+            "Tracker returned a different identity"
+        );
+        validate_binding(&binding)?;
+        Ok(binding)
+    }
+    pub async fn lookup(&self, accounts: Vec<AccountQuery>) -> Result<Vec<Match>> {
+        ensure!(
+            !accounts.is_empty() && accounts.len() <= 100,
+            "Look up 1–100 public profiles"
+        );
+        for query in &accounts {
+            query.validate()?;
+        }
+        let matches: Vec<Match> = decode(
+            self.http
+                .post(self.base.join("v1/lookup")?)
+                .json(&Lookup {
+                    accounts: accounts.clone(),
+                })
+                .send()
+                .await?,
+        )
+        .await?;
+        ensure!(
+            matches.len() <= 1600,
+            "Tracker match response exceeds limit"
+        );
+        for found in &matches {
+            validate_binding(&found.binding)?;
+            ensure!(
+                accounts
+                    .iter()
+                    .any(|query| query.platform == found.binding.platform
+                        && query.account == found.binding.account
+                        || query.platform == "x_alias"
+                            && found.binding.alias.as_ref() == Some(&query.account)),
+                "Tracker returned an unsolicited match"
+            );
+            if let Some(presence) = &found.presence {
+                presence.verify(mdt_core::now())?;
+                ensure!(
+                    presence.presence.author == found.binding.author,
+                    "Matched ticket belongs to another key"
+                );
+            }
+        }
+        Ok(matches)
+    }
+    pub async fn providers(&self, id: &str) -> Result<Vec<Announcement>> {
+        ensure!(mdt_core::document::valid_id(id), "Invalid post ID");
+        let result: Vec<Announcement> = decode(
+            self.http
+                .get(self.base.join(&format!("v1/providers/{id}"))?)
+                .send()
+                .await?,
+        )
+        .await?;
+        ensure!(
+            result.len() <= 20,
+            "Tracker provider response exceeds limit"
+        );
+        for announcement in &result {
+            announcement.verify(mdt_core::now())?;
+        }
+        Ok(result)
+    }
+    pub async fn presence(&self, author: &str) -> Result<Option<Announcement>> {
+        ensure!(mdt_core::document::valid_id(author), "Invalid author");
+        let result: Option<Announcement> = decode(
+            self.http
+                .get(self.base.join(&format!("v1/peers/{author}"))?)
+                .send()
+                .await?,
+        )
+        .await?;
+        if let Some(announcement) = &result {
+            announcement.verify(mdt_core::now())?;
+            ensure!(
+                announcement.presence.author == author,
+                "Tracker returned the wrong peer"
+            );
+        }
+        Ok(result)
+    }
+    pub async fn cache_post(&self, post: &PublicPost) -> Result<()> {
+        post.verify(mdt_core::now())?;
+        let _: Value = decode(
+            self.http
+                .post(self.base.join("v1/posts")?)
+                .json(post)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+    pub async fn read_post(&self, id: &str) -> Result<mdt_core::Document> {
+        ensure!(mdt_core::document::valid_id(id), "Invalid post ID");
+        let post: mdt_core::Document = decode(
+            self.http
+                .get(self.base.join(&format!("v1/posts/{id}"))?)
+                .send()
+                .await?,
+        )
+        .await?;
+        ensure!(post.id == id, "Tracker returned a different post");
+        post.verify()?;
+        Ok(post)
+    }
+    pub async fn search(
+        &self,
+        query: mdt_core::catalog::Query,
+    ) -> Result<crate::protocol::SearchPage> {
+        let page: crate::protocol::SearchPage = decode(
+            self.http
+                .post(self.base.join("v1/search")?)
+                .json(&query)
+                .send()
+                .await?,
+        )
+        .await?;
+        ensure!(page.posts.len() <= 50, "Search response exceeds limit");
+        for post in &page.posts {
+            post.verify()?;
+            ensure!(
+                query
+                    .author
+                    .as_ref()
+                    .is_none_or(|a| a == &post.metadata.author),
+                "Search returned the wrong author"
+            );
+        }
+        Ok(page)
+    }
+    pub async fn download_media(
+        &self,
+        store: &mdt_core::BlobStore,
+        attachment: &mdt_core::Attachment,
+    ) -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+        attachment.validate()?;
+        if store.available(attachment) {
+            return Ok(());
+        }
+        let mut response = self
+            .http
+            .get(self.base.join(&format!("v1/media/{}", attachment.hash))?)
+            .send()
+            .await?
+            .error_for_status()?;
+        if let Some(size) = response.content_length() {
+            ensure!(
+                size == attachment.size,
+                "Media length differs from signed manifest"
+            );
+        }
+        let tmp = store.temporary()?;
+        let mut file = tokio::fs::File::from_std(tmp.reopen()?);
+        let mut received = 0u64;
+        while let Some(chunk) = response.chunk().await? {
+            received += chunk.len() as u64;
+            ensure!(received <= attachment.size, "Oversized attachment");
+            file.write_all(&chunk).await?;
+        }
+        file.flush().await?;
+        drop(file);
+        store.commit(tmp, attachment)?;
+        Ok(())
+    }
+    pub async fn upload_media(
+        &self,
+        attachment: &mdt_core::Attachment,
+        path: &std::path::Path,
+    ) -> Result<()> {
+        attachment.validate()?;
+        let file = tokio::fs::File::open(path).await?;
+        ensure!(
+            file.metadata().await?.len() == attachment.size,
+            "Media size changed before upload"
+        );
+        let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(file));
+        let _: Value = decode(
+            self.http
+                .put(self.base.join(&format!("v1/media/{}", attachment.hash))?)
+                .header(reqwest::header::CONTENT_LENGTH, attachment.size)
+                .body(body)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+fn validate_binding(binding: &Binding) -> Result<()> {
+    let now = mdt_core::now();
+    AccountQuery {
+        platform: binding.platform.clone(),
+        account: binding.account.clone(),
+    }
+    .validate()?;
+    ensure!(
+        mdt_core::document::valid_id(&binding.author)
+            && binding.handle.len() <= 253
+            && binding.verified_at <= now + 60
+            && binding.expires_at > now
+            && binding.expires_at <= binding.verified_at + 86400,
+        "Tracker returned an invalid or expired account binding"
+    );
+    if binding.platform == "bluesky" {
+        let proof = binding
+            .proof
+            .as_ref()
+            .context("Missing Bluesky ownership evidence")?;
+        proof.verify(now)?;
+        ensure!(
+            proof.claim.did == binding.account && proof.claim.author == binding.author,
+            "Mismatched identity evidence"
+        );
+    }
+    Ok(())
+}

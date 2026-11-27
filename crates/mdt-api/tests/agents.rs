@@ -9,7 +9,7 @@ use std::sync::Arc;
 fn host(root: &std::path::Path) -> Arc<Host> {
     let store = Arc::new(Store::open(root).unwrap());
     let social = Arc::new(Social::open(store.clone(), Arc::new(|_| {})).unwrap());
-    Arc::new(Host::new(store, social, true))
+    Arc::new(Host::new(store, social, true).unwrap())
 }
 fn post(body: &str, key: &str) -> Request {
     Request::Post {

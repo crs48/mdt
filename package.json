@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
+    "build:web": "tsc --noEmit && vite build --config vite.web.config.ts",
     "tauri": "tauri",
     "desktop": "tauri dev --config apps/desktop/src-tauri/tauri.conf.json",
     "check": "tsc --noEmit",

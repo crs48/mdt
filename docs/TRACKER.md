@@ -1,0 +1,71 @@
+# Public discovery and caching
+
+The tracker stores public MDT signing keys, signed short-lived peer locations, post IDs and provider account bindings. It does not accept phone numbers, email addresses or contact hashes. Enabling discovery is an explicit device setting. Private imports remain private until their author shares them.
+
+```mermaid
+sequenceDiagram
+    participant App as MDT app / CLI daemon
+    participant PDS as Bluesky account PDS
+    participant Index as Public tracker
+    participant Peer as Friend's peer
+    App->>PDS: OAuth-authorized signed MDT identity record
+    App->>Index: Request DID → MDT key verification
+    Index->>PDS: Read authoritative identity record
+    PDS-->>Index: Ownership evidence
+    App->>Index: Signed expiring peer location and public post IDs
+    App->>Index: Lookup imported public account IDs
+    Index-->>App: Verified matches and live peer locations
+    App->>Peer: Download signed posts and media
+    Note over App,Peer: Verify document signatures and attachment hashes locally
+```
+
+## Device behavior
+
+In **Your network**, enable discovery with a tracker origin. Public Bluesky follows automatically become MDT follows when a verified match appears. Followers and public social profiles in imported contacts produce a **Joined MDT** notice. Notices persist across restarts and can be marked read. Removing an MDT follow is respected on subsequent checks; source imports do not repeatedly add it back.
+
+The daemon checks a bounded batch every minute. Cursors rotate across large graphs, contact profiles and follows. A failed relay announcement does not prevent caching or identity discovery. Private email addresses and phone numbers never enter a lookup request. Their matching is not implemented; see [contact discovery](CONTACT_DISCOVERY.md).
+
+Bluesky binds a stable DID to an MDT signing key using a signed record in `sh.mdt.actor.identity`, keyed by the MDT author key. The tracker checks the account's authoritative PDS before accepting it. Claims expire after 30 days; cached ownership checks expire after one day. Clients validate the signed claim and trust the configured tracker to attest that it was found on the PDS. Removing the record takes effect after the binding expires. This is public profile metadata, not a feed post.
+
+X numeric IDs and deterministic alias hashes are supported lookup namespaces. The public X OAuth attestation endpoint is **not implemented yet**, so X sign-in on a device does not currently publish a verified tracker binding. A hash alone never proves account ownership. New `@mentions` continue to use Bluesky exclusively.
+
+## Offline availability
+
+With public caching enabled, the author signs an additional publication authorization before uploading each public document and its attachments. A replica cannot use a copied private document to authorize web publication. The tracker verifies content IDs, author signatures and media hashes. It serves cached posts while the author's app is closed. The public page at `/p/POST_ID` verifies the document signature again in the browser.
+
+A signature proves control of the signing key and detects document changes. Imported history is signed as an import; it is not a historical provider signature or a guarantee that a statement is true.
+
+Tracker caching is a public copy. Pausing discovery stops future announcements and uploads; it does not retract cached posts. Global deletion and moderation controls are not implemented in this initial server. Operate it with the documented storage bounds, access monitoring and regular backups.
+
+## Agent commands
+
+```sh
+mdt tracker https://mdt.sh
+mdt serve
+# In another terminal, or while the desktop app is running:
+mdt discover
+mdt network-status
+mdt lookup bluesky crs.land
+mdt network-query 'Markdown' --limit 20
+mdt fetch POST_ID
+```
+
+`network-query` performs indexed phrase search over the configured tracker's public cache. It supports `--author`, `--limit` and the JSON `--cursor` returned in `next`. It does not enumerate every peer or all posts on the internet. Search results have locally verified signatures. `fetch` tries up to three advertised peers, then the cache, and downloads media against the signed manifest. Its JSON result includes `source`, `media_complete` and any `media_pending` failures. Retrying resumes missing media. Local `query` and `read` retain their existing private-import opt-in.
+
+## Run a tracker
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:web
+cargo run --release -p mdt-tracker --features server
+```
+
+Defaults: `127.0.0.1:8787`, `.local/tracker`, `dist-web`. Configure `HOST`, `PORT`, `MDT_TRACKER_DATA`, `MDT_WEB_DIR`. Use HTTPS for remote clients; only explicit numeric loopback origins accept HTTP. The container builds the public frontend and Rust service and runs the service without root privileges. Mount `/data` persistently. Keep one writer replica per volume.
+
+API routes: `/health`, `/v1/info`, `/v1/announce`, `/v1/accounts/bluesky`, `/v1/lookup`, `/v1/peers/AUTHOR`, `/v1/providers/POST_ID`, `/v1/search`, `/v1/posts/POST_ID`, and `/v1/media/HASH`. Only explicit author publication authorizations can write `/v1/posts`.
+
+Initial bounds: 10,000 peers, 1,000,000 provider rows, 16 device keys per provider account, 100,000 cached documents / 512 MiB document JSON, 512 MiB media, 120 writes per minute for the server, four expensive lookups and two concurrent uploads. Search returns at most 50 documents / 512 KiB per page. FTS indexes consume additional disk space. These are prototype operating limits, not measured production capacity.
+
+## Verification
+
+Real loopback HTTP and Iroh tests cover signed discovery, expiry, forged inventory, private-identifier rejection, unauthorized publication, media tampering, paginated search, targeted public-only fetching, automatic following/media sync and restart-safe notices. `node scripts/check-web-signatures.mjs` checks browser verification against a Rust CLI document containing Unicode and rejects altered bodies/signatures. Live PDS OAuth validation and internet relay behavior are separate checks.

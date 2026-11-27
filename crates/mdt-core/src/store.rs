@@ -448,6 +448,13 @@ impl Store {
             .execute("INSERT OR IGNORE INTO blocked VALUES(?)", [author])?;
         Ok(())
     }
+    pub fn is_blocked(&self, author: &str) -> Result<bool> {
+        Ok(self.connection()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM blocked WHERE author=?)",
+            [author],
+            |row| row.get(0),
+        )?)
+    }
     pub fn deliveries(&self) -> Result<Vec<Delivery>> {
         let db = self.connection()?;
         Ok(db.prepare("SELECT post_id,destination,status,detail FROM outbox ORDER BY rowid DESC LIMIT 100")?.query_map([], |r| Ok(Delivery {post_id:r.get(0)?,destination:r.get(1)?,status:r.get(2)?,detail:r.get(3)?}))?.collect::<rusqlite::Result<_>>()?)
@@ -502,6 +509,26 @@ impl Store {
             posts,
             next,
         })
+    }
+
+    /// Accept an explicitly public document fetched from a peer or gateway.
+    pub fn receive_public(&self, post: &Document) -> Result<bool> {
+        post.verify()?;
+        ensure!(
+            post.metadata.created_at <= now() + 300,
+            "Peer post is dated in the future"
+        );
+        let mut db = self.connection()?;
+        let tx = db.transaction()?;
+        let blocked: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM blocked WHERE author=?)",
+            [&post.metadata.author],
+            |r| r.get(0),
+        )?;
+        ensure!(!blocked, "Author is blocked");
+        let added = Self::insert(&tx, post, true)?;
+        tx.commit()?;
+        Ok(added)
     }
 
     pub fn peer_cursor(&self, peer: &str) -> Result<u64> {

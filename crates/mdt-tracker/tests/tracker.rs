@@ -1,0 +1,212 @@
+#![cfg(feature = "server")]
+use mdt_core::{Identity, Store};
+use mdt_net::Node;
+use mdt_tracker::{
+    client::Client,
+    protocol::{Announcement, PublicPost},
+    server::{Server, router},
+};
+use std::sync::Arc;
+
+#[tokio::test]
+async fn signed_discovery_public_cache_and_media_work_over_http() {
+    let data = tempfile::tempdir().unwrap();
+    let peer = tempfile::tempdir().unwrap();
+    let state = Server::open(data.path()).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let app = router(state.clone(), data.path().join("web"));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = Client::new(&origin).unwrap();
+    assert_eq!(
+        client.info().await.unwrap()["private_contact_discovery"],
+        false
+    );
+    let store = Arc::new(Store::open(peer.path()).unwrap());
+    let node = Node::start(store.clone(), true).await.unwrap();
+    let file = peer.path().join("public.txt");
+    std::fs::write(&file, b"Signed public attachment").unwrap();
+    let media = store.blobs().import(&file).unwrap();
+    let post = store
+        .publish_with_attachments("Public Markdown".into(), None, vec![media.clone()])
+        .unwrap();
+    let announcement = Announcement::create(
+        store.identity(),
+        node.ticket().unwrap(),
+        vec![post.id.clone()],
+        mdt_core::now(),
+    )
+    .unwrap();
+    client.announce(&announcement).await.unwrap();
+    assert_eq!(
+        client.providers(&post.id).await.unwrap()[0].presence.author,
+        store.identity().public_key()
+    );
+    assert!(
+        client
+            .presence(&store.identity().public_key())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let mut tampered = announcement.clone();
+    tampered.presence.posts = vec!["f".repeat(64)];
+    assert!(client.announce(&tampered).await.is_err());
+    client
+        .cache_post(&PublicPost::create(store.identity(), post.clone()).unwrap())
+        .await
+        .unwrap();
+    client
+        .upload_media(&media, &store.blobs().path(&media.hash).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(client.read_post(&post.id).await.unwrap(), post);
+    let bytes = reqwest::get(format!("{origin}/v1/media/{}", media.hash))
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(&bytes[..], b"Signed public attachment");
+    let private =
+        mdt_core::Document::create(&Identity::generate(), "Other", "Private".into(), None, None)
+            .unwrap();
+    assert!(
+        client
+            .cache_post(&PublicPost {
+                post: private,
+                published_at: mdt_core::now(),
+                signature: "a".repeat(128),
+            })
+            .await
+            .is_err()
+    );
+    let raw = reqwest::Client::new();
+    let response = raw
+        .post(format!("{origin}/v1/lookup"))
+        .json(
+            &serde_json::json!({"accounts":[{"platform":"email","account":"person@example.test"}]}),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 400);
+    let mut value = serde_json::to_value(&announcement).unwrap();
+    value["phone_number"] = serde_json::json!("+12025550123");
+    assert_eq!(
+        raw.post(format!("{origin}/v1/announce"))
+            .json(&value)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        422
+    );
+    assert!(
+        state
+            .registry
+            .providers(&post.id, mdt_core::now() + 901)
+            .unwrap()
+            .is_empty()
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn corrupt_media_never_becomes_public_and_presence_cannot_change_keys() {
+    let data = tempfile::tempdir().unwrap();
+    let peer = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(peer.path()).unwrap());
+    let node = Node::start(store.clone(), true).await.unwrap();
+    let other = Identity::generate();
+    assert!(Announcement::create(&other, node.ticket().unwrap(), vec![], mdt_core::now()).is_err());
+    let state = Server::open(data.path()).unwrap();
+    let file = peer.path().join("example.txt");
+    std::fs::write(&file, b"right").unwrap();
+    let media = store.blobs().import(&file).unwrap();
+    let post = store
+        .publish_with_attachments("Media".into(), None, vec![media.clone()])
+        .unwrap();
+    state.registry.cache_document(&post).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let app = router(state.clone(), data.path().join("web"));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let response = reqwest::Client::new()
+        .put(format!("{origin}/v1/media/{}", media.hash))
+        .body("wrong")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 400);
+    assert!(!state.blobs.available(&media));
+    server.abort();
+}
+
+#[tokio::test]
+async fn search_is_paginated_author_filtered_and_downloads_verified_media() {
+    let data = tempfile::tempdir().unwrap();
+    let peer = tempfile::tempdir().unwrap();
+    let reader = tempfile::tempdir().unwrap();
+    let state = Server::open(data.path()).unwrap();
+    let store = Store::open(peer.path()).unwrap();
+    let file = peer.path().join("report.txt");
+    std::fs::write(&file, "report attachment").unwrap();
+    let media = store.blobs().import(&file).unwrap();
+    let wanted = store
+        .publish_with_attachments("Lunar report".into(), None, vec![media.clone()])
+        .unwrap();
+    for body in ["Lunar report two", "Unrelated"] {
+        let post = store.publish(body.into(), None).unwrap();
+        state.registry.cache_document(&post).unwrap();
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let app = router(state, data.path().join("web"));
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = Client::new(&origin).unwrap();
+    client
+        .cache_post(&PublicPost::create(store.identity(), wanted.clone()).unwrap())
+        .await
+        .unwrap();
+    client
+        .upload_media(&media, &store.blobs().path(&media.hash).unwrap())
+        .await
+        .unwrap();
+    let page = client
+        .search(mdt_core::catalog::Query {
+            text: "Lunar report".into(),
+            limit: Some(1),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(page.posts.len(), 1);
+    assert!(page.next.is_some());
+    let next = client
+        .search(mdt_core::catalog::Query {
+            text: "Lunar report".into(),
+            limit: Some(1),
+            cursor: page.next,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(next.posts.len(), 1);
+    assert_ne!(page.posts[0].id, next.posts[0].id);
+    assert!(next.next.is_none());
+    let empty = client
+        .search(mdt_core::catalog::Query {
+            author: Some(Identity::generate().public_key()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(empty.posts.is_empty());
+    let store = Store::open(reader.path()).unwrap();
+    let downloaded = client.read_post(&wanted.id).await.unwrap();
+    store.receive_public(&downloaded).unwrap();
+    client.download_media(store.blobs(), &media).await.unwrap();
+    assert!(store.blobs().available(&media));
+    task.abort();
+}

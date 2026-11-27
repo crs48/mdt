@@ -9,7 +9,7 @@ This checklist tracks the remaining end-to-end work. An unchecked item is not a 
 - [x] Persist and refresh Bluesky OAuth credentials in the OS credential store.
 - [x] Crosspost with previews, media handling, durable delivery state and safe retry (live receipts remain to be validated).
 - [ ] Run a tracker with expiring signed presence and verified public account bindings.
-- [ ] Discover imported connections, synchronize their posts and report new matches.
+- [x] Discover imported connections, synchronize their posts and report new matches (verified loopback integration; live provider binding still needs validation).
 - [ ] Serve public post pages and OAuth metadata on MDT hosting.
 - [ ] Complete the live Bluesky sign-in/import flow for `crs.land`.
 - [ ] Complete the live X sign-in/import flow (public OAuth Client ID required).

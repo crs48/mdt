@@ -27,6 +27,30 @@ use tokio::{
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Status,
+    NetworkStatus,
+    NetworkQuery {
+        text: String,
+        author: Option<String>,
+        cursor: Option<String>,
+        limit: Option<usize>,
+    },
+    Fetch {
+        id: String,
+    },
+    TrackerConfigure {
+        url: String,
+        enabled: bool,
+        #[serde(default = "yes")]
+        cache_posts: bool,
+        #[serde(default = "yes")]
+        sync_connections: bool,
+    },
+    Discover,
+    NetworkSeen,
+    Lookup {
+        platform: String,
+        account: String,
+    },
     Outbox,
     Deliver {
         id: String,
@@ -75,7 +99,7 @@ fn yes() -> bool {
 }
 
 pub fn schema() -> Value {
-    json!({"schema_version":1,"request":schemars::schema_for!(Request),"limits":{"body_bytes":16384,"attachments":8,"attachment_bytes":52428800,"idempotency_key_bytes":128},"response":{"schema_version":1,"ok":true,"data":{}},"error":{"schema_version":1,"ok":false,"error":{"code":"operation_failed","message":"Description","retryable":false}},"network":"Posts become available locally. Run serve, or leave the desktop app open, for peers to download them. sync pulls a peer's public posts and media; it does not push or search a global index."})
+    json!({"schema_version":1,"request":schemars::schema_for!(Request),"limits":{"body_bytes":16384,"attachments":8,"attachment_bytes":52428800,"idempotency_key_bytes":128},"response":{"schema_version":1,"ok":true,"data":{}},"error":{"schema_version":1,"ok":false,"error":{"code":"operation_failed","message":"Description","retryable":false}},"network":"Posts become available locally. Run serve, or leave the desktop app open, for peers to download them. sync pulls a peer's public posts and media. network_query searches the configured tracker cache; fetch tries peers, then the cache, and verifies signatures and media. The tracker indexes participating users, not the entire internet."})
 }
 pub fn success(data: Value) -> Value {
     json!({"schema_version":1,"ok":true,"data":data})
@@ -103,6 +127,7 @@ pub struct Host {
     pub store: Arc<Store>,
     pub social: Arc<Social>,
     pub node: Mutex<Option<Arc<Node>>>,
+    pub discovery: Arc<mdt_tracker::local::Discovery>,
     local_only: bool,
 }
 pub struct PublishInput {
@@ -114,13 +139,15 @@ pub struct PublishInput {
     pub destinations: Vec<String>,
 }
 impl Host {
-    pub fn new(store: Arc<Store>, social: Arc<Social>, local_only: bool) -> Self {
-        Self {
+    pub fn new(store: Arc<Store>, social: Arc<Social>, local_only: bool) -> Result<Self> {
+        let discovery = Arc::new(mdt_tracker::local::Discovery::open(store.root())?);
+        Ok(Self {
             store,
             social,
             node: Mutex::new(None),
             local_only,
-        }
+            discovery,
+        })
     }
     pub async fn node(&self) -> Result<Arc<Node>> {
         let mut node = self.node.lock().await;
@@ -133,6 +160,68 @@ impl Host {
     }
     pub async fn call(&self, request: Request) -> Result<Value> {
         match request {
+            Request::NetworkQuery {
+                text,
+                author,
+                cursor,
+                limit,
+            } => {
+                let query = Query {
+                    text,
+                    author,
+                    cursor: cursor.map(|c| serde_json::from_str(&c)).transpose()?,
+                    limit,
+                };
+                Ok(serde_json::to_value(
+                    self.discovery.client()?.search(query).await?,
+                )?)
+            }
+            Request::Fetch { id } => self.fetch(&id).await,
+            Request::NetworkStatus => Ok(serde_json::to_value(self.discovery.snapshot()?)?),
+            Request::TrackerConfigure {
+                url,
+                enabled,
+                cache_posts,
+                sync_connections,
+            } => {
+                self.discovery.configure(mdt_tracker::local::Config {
+                    url,
+                    enabled,
+                    cache_posts,
+                    sync_connections,
+                })?;
+                Ok(serde_json::to_value(self.discovery.snapshot()?)?)
+            }
+            Request::Discover => {
+                let node = self.node().await?;
+                Ok(serde_json::to_value(
+                    self.discovery
+                        .tick(&self.store, &self.social, &node, self.local_only)
+                        .await?,
+                )?)
+            }
+            Request::NetworkSeen => {
+                self.discovery.mark_seen()?;
+                Ok(json!({"seen":true}))
+            }
+            Request::Lookup { platform, account } => {
+                let account = if platform == "bluesky" && !account.starts_with("did:") {
+                    self.social.http.bluesky_identity(&account).await?.did
+                } else if platform == "x_alias" && !mdt_core::document::valid_id(&account) {
+                    mdt_social::aliases::x_hash(&account)?
+                } else {
+                    account
+                };
+                Ok(serde_json::to_value(
+                    self.discovery
+                        .client()?
+                        .lookup(vec![mdt_tracker::protocol::AccountQuery {
+                            platform,
+                            account,
+                        }])
+                        .await?,
+                )?)
+            }
             Request::Outbox => Ok(serde_json::to_value(self.store.social_outbox()?)?),
             Request::Deliver {
                 id,
@@ -225,6 +314,54 @@ impl Host {
         }
     }
 
+    pub async fn fetch(&self, id: &str) -> Result<Value> {
+        ensure!(mdt_core::document::valid_id(id), "Invalid post ID");
+        let client = self.discovery.client()?;
+        let mut source = "local";
+        let mut post = Catalog::open(self.store.root())?.document(id, false)?;
+        if post.is_none() {
+            let node = self.node().await?;
+            for peer in client
+                .providers(id)
+                .await
+                .unwrap_or_default()
+                .iter()
+                .take(3)
+            {
+                if let Ok(Ok((found, _))) = tokio::time::timeout(
+                    Duration::from_secs(30),
+                    node.fetch(&peer.presence.ticket, id),
+                )
+                .await
+                {
+                    post = Some(found);
+                    source = "peer";
+                    break;
+                }
+            }
+        }
+        let post = match post {
+            Some(post) => post,
+            None => {
+                source = "tracker_cache";
+                let post = client.read_post(id).await?;
+                self.store.receive_public(&post)?;
+                post
+            }
+        };
+        let mut pending = Vec::new();
+        for attachment in &post.metadata.attachments {
+            if !self.store.blobs().available(attachment)
+                && let Err(error) = client.download_media(self.store.blobs(), attachment).await
+            {
+                pending.push(json!({"hash":attachment.hash,"detail":error.to_string()}));
+            }
+        }
+        Ok(
+            json!({"post":post,"source":source,"media_complete":pending.is_empty(),"media_pending":pending}),
+        )
+    }
+
     pub async fn publish(&self, input: PublishInput) -> Result<Value> {
         let PublishInput {
             body,
@@ -312,11 +449,13 @@ struct Frame {
 }
 pub struct Server {
     task: JoinHandle<()>,
+    background: JoinHandle<()>,
     path: PathBuf,
 }
 impl Drop for Server {
     fn drop(&mut self) {
         self.task.abort();
+        self.background.abort();
         let _ = std::fs::remove_file(&self.path);
     }
 }
@@ -354,6 +493,16 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
     file.write_all(&serde_json::to_vec(&endpoint)?)?;
     file.as_file().sync_all()?;
     file.persist(&path)?;
+    let weak = Arc::downgrade(&host);
+    let background = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let Some(host) = weak.upgrade() else { break };
+            if host.discovery.config().is_ok_and(|config| config.enabled) {
+                let _ = host.call(Request::Discover).await;
+            }
+        }
+    });
     let task = tokio::spawn(async move {
         let permits = Arc::new(Semaphore::new(8));
         let mut jobs = JoinSet::new();
@@ -380,7 +529,11 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
             }
         }
     });
-    Ok(Server { task, path })
+    Ok(Server {
+        task,
+        background,
+        path,
+    })
 }
 
 /// None means there is no reachable app/daemon. Once connected, never silently retry writes.
