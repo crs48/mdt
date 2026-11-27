@@ -5,6 +5,7 @@ import { z } from "zod";
 export type Config = {
   provider: "local" | "claude" | "codex";
   endpoint: string;
+  allow_lan: boolean;
   model: string;
   cli_path: string;
   include_private: boolean;

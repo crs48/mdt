@@ -3,6 +3,129 @@ use mdt_net::{Node, decode_ticket};
 use std::sync::Arc;
 
 #[tokio::test]
+async fn mobile_downloads_on_battery_and_only_seeds_on_powered_wifi() {
+    use mdt_net::{
+        device::{Conditions, Connection, DeviceMonitor},
+        seeding::{Config, Mode, Network, Power},
+    };
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let desktop_store = Arc::new(Store::open(a.path()).unwrap());
+    let phone_store = Arc::new(Store::open(b.path()).unwrap());
+    let desktop_post = desktop_store
+        .publish("Fetch while unplugged".into(), None)
+        .unwrap();
+    let phone_post = phone_store
+        .publish("Written on a phone".into(), None)
+        .unwrap();
+    let device = Arc::new(DeviceMonitor::new(true));
+    let good = Conditions {
+        power: Power::External,
+        connection: Connection::Wifi,
+        expensive: false,
+        constrained: false,
+        low_power: false,
+        foreground: true,
+    };
+    device.observe(Conditions {
+        power: Power::Battery,
+        ..good
+    });
+    let desktop = Node::start(desktop_store, true).await.unwrap();
+    let phone = Node::start_with_device(phone_store, true, device.clone())
+        .await
+        .unwrap();
+    phone
+        .configure_seeding(Config {
+            mode: Mode::Full,
+            network: Network::Unmetered,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        phone
+            .fetch(&desktop.ticket().unwrap(), &desktop_post.id)
+            .await
+            .unwrap()
+            .0,
+        desktop_post
+    );
+    assert!(
+        desktop
+            .fetch(&phone.ticket().unwrap(), &phone_post.id)
+            .await
+            .is_err()
+    );
+    device.observe(good);
+    assert_eq!(
+        desktop
+            .fetch(&phone.ticket().unwrap(), &phone_post.id)
+            .await
+            .unwrap()
+            .0,
+        phone_post
+    );
+    // A native policy change also closes an already-established serving session.
+    let probe = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+        .relay_mode(iroh::RelayMode::Disabled)
+        .bind()
+        .await
+        .unwrap();
+    let connection = probe
+        .connect(
+            decode_ticket(&phone.ticket().unwrap()).unwrap().address,
+            mdt_net::ALPN,
+        )
+        .await
+        .unwrap();
+    let (mut send, mut recv) = connection.open_bi().await.unwrap();
+    send.write_all(br#"{"request":"pull","after":0}"#)
+        .await
+        .unwrap();
+    send.finish().unwrap();
+    recv.read_to_end(600 * 1024).await.unwrap();
+    device.observe(Conditions {
+        connection: Connection::Cellular,
+        ..good
+    });
+    assert!(
+        desktop
+            .fetch(&phone.ticket().unwrap(), &phone_post.id)
+            .await
+            .is_err()
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(5), connection.closed())
+        .await
+        .expect("paused mobile must close established serving connections");
+    probe.close().await;
+    device.observe(Conditions {
+        foreground: false,
+        ..good
+    });
+    assert!(
+        desktop
+            .fetch(&phone.ticket().unwrap(), &phone_post.id)
+            .await
+            .is_err()
+    );
+    // Foreground downloads and local publication do not depend on eligibility to seed.
+    device.observe(Conditions {
+        power: Power::Battery,
+        ..good
+    });
+    assert_eq!(
+        phone
+            .fetch(&desktop.ticket().unwrap(), &desktop_post.id)
+            .await
+            .unwrap()
+            .0,
+        desktop_post
+    );
+    phone.close().await;
+    desktop.close().await;
+}
+
+#[tokio::test]
 async fn withdrawal_replicates_without_erasing_replicas_or_serving_withdrawn_content() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();

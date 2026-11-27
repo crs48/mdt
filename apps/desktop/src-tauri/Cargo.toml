@@ -20,6 +20,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tempfile = "3"
+tauri-plugin-mdt-device = { path = "../../../crates/mdt-mobile" }
 mdt-core.workspace = true
 mdt-net.workspace = true
 tokio.workspace = true

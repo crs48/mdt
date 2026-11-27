@@ -29,6 +29,7 @@ export type Post = {
 };
 export type Cursor = { created_at: number; id: string };
 export type Snapshot = {
+  mobile: boolean;
   name: string;
   author: string;
   draft: string;

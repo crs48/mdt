@@ -416,6 +416,11 @@ impl Discovery {
         client: &Client,
         progress: &mut Progress,
     ) -> Result<()> {
+        // A phone on battery can use discovery and publish through the cache,
+        // but must not advertise itself as a peer that serves content.
+        if node.seeding_status().limits.connections == 0 {
+            return Ok(());
+        }
         let ticket = if local_only {
             node.ticket()?
         } else {

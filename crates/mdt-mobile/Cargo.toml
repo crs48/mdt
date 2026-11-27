@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-mdt-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+links = "tauri-plugin-mdt-device"
+description = "Native mobile device observations for MDT seeding policy"
+
+[dependencies]
+tauri = "2"
+mdt-net.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+tauri-plugin = { version = "2.7.1", features = ["build"] }

@@ -230,6 +230,7 @@ pub struct Host {
     pub social: Arc<Social>,
     pub node: Mutex<Option<Arc<Node>>>,
     pub discovery: Arc<mdt_tracker::local::Discovery>,
+    pub device: Arc<mdt_net::device::DeviceMonitor>,
     local_only: bool,
     onboarding: Mutex<()>,
     network_wake: Arc<tokio::sync::Notify>,
@@ -245,6 +246,19 @@ pub struct PublishInput {
 }
 impl Host {
     pub fn new(store: Arc<Store>, social: Arc<Social>, local_only: bool) -> Result<Self> {
+        Self::with_device(
+            store,
+            social,
+            local_only,
+            Arc::new(mdt_net::device::DeviceMonitor::default()),
+        )
+    }
+    pub fn with_device(
+        store: Arc<Store>,
+        social: Arc<Social>,
+        local_only: bool,
+        device: Arc<mdt_net::device::DeviceMonitor>,
+    ) -> Result<Self> {
         let discovery = Arc::new(mdt_tracker::local::Discovery::open(store.root())?);
         Ok(Self {
             store,
@@ -252,6 +266,7 @@ impl Host {
             node: Mutex::new(None),
             local_only,
             discovery,
+            device,
             onboarding: Mutex::new(()),
             network_wake: Arc::new(tokio::sync::Notify::new()),
             import_wake: Arc::new(tokio::sync::Notify::new()),
@@ -262,7 +277,10 @@ impl Host {
         if let Some(node) = node.as_ref() {
             return Ok(node.clone());
         }
-        let started = Arc::new(Node::start(self.store.clone(), self.local_only).await?);
+        let started = Arc::new(
+            Node::start_with_device(self.store.clone(), self.local_only, self.device.clone())
+                .await?,
+        );
         *node = Some(started.clone());
         Ok(started)
     }
@@ -855,6 +873,9 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
                 _ = wake.notified() => {},
             }
             let Some(host) = weak.upgrade() else { break };
+            if host.device.mobile && !host.device.current().is_some_and(|state| state.foreground) {
+                continue;
+            }
             if host.discovery.config().is_ok_and(|config| config.enabled)
                 && let Ok(node) = host.node().await
             {

@@ -838,7 +838,7 @@
     }
     .page-header {
       min-height: 56px;
-      padding: 14px 16px;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 14px;
     }
     h1 {
       font-size: 22px;
@@ -860,6 +860,18 @@
       gap: 6px;
     }
   }
+}
+
+.seeding-card { border:1px solid var(--border); border-radius:10px; padding:16px; margin:24px 0; }
+.seeding-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.seeding-heading h3 { margin:0; }
+.seeding-card p { margin:10px 0 0; }
+@media(max-width:700px) {
+  .shell { min-height:100dvh; }
+  input, textarea, select { font-size:16px; }
+  .panel, .post, .composer { min-width:0; }
+  .markdown table { display:block; max-width:100%; overflow-x:auto; }
+
 }
 
 @layer components {
@@ -1038,3 +1050,9 @@
 .crossposting>p {margin:10px 0;line-height:1.5;}
 .timeline>.social-deliveries {padding:16px 24px;border-bottom:1px solid var(--border);}
 .crossposting {padding:0 16px;}
+
+@media(max-width:700px) { .onboarding { padding-top:calc(28px + env(safe-area-inset-top, 0px)); padding-bottom:calc(28px + env(safe-area-inset-bottom, 0px)); } }
+
+input[type="checkbox"] { accent-color:var(--foreground); width:16px; min-width:16px; height:16px; }
+.discovery>label { display:flex; gap:10px; align-items:flex-start; }
+.discovery>label input { margin-top:3px; }

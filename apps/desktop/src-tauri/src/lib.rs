@@ -1,3 +1,4 @@
+mod files;
 use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
     Attachment, FeedCursor, FeedPage, Store,
@@ -24,9 +25,22 @@ struct AppState {
 type CommandResult<T> = Result<T, String>;
 #[tauri::command]
 async fn network_request(
+    app: AppHandle,
     state: State<'_, AppState>,
-    request: mdt_api::Request,
+    mut request: mdt_api::Request,
 ) -> CommandResult<serde_json::Value> {
+    let _input = if let mdt_api::Request::SubstackImport {
+        archive: Some(path),
+        ..
+    } = &mut request
+    {
+        let raw = path.to_string_lossy().into_owned();
+        let input = blocking(move || files::input(&app, raw, 2 * 1024 * 1024 * 1024)).await?;
+        *path = input.path.clone();
+        Some(input)
+    } else {
+        None
+    };
     // Native commands are guarded to the main window; schema remains shared with the CLI.
     state
         .agent
@@ -44,6 +58,7 @@ async fn blocking<T: Send + 'static>(
 }
 #[derive(Serialize)]
 struct Snapshot {
+    mobile: bool,
     name: String,
     author: String,
     draft: String,
@@ -71,6 +86,7 @@ async fn snapshot(
             }
         }
         Ok(Snapshot {
+            mobile: cfg!(mobile),
             name: store.name()?,
             author: store.identity().public_key(),
             draft: store.setting("draft")?.unwrap_or_default(),
@@ -198,14 +214,16 @@ async fn contacts_status(
 }
 #[tauri::command]
 async fn import_contacts(
+    app: AppHandle,
     state: State<'_, AppState>,
-    path: PathBuf,
+    path: String,
 ) -> CommandResult<mdt_social::contacts::Imported> {
+    let input = blocking(move || files::input(&app, path, 10 * 1024 * 1024)).await?;
     let root = state.store.root().to_path_buf();
     blocking(move || {
         use std::io::Read;
         let mut raw = String::new();
-        std::fs::File::open(path)?
+        std::fs::File::open(&input.path)?
             .take(10 * 1024 * 1024 + 1)
             .read_to_string(&mut raw)?;
         mdt_social::contacts::Contacts::open(&root)?.import(&raw)
@@ -225,10 +243,15 @@ async fn import_connections(
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn import_x_archive(state: State<'_, AppState>, path: PathBuf) -> CommandResult<Progress> {
+async fn import_x_archive(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> CommandResult<Progress> {
+    let input = blocking(move || files::input(&app, path, 2 * 1024 * 1024 * 1024)).await?;
     state
         .social
-        .import_archive(path)
+        .import_archive(input.path.clone())
         .await
         .map_err(|e| e.to_string())
 }
@@ -255,9 +278,14 @@ fn resolve_x_alias(
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
-async fn attach(state: State<'_, AppState>, path: PathBuf) -> CommandResult<Attachment> {
+async fn attach(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> CommandResult<Attachment> {
+    let input = blocking(move || files::input(&app, path, mdt_core::media::MAX_BLOB)).await?;
     let store = state.store.clone();
-    blocking(move || store.blobs().import(&path)).await
+    blocking(move || store.blobs().import(&input.path)).await
 }
 #[tauri::command]
 async fn export_post(
@@ -283,11 +311,13 @@ async fn export_media(
 }
 #[tauri::command]
 async fn import_post(
+    app: AppHandle,
     state: State<'_, AppState>,
-    path: PathBuf,
+    path: String,
 ) -> CommandResult<mdt_core::portable::ImportReport> {
+    let input = blocking(move || files::input(&app, path, 2 * 1024 * 1024 * 1024)).await?;
     let store = state.store.clone();
-    blocking(move || store.ingest(&path)).await
+    blocking(move || store.ingest(&input.path)).await
 }
 #[tauri::command]
 async fn follow(
@@ -463,9 +493,12 @@ async fn vibe_export_view(path: PathBuf, code: String) -> CommandResult<()> {
 }
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let device = Arc::new(mdt_net::device::DeviceMonitor::default());
     tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .plugin(tauri_plugin_mdt_device::init(device.clone()))
+        .setup(move |app| {
             let root = std::env::var_os("MDT_PROFILE")
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?);
@@ -477,7 +510,12 @@ pub fn run() {
                     let _ = handle.emit("social-progress", progress);
                 }),
             )?);
-            let agent = Arc::new(mdt_api::Host::new(store.clone(), social.clone(), false)?);
+            let agent = Arc::new(mdt_api::Host::with_device(
+                store.clone(),
+                social.clone(),
+                false,
+                device.clone(),
+            )?);
             let server = tauri::async_runtime::block_on(mdt_api::listen(agent.clone()))?;
             app.manage(AppState {
                 store,
@@ -524,6 +562,7 @@ pub fn run() {
                     save_setting,
                     publish,
                     network_request,
+                    files::mobile_export,
                     delivery_preview,
                     social_outbox,
                     deliver_post,

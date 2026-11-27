@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "crates/mdt-tracker", "apps/desktop/src-tauri"]
+members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-mobile", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "crates/mdt-tracker", "apps/desktop/src-tauri"]
 default-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli"]
 resolver = "2"
 

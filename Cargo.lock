@@ -4219,6 +4219,9 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tauri-plugin-fs",
+ "tauri-plugin-mdt-device",
+ "tempfile",
  "tokio",
 ]
 
@@ -7857,6 +7860,16 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 1.2.3+spec-1.1.0",
  "url",
+]
+
+[[package]]
+name = "tauri-plugin-mdt-device"
+version = "0.1.0"
+dependencies = [
+ "mdt-net",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

@@ -22,7 +22,7 @@ import {
   type Snapshot,
 } from "./vibe-client";
 
-export default function Vibe() {
+export default function Vibe({ mobile = false }: { mobile?: boolean }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [code, setCode] = useState("");
@@ -162,6 +162,10 @@ export default function Vibe() {
   }
   async function exportView() {
     try {
+      if (mobile) {
+        await invoke("mobile_export", { content: { kind: "view", code } });
+        return;
+      }
       const path = await save({
         defaultPath: "mdt-view.html",
         filters: [{ name: "HTML view", extensions: ["html"] }],
@@ -208,19 +212,47 @@ export default function Vibe() {
           }}
         >
           <SegmentedControlItem value="local">Local model</SegmentedControlItem>
-          <SegmentedControlItem value="codex">Codex</SegmentedControlItem>
-          <SegmentedControlItem value="claude">Claude</SegmentedControlItem>
+          <SegmentedControlItem value="codex" disabled={mobile}>
+            Codex
+          </SegmentedControlItem>
+          <SegmentedControlItem value="claude" disabled={mobile}>
+            Claude
+          </SegmentedControlItem>
         </SegmentedControl>
+        {mobile ? (
+          <p className="small">
+            Use a model server on your phone or another device you control. For
+            a computer on your Wi-Fi, enter its network address; localhost means
+            this phone. Codex and Claude CLI adapters require desktop.
+          </p>
+        ) : null}
         {config.provider === "local" ? (
           <>
             <Field>
-              <FieldLabel>Local API address</FieldLabel>
+              <FieldLabel>Model API address</FieldLabel>
               <Input
                 value={config.endpoint}
                 onValueChange={(endpoint) => configure({ endpoint })}
                 disabled={busy}
               />
             </Field>
+            <label className="onboarding-check">
+              <input
+                type="checkbox"
+                checked={config.allow_lan ?? false}
+                disabled={busy}
+                onChange={(event) =>
+                  configure({ allow_lan: event.target.checked })
+                }
+              />
+              Allow a model on my local network
+            </label>
+            {config.allow_lan ? (
+              <p className="small">
+                Enter the private IP of a device you trust. Chat and selected
+                MDT data go to that device; HTTP is unencrypted.
+              </p>
+            ) : null}
             <Button disabled={busy || connecting} onClick={connect}>
               {connecting ? "Connecting…" : "Find models"}
             </Button>

@@ -350,6 +350,7 @@ export function ConnectedPlatforms({
             onClick={() =>
               run("Importing your X archive…", async () => {
                 const path = await open({
+                  fileAccessMode: "copy",
                   title: "Import complete X archive (up to 2 GiB)",
                   filters: [{ name: "X archive ZIP", extensions: ["zip"] }],
                 });
@@ -475,6 +476,7 @@ export function ConnectedPlatforms({
             onClick={() =>
               run("Importing Substack export…", async () => {
                 const path = await open({
+                  fileAccessMode: "copy",
                   title: "Import Substack publication export (up to 2 GiB)",
                   filters: [
                     { name: "Substack export ZIP", extensions: ["zip"] },

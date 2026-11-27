@@ -31,6 +31,7 @@ export function Contacts() {
     setError("");
     try {
       const path = await open({
+        fileAccessMode: "copy",
         title: "Import contacts locally",
         filters: [{ name: "vCard contacts", extensions: ["vcf", "vcard"] }],
       });
@@ -79,9 +80,9 @@ export function Contacts() {
         </p>
       ) : null}
       <p className="small">
-        Enable discovery in Your network to find contacts with public Bluesky or X
-        profiles and see when they join MDT. Matching by private email or phone
-        number is not enabled; those identifiers stay on this device.
+        Enable discovery in Your network to find contacts with public Bluesky or
+        X profiles and see when they join MDT. Matching by private email or
+        phone number is not enabled; those identifiers stay on this device.
       </p>
     </section>
   );

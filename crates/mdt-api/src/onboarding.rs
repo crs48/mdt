@@ -148,6 +148,9 @@ impl Host {
     }
     /// One worker owns this method; persisted running jobs resume after a restart.
     pub(crate) async fn onboarding_import(&self) -> Result<()> {
+        if self.device.mobile && !self.device.current().is_some_and(|state| state.foreground) {
+            return Ok(());
+        }
         let (provider, connections_done) = {
             let _guard = self.onboarding.lock().await;
             let mut setup = self.setup()?;

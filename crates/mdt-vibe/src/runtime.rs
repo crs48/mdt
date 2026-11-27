@@ -19,6 +19,7 @@ use url::Url;
 pub struct Config {
     pub provider: String,
     pub endpoint: String,
+    pub allow_lan: bool,
     pub model: String,
     pub cli_path: String,
     pub include_private: bool,
@@ -29,6 +30,7 @@ impl Default for Config {
         Self {
             provider: "local".into(),
             endpoint: "http://127.0.0.1:11434/v1".into(),
+            allow_lan: false,
             model: String::new(),
             cli_path: String::new(),
             include_private: false,
@@ -85,6 +87,10 @@ impl Drop for RequestGuard<'_> {
 }
 
 pub fn local_endpoint(raw: &str) -> Result<Url> {
+    model_endpoint(raw, false)
+}
+
+pub fn model_endpoint(raw: &str, allow_lan: bool) -> Result<Url> {
     let mut url = Url::parse(raw)?;
     ensure!(
         matches!(url.scheme(), "http" | "https")
@@ -95,14 +101,14 @@ pub fn local_endpoint(raw: &str) -> Result<Url> {
         "Use a local model API URL without credentials, query, or fragment"
     );
     let local = match url.host() {
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || (allow_lan && ip.is_private()),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || (allow_lan && ip.is_unique_local()),
         Some(url::Host::Domain(host)) => host == "localhost",
         _ => false,
     };
     ensure!(
         local,
-        "The local model endpoint must be localhost or a loopback IP"
+        "Use localhost, or enable local network access and enter a private IP address"
     );
     if url.host_str() == Some("localhost") {
         url.set_host(Some("127.0.0.1"))?;
@@ -179,7 +185,11 @@ impl Vibe {
             matches!(config.provider.as_str(), "local" | "claude" | "codex"),
             "Unknown model provider"
         );
-        local_endpoint(&config.endpoint)?;
+        model_endpoint(&config.endpoint, config.allow_lan)?;
+        ensure!(
+            !cfg!(any(target_os = "ios", target_os = "android")) || config.provider == "local",
+            "Mobile supports model servers; CLI adapters require desktop"
+        );
         ensure!(
             config.model.len() <= 256 && config.cli_path.len() <= 4096,
             "Model configuration is too long"
@@ -254,7 +264,7 @@ impl Vibe {
         let response = tokio::time::timeout(
             Duration::from_secs(8),
             self.client
-                .get(local_endpoint(&config.endpoint)?.join("models")?)
+                .get(model_endpoint(&config.endpoint, config.allow_lan)?.join("models")?)
                 .send(),
         )
         .await
@@ -300,7 +310,7 @@ impl Vibe {
         let run = async {
             let mut response = self
                 .client
-                .post(local_endpoint(&config.endpoint)?.join("chat/completions")?)
+                .post(model_endpoint(&config.endpoint, config.allow_lan)?.join("chat/completions")?)
                 .json(&value)
                 .send()
                 .await

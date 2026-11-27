@@ -1,3 +1,4 @@
+import { Seeding } from "./Seeding";
 import {
   lazy,
   Suspense,
@@ -244,6 +245,7 @@ export function App({
   }
   async function attachFiles() {
     const selected = await open({
+      fileAccessMode: "copy",
       multiple: true,
       directory: false,
       title: "Attach images, videos, or files",
@@ -260,6 +262,19 @@ export function App({
     ]);
   }
   async function exportPost(post: Post) {
+    if (data?.mobile) {
+      const result = await invoke<{ saved: boolean; missing_media: string[] }>(
+        "mobile_export",
+        { content: { kind: "post", id: post.id } },
+      );
+      if (result.saved)
+        setNotice(
+          result.missing_media.length
+            ? `Bundle exported; ${result.missing_media.length} files are unavailable.`
+            : "Exported signed post and media together.",
+        );
+      return;
+    }
     const path = await save({
       defaultPath: `${post.id.slice(0, 12)}.md`,
       filters: [
@@ -280,6 +295,17 @@ export function App({
     }
   }
   async function saveMedia(attachment: Attachment) {
+    if (data?.mobile) {
+      const result = await invoke<{ saved: boolean }>("mobile_export", {
+        content: {
+          kind: "media",
+          hash: attachment.hash,
+          name: attachment.name,
+        },
+      });
+      if (result.saved) setNotice("File saved.");
+      return;
+    }
     const path = await save({ defaultPath: attachment.name });
     if (path) {
       await invoke("export_media", { hash: attachment.hash, path });
@@ -288,6 +314,7 @@ export function App({
   }
   async function importPost() {
     const path = await open({
+      fileAccessMode: "copy",
       filters: [
         { name: "MDT documents and bundles", extensions: ["md", "mdt", "zip"] },
       ],
@@ -727,7 +754,7 @@ export function App({
 
         {view === "vibe" ? (
           <Suspense fallback={<p className="panel">Loading Vibe…</p>}>
-            <Vibe />
+            <Vibe mobile={data?.mobile ?? false} />
           </Suspense>
         ) : null}
         {view === "network" ? (
@@ -737,10 +764,11 @@ export function App({
               onError={setError}
               onNotice={setNotice}
             />
+            <Seeding />
             <h2>A direct line to your people.</h2>
             <p>
               Exchange a peer ticket to sync public posts and their attachments.
-              Keep MDT open to offer your copies to other peers.
+              Sharing follows your device’s seeding policy.
             </p>
             <Field>
               <FieldLabel>A friend’s peer ticket</FieldLabel>
@@ -775,8 +803,8 @@ export function App({
             <Separator />
             <h3>Your peer ticket</h3>
             <p>
-              Anyone with your ticket can request the public posts and media you
-              hold.
+              When seeding is active, anyone with your ticket can request the
+              public posts and media you hold.
             </p>
             <Button
               variant="secondary"

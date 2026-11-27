@@ -1,3 +1,4 @@
+pub mod device;
 pub mod seeding;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -15,6 +16,14 @@ pub const ALPN: &[u8] = b"mdt/posts/1";
 const TICKET_DOMAIN: &[u8] = b"MDT peer ticket v1\0";
 const MAX_RESPONSE: usize = 600 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
+
+// Abort ongoing writes and discard queued transport buffers when policy changes.
+struct ServingConnection(iroh::endpoint::Connection);
+impl Drop for ServingConnection {
+    fn drop(&mut self) {
+        self.0.close(0u32.into(), b"MDT serving session ended");
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -105,6 +114,19 @@ pub struct Node {
 impl Node {
     /// Local-only mode binds loopback and disables public relays and discovery.
     pub async fn start(store: Arc<Store>, local_only: bool) -> Result<Self> {
+        Self::start_with_device(
+            store,
+            local_only,
+            Arc::new(device::DeviceMonitor::default()),
+        )
+        .await
+    }
+
+    pub async fn start_with_device(
+        store: Arc<Store>,
+        local_only: bool,
+        device: Arc<device::DeviceMonitor>,
+    ) -> Result<Self> {
         let key_path = store.root().join("transport.key");
         let bytes = match std::fs::read(&key_path) {
             Ok(bytes) => bytes
@@ -143,12 +165,17 @@ impl Node {
             .map(|raw| serde_json::from_str(&raw))
             .transpose()?
             .unwrap_or_default();
-        let seeding = Arc::new(seeding::Controller::new(
+        let seeding = Arc::new(seeding::Controller::with_device(
             config,
             seeding::detect_power().await,
+            device.clone(),
         ));
         let monitor_policy = seeding.clone();
+        let mobile = device.mobile;
         let power_monitor = tokio::spawn(async move {
+            if mobile {
+                return;
+            }
             loop {
                 tokio::time::sleep(Duration::from_secs(30)).await;
                 monitor_policy.power(seeding::detect_power().await);
@@ -160,8 +187,17 @@ impl Node {
         let listener = tokio::spawn(async move {
             let permits = Arc::new(Semaphore::new(16));
             let mut handlers = JoinSet::new();
+            let mut observations = device.subscribe();
+            let mut freshness = tokio::time::interval(Duration::from_secs(2));
+            freshness.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
+                    _ = observations.changed(), if device.mobile => {
+                        if accept_policy.status().limits.connections == 0 { handlers.abort_all(); }
+                    }
+                    _ = freshness.tick(), if device.mobile => {
+                        if accept_policy.status().limits.connections == 0 { handlers.abort_all(); }
+                    }
                     incoming = accept_endpoint.accept() => {
                         let Some(incoming) = incoming else { break; };
                         let limit = accept_policy.status().limits.connections;
@@ -172,11 +208,11 @@ impl Node {
                         handlers.spawn(async move {
                             let _permit = permit;
                             let _ = timeout(Duration::from_secs(120), async {
-                                let connection = timeout(TIMEOUT, incoming).await??;
+                                let connection = ServingConnection(timeout(TIMEOUT, incoming).await??);
                                 let mut session_bytes = 0;
                                 // Bounded lifetime and request count; clients resume via durable cursors.
                                 for _ in 0..512 {
-                                    let (mut send, mut recv) = timeout(TIMEOUT, connection.accept_bi()).await??;
+                                    let (mut send, mut recv) = timeout(TIMEOUT, connection.0.accept_bi()).await??;
                                     let request: Request = serde_json::from_slice(&timeout(TIMEOUT, recv.read_to_end(1024)).await??)?;
                                     policy.request()?;
                                     let store = store.clone();

@@ -4,6 +4,28 @@ use mdt_vibe::{
     preview::Preview,
     runtime::{Config, Transport, Vibe, local_endpoint},
 };
+
+#[test]
+fn model_servers_require_explicit_local_network_consent() {
+    use mdt_vibe::runtime::model_endpoint;
+    for url in [
+        "http://192.168.1.20:11434/v1",
+        "http://10.0.0.2/v1",
+        "http://[fd00::1]:8080/v1",
+    ] {
+        assert!(model_endpoint(url, false).is_err());
+        assert!(model_endpoint(url, true).is_ok());
+    }
+    for url in [
+        "http://169.254.169.254/",
+        "http://example.com/",
+        "http://8.8.8.8/",
+        "http://[fe80::1]/",
+        "http://user@192.168.1.1/",
+    ] {
+        assert!(model_endpoint(url, true).is_err());
+    }
+}
 use serde_json::json;
 
 #[test]

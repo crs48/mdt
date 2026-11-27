@@ -11,3 +11,8 @@
 .DS_Store
 *.log
 *.key
+/crates/mdt-mobile/.tauri/
+/crates/mdt-mobile/ios/.build/
+/crates/mdt-mobile/ios/.swiftpm/
+/crates/mdt-mobile/android/build/
+/crates/mdt-mobile/android/.gradle/

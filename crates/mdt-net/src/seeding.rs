@@ -1,7 +1,11 @@
 //! Local serving budgets. They do not advertise availability or promise custody.
+use crate::device::{Conditions, DeviceMonitor};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{sync::Mutex, time::Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 const MIB: u64 = 1024 * 1024;
 
@@ -28,7 +32,7 @@ pub struct Config {
     pub mode: Mode,
     pub network: Network,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Power {
     External,
@@ -83,8 +87,12 @@ pub struct Status {
     pub power: Power,
     pub limits: Limits,
     pub remaining_burst_bytes: u64,
+    pub mobile: bool,
+    pub conditions: Option<Conditions>,
+    pub paused_reason: Option<String>,
 }
 struct State {
+    device: Arc<DeviceMonitor>,
     config: Config,
     power: Power,
     bytes: f64,
@@ -92,20 +100,54 @@ struct State {
     updated: Instant,
 }
 pub(crate) struct Controller(Mutex<State>);
+impl State {
+    fn limits(&self) -> Limits {
+        if self.device.pause_reason().is_some() {
+            return Config {
+                mode: Mode::Off,
+                ..self.config
+            }
+            .limits(self.power);
+        }
+        self.budget_limits()
+    }
+    fn budget_limits(&self) -> Limits {
+        if self.device.mobile && self.config.mode != Mode::Off {
+            return Limits {
+                connections: 2,
+                session_bytes: 64 * MIB,
+                burst_bytes: 64 * MIB,
+                bytes_per_minute: 8 * MIB,
+                requests_per_minute: 120,
+            };
+        }
+        self.config.limits(self.power)
+    }
+}
 impl Controller {
+    #[cfg(test)]
     pub fn new(config: Config, power: Power) -> Self {
-        let limits = config.limits(power);
-        Self(Mutex::new(State {
+        Self::with_device(config, power, Arc::new(DeviceMonitor::new(false)))
+    }
+    pub fn with_device(config: Config, power: Power, device: Arc<DeviceMonitor>) -> Self {
+        let mut state = State {
+            device,
             config,
             power,
-            bytes: limits.burst_bytes as f64,
-            requests: limits.requests_per_minute as f64,
+            bytes: 0.,
+            requests: 0.,
             updated: Instant::now(),
-        }))
+        };
+        // Pausing does not reset the token bucket. Repeated power changes cannot
+        // replenish it, and resuming does not require waiting for the first token.
+        let limits = state.budget_limits();
+        state.bytes = limits.burst_bytes as f64;
+        state.requests = limits.requests_per_minute as f64;
+        Self(Mutex::new(state))
     }
     fn update(state: &mut State, now: Instant) {
         let elapsed = now.duration_since(state.updated).as_secs_f64() / 60.;
-        let limits = state.config.limits(state.power);
+        let limits = state.budget_limits();
         state.bytes =
             (state.bytes + elapsed * limits.bytes_per_minute as f64).min(limits.burst_bytes as f64);
         state.requests = (state.requests + elapsed * limits.requests_per_minute as f64)
@@ -117,8 +159,23 @@ impl Controller {
         Self::update(&mut state, Instant::now());
         Status {
             config: state.config,
-            power: state.power,
-            limits: state.config.limits(state.power),
+            power: if state.device.mobile {
+                state
+                    .device
+                    .current()
+                    .map(|v| v.power)
+                    .unwrap_or(Power::Unknown)
+            } else {
+                state.power
+            },
+            mobile: state.device.mobile,
+            conditions: state.device.current(),
+            paused_reason: if state.config.mode == Mode::Off {
+                Some("Seeding is turned off".into())
+            } else {
+                state.device.pause_reason().map(str::to_owned)
+            },
+            limits: state.limits(),
             remaining_burst_bytes: state.bytes as u64,
         }
     }
@@ -138,7 +195,7 @@ impl Controller {
         let mut state = self.0.lock().unwrap();
         Self::update(&mut state, Instant::now());
         ensure!(
-            state.config.limits(state.power).connections > 0 && state.requests >= 1.,
+            state.limits().connections > 0 && state.requests >= 1.,
             "Seeding request budget exhausted"
         );
         state.requests -= 1.;
@@ -147,7 +204,7 @@ impl Controller {
     pub fn reserve(&self, bytes: u64, session_bytes: &mut u64) -> Result<()> {
         let mut state = self.0.lock().unwrap();
         Self::update(&mut state, Instant::now());
-        let limits = state.config.limits(state.power);
+        let limits = state.limits();
         let total = session_bytes
             .checked_add(bytes)
             .ok_or_else(|| anyhow::anyhow!("Seeding byte limit exceeded"))?;
@@ -162,7 +219,7 @@ impl Controller {
     // Recheck during long transfers, including a power change or explicit off.
     pub fn allows(&self, reserved_session_bytes: u64) -> bool {
         let state = self.0.lock().unwrap();
-        let limits = state.config.limits(state.power);
+        let limits = state.limits();
         limits.connections > 0 && reserved_session_bytes <= limits.session_bytes
     }
 }
@@ -223,6 +280,98 @@ fn parse_macos_power(output: &str) -> Power {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::device::Connection;
+
+    fn eligible() -> Conditions {
+        Conditions {
+            power: Power::External,
+            connection: Connection::Wifi,
+            expensive: false,
+            constrained: false,
+            low_power: false,
+            foreground: true,
+        }
+    }
+
+    #[test]
+    fn mobile_requires_every_os_condition_regardless_of_saved_settings() {
+        let good = eligible();
+        let blocked = [
+            Conditions {
+                power: Power::Battery,
+                ..good
+            },
+            Conditions {
+                power: Power::Unknown,
+                ..good
+            },
+            Conditions {
+                connection: Connection::Unknown,
+                ..good
+            },
+            Conditions {
+                connection: Connection::Offline,
+                ..good
+            },
+            Conditions {
+                connection: Connection::Cellular,
+                ..good
+            },
+            Conditions {
+                connection: Connection::Other,
+                ..good
+            },
+            Conditions {
+                expensive: true,
+                ..good
+            },
+            Conditions {
+                constrained: true,
+                ..good
+            },
+            Conditions {
+                low_power: true,
+                ..good
+            },
+            Conditions {
+                foreground: false,
+                ..good
+            },
+        ];
+        for mode in [Mode::Auto, Mode::Light, Mode::Full] {
+            for network in [Network::Unknown, Network::Metered, Network::Unmetered] {
+                let device = Arc::new(DeviceMonitor::new(true));
+                let controller = Controller::with_device(
+                    Config { mode, network },
+                    Power::External,
+                    device.clone(),
+                );
+                assert!(controller.request().is_err());
+                for conditions in blocked {
+                    device.observe(conditions);
+                    assert_eq!(controller.status().limits.connections, 0);
+                    assert!(controller.request().is_err());
+                    assert!(controller.reserve(1, &mut 0).is_err());
+                    assert!(!controller.allows(0));
+                }
+                device.observe(good);
+                assert_eq!(controller.status().limits.connections, 2);
+                controller.request().unwrap();
+                let mut used = 0;
+                controller.reserve(1024, &mut used).unwrap();
+                device.observe(blocked[0]);
+                assert!(!controller.allows(used));
+                device.observe(good);
+                assert!(controller.allows(used));
+                assert!(controller.status().remaining_burst_bytes < 64 * MIB);
+                controller.configure(Config {
+                    mode: Mode::Off,
+                    network,
+                });
+                assert!(!controller.allows(0));
+            }
+        }
+    }
     #[test]
     fn auto_requires_external_power_and_explicit_unmetered_network() {
         let auto = Config::default();
