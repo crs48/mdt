@@ -1,4 +1,4 @@
-//! A post and its selected delivery plans commit in the same SQLite transaction.
+//! A post and its selected delivery plans share a durable journal transaction.
 use crate::Store;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
@@ -25,12 +25,18 @@ pub struct PendingDelivery {
 }
 
 pub(crate) fn initialize(db: &Connection) -> Result<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS social_outbox(
-        post_id TEXT NOT NULL REFERENCES posts(id), platform TEXT NOT NULL,
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS social_outbox(
+        post_id TEXT NOT NULL, platform TEXT NOT NULL,
         account TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL,
         detail TEXT, url TEXT, attempts INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY(post_id,platform));
-        UPDATE social_outbox SET status='failed',detail='Interrupted before publishing; safe to retry.' WHERE status='preparing';
+        PRIMARY KEY(post_id,platform));",
+    )?;
+    Ok(())
+}
+
+pub(crate) fn recover(db: &Connection) -> Result<()> {
+    db.execute_batch("UPDATE social_outbox SET status='failed',detail='Interrupted before publishing; safe to retry.' WHERE status='preparing';
         UPDATE social_outbox SET status='uncertain',detail='The app stopped while publishing. Check the provider before retrying.' WHERE status='sending';")?;
     Ok(())
 }
@@ -90,9 +96,11 @@ impl Store {
             detail.is_none_or(|v| v.len() <= 4096) && url.is_none_or(|v| v.len() <= 2048),
             "Delivery result exceeds limit"
         );
-        let changed = self.connection()?.execute("UPDATE social_outbox SET status=?,detail=?,url=?,attempts=attempts+CASE WHEN ?='preparing' THEN 1 ELSE 0 END WHERE post_id=? AND platform=? AND status!='sent'",
+        self.write(|db| {
+        let changed = db.execute("UPDATE social_outbox SET status=?,detail=?,url=?,attempts=attempts+CASE WHEN ?='preparing' THEN 1 ELSE 0 END WHERE post_id=? AND platform=? AND status!='sent'",
             params![status,detail,url,status,id,platform])?;
         ensure!(changed == 1, "Delivery already completed or not found");
         Ok(())
+        })
     }
 }

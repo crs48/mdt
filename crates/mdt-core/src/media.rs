@@ -139,8 +139,10 @@ impl BlobStore {
             hex::encode(hasher.finalize()) == attachment.hash,
             "Media hash does not match signed manifest"
         );
-        if self.available(attachment) {
-            return Ok(());
+        if self.available(attachment)
+            && crate::portable::verify_media(&self.path(&attachment.hash)?, attachment).is_ok()
+        {
+            return crate::library::hydrate_media(self.root.parent().unwrap(), attachment);
         }
         let used = std::fs::read_dir(&self.root)?.try_fold(0u64, |n, e| {
             Ok::<_, std::io::Error>(n + e?.metadata()?.len())
@@ -153,6 +155,7 @@ impl BlobStore {
         tmp.as_file().sync_all()?;
         tmp.persist(self.path(&attachment.hash)?)
             .map_err(|e| e.error)?;
-        Ok(())
+        crate::library::sync_directory(&self.root)?;
+        crate::library::hydrate_media(self.root.parent().unwrap(), attachment)
     }
 }

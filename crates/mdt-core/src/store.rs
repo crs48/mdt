@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
+    sync::{
+        Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 const MAX_STORED_BYTES: i64 = 512 * 1024 * 1024;
@@ -18,6 +21,7 @@ pub struct Store {
     root: PathBuf,
     blobs: crate::BlobStore,
     _lock: File,
+    recovery_required: AtomicBool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,21 +69,63 @@ impl Store {
         lock.try_lock_exclusive()
             .context("This MDT profile is already open")?;
         let identity = Identity::load_or_create(&root.join("author.key"))?;
-        let db = Connection::open(root.join("mdt.sqlite"))?;
-        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        let mut needs_rebuild = !root.join("mdt.sqlite").exists()
+            && (root.join(".mdt/state/journal/ready.json").exists()
+                || root.join("library").exists());
+        let open_index = || -> Result<Connection> {
+            let db = Connection::open(root.join("mdt.sqlite"))?;
+            db.busy_timeout(std::time::Duration::from_secs(5))?;
+            Self::schema(&db)?;
+            Ok(db)
+        };
+        let db = match open_index() {
+            Ok(db) => db,
+            Err(error) if root.join(".mdt/state/journal/ready.json").exists()
+                && error.chain().any(|cause| matches!(cause.downcast_ref::<rusqlite::Error>(), Some(rusqlite::Error::SqliteFailure(code, _)) if matches!(code.code, rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase))) => {
+                let quarantine = crate::library::create_directories(root, &Path::new(".mdt/quarantine").join(format!("index-{}",hex::encode(rand::random::<[u8;8]>()))))?;
+                for name in ["mdt.sqlite", "mdt.sqlite-wal", "mdt.sqlite-shm"] {
+                    let source = root.join(name);
+                    if source.exists() { std::fs::rename(&source, quarantine.join(name))?; }
+                }
+                crate::library::sync_directory(root)?;
+                crate::library::sync_directory(&quarantine)?;
+                needs_rebuild = true;
+                open_index()?
+            },
+            Err(error) => return Err(error),
+        };
+        let blobs = crate::BlobStore::open(root)?;
+        let mut db = db;
+        crate::journal::initialize(root, &mut db)?;
+        let store = Self {
+            db: Mutex::new(db),
+            identity,
+            root: root.into(),
+            blobs,
+            _lock: lock,
+            recovery_required: AtomicBool::new(false),
+        };
+        if needs_rebuild {
+            store.rebuild_index()?;
+        }
+        store.write(crate::outbox::recover)?;
+        Ok(store)
+    }
+
+    pub(crate) fn schema(db: &Connection) -> Result<()> {
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY,author TEXT NOT NULL,created INTEGER NOT NULL,data TEXT NOT NULL,bytes INTEGER NOT NULL);
             CREATE INDEX IF NOT EXISTS feed_order ON posts(created DESC,id DESC);
             CREATE INDEX IF NOT EXISTS author_feed ON posts(author,created DESC,id DESC);
-            CREATE TABLE IF NOT EXISTS public_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,post_id TEXT NOT NULL UNIQUE REFERENCES posts(id));
+            CREATE TABLE IF NOT EXISTS public_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,post_id TEXT NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS follows(author TEXT PRIMARY KEY,name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS blocked(author TEXT PRIMARY KEY);
-            CREATE TABLE IF NOT EXISTS outbox(post_id TEXT NOT NULL REFERENCES posts(id),destination TEXT NOT NULL,status TEXT NOT NULL,detail TEXT,PRIMARY KEY(post_id,destination));
-            CREATE TABLE IF NOT EXISTS imports(platform TEXT NOT NULL,account TEXT NOT NULL,source_id TEXT NOT NULL,post_id TEXT NOT NULL REFERENCES posts(id),PRIMARY KEY(platform,account,source_id));
-            CREATE TABLE IF NOT EXISTS publish_requests(key TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,post_id TEXT NOT NULL REFERENCES posts(id));
+            CREATE TABLE IF NOT EXISTS outbox(post_id TEXT NOT NULL,destination TEXT NOT NULL,status TEXT NOT NULL,detail TEXT,PRIMARY KEY(post_id,destination));
+            CREATE TABLE IF NOT EXISTS imports(platform TEXT NOT NULL,account TEXT NOT NULL,source_id TEXT NOT NULL,post_id TEXT NOT NULL,PRIMARY KEY(platform,account,source_id));
+            CREATE TABLE IF NOT EXISTS publish_requests(key TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,post_id TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS peer_cursors(peer TEXT PRIMARY KEY,cursor INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS attachments(post_id TEXT NOT NULL REFERENCES posts(id),hash TEXT NOT NULL,manifest TEXT NOT NULL,PRIMARY KEY(post_id,hash));
+            CREATE TABLE IF NOT EXISTS attachments(post_id TEXT NOT NULL,hash TEXT NOT NULL,manifest TEXT NOT NULL,PRIMARY KEY(post_id,hash));
             CREATE INDEX IF NOT EXISTS attachment_hash ON attachments(hash);
             CREATE TABLE IF NOT EXISTS usage(singleton INTEGER PRIMARY KEY CHECK(singleton=1),posts INTEGER NOT NULL,bytes INTEGER NOT NULL);
             INSERT OR IGNORE INTO usage VALUES(1,0,0);
@@ -89,18 +135,31 @@ impl Store {
             "INSERT OR IGNORE INTO settings VALUES('sync_epoch',?)",
             [hex::encode(rand::random::<[u8; 16]>())],
         )?;
-        let blobs = crate::BlobStore::open(root)?;
-        crate::outbox::initialize(&db)?;
-        Ok(Self {
-            db: Mutex::new(db),
-            identity,
-            root: root.into(),
-            blobs,
-            _lock: lock,
-        })
+        crate::outbox::initialize(db)?;
+        Ok(())
+    }
+
+    pub(crate) fn finish(&self, tx: rusqlite::Transaction<'_>) -> Result<()> {
+        let result = crate::journal::commit(&self.root, tx);
+        if result.is_err() {
+            self.recovery_required.store(true, Ordering::Release);
+        }
+        result
+    }
+
+    pub(crate) fn write<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let mut db = self.connection()?;
+        let tx = db.transaction()?;
+        let result = f(&tx)?;
+        self.finish(tx)?;
+        Ok(result)
     }
 
     pub(crate) fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
+        ensure!(
+            !self.recovery_required.load(Ordering::Acquire),
+            "Durable write interrupted; reopen the profile to recover before continuing"
+        );
         self.db
             .lock()
             .map_err(|_| anyhow::anyhow!("Local store lock poisoned"))
@@ -140,14 +199,13 @@ impl Store {
                 "Draft exceeds 16 KiB"
             );
         }
-        self.connection()?.execute(
-            "INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            params![key, value],
-        )?;
-        Ok(())
+        self.write(|db| {
+            db.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key,value])?;
+            Ok(())
+        })
     }
 
-    fn insert(db: &Connection, post: &Document, public: bool) -> Result<bool> {
+    pub(crate) fn insert(db: &Connection, post: &Document, public: bool) -> Result<bool> {
         let exists: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM posts WHERE id=?)",
             [&post.id],
@@ -214,13 +272,15 @@ impl Store {
     }
 
     fn request_in(db: &Connection, key: &str, fingerprint: &str) -> Result<Option<Document>> {
-        let row: Option<(String, String)> = db.query_row("SELECT r.fingerprint,p.data FROM publish_requests r JOIN posts p ON p.id=r.post_id WHERE r.key=?", [key], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+        let row: Option<(String, Option<String>)> = db.query_row("SELECT r.fingerprint,p.data FROM publish_requests r LEFT JOIN posts p ON p.id=r.post_id WHERE r.key=?", [key], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
         row.map(|(saved, raw)| {
             ensure!(
                 saved == fingerprint,
                 "Idempotency key already used for a different request"
             );
-            Ok(serde_json::from_str(&raw)?)
+            Ok(serde_json::from_str(&raw.context(
+                "Previously published file is missing; restore it before retrying this request",
+            )?)?)
         })
         .transpose()
     }
@@ -257,7 +317,7 @@ impl Store {
         let post = Document::create_with_attachments(
             &self.identity,
             &self.name()?,
-            body,
+            crate::draft::embed_attachments(body, &attachments),
             reply_to,
             None,
             attachments,
@@ -282,7 +342,7 @@ impl Store {
         )?;
         tx.execute("DELETE FROM settings WHERE key='draft'", [])?;
         crate::outbox::enqueue(&tx, &post.id, destinations)?;
-        tx.commit()?;
+        self.finish(tx)?;
         Ok(post)
     }
 
@@ -315,7 +375,7 @@ impl Store {
         let post = Document::create_import(
             &self.identity,
             &self.name()?,
-            body,
+            crate::draft::embed_attachments(body, &attachments),
             source.clone(),
             attachments,
             created_at,
@@ -335,7 +395,7 @@ impl Store {
             "INSERT INTO imports VALUES(?,?,?,?)",
             params![source.platform, source.account, source.post_id, post.id],
         )?;
-        tx.commit()?;
+        self.finish(tx)?;
         Ok(Some(post))
     }
 
@@ -344,7 +404,7 @@ impl Store {
         let mut db = self.connection()?;
         let tx = db.transaction()?;
         Self::insert(&tx, &post, false)?;
-        tx.commit()?;
+        self.finish(tx)?;
         Ok(post)
     }
 
@@ -361,7 +421,7 @@ impl Store {
             "INSERT OR IGNORE INTO outbox VALUES(?,'mdt','available',NULL)",
             [id],
         )?;
-        tx.commit()?;
+        self.finish(tx)?;
         Ok(())
     }
 
@@ -422,13 +482,12 @@ impl Store {
 
     pub fn follow(&self, author: &str, name: &str, enabled: bool) -> Result<()> {
         ensure!(valid_id(author) && name.len() <= 80, "Invalid contact");
-        let db = self.connection()?;
-        if enabled {
-            db.execute("INSERT INTO follows VALUES(?,?) ON CONFLICT(author) DO UPDATE SET name=excluded.name", params![author,name])?;
-        } else {
-            db.execute("DELETE FROM follows WHERE author=?", [author])?;
-        }
-        Ok(())
+        self.write(|db| {
+            if enabled {
+                db.execute("INSERT INTO follows VALUES(?,?) ON CONFLICT(author) DO UPDATE SET name=excluded.name", params![author,name])?;
+            } else { db.execute("DELETE FROM follows WHERE author=?", [author])?; }
+            Ok(())
+        })
     }
     pub fn follows(&self) -> Result<Vec<Contact>> {
         let db = self.connection()?;
@@ -444,9 +503,10 @@ impl Store {
     }
     pub fn block(&self, author: &str) -> Result<()> {
         ensure!(valid_id(author), "Invalid public key");
-        self.connection()?
-            .execute("INSERT OR IGNORE INTO blocked VALUES(?)", [author])?;
-        Ok(())
+        self.write(|db| {
+            db.execute("INSERT OR IGNORE INTO blocked VALUES(?)", [author])?;
+            Ok(())
+        })
     }
     pub fn is_blocked(&self, author: &str) -> Result<bool> {
         Ok(self.connection()?.query_row(
@@ -527,7 +587,7 @@ impl Store {
         )?;
         ensure!(!blocked, "Author is blocked");
         let added = Self::insert(&tx, post, true)?;
-        tx.commit()?;
+        self.finish(tx)?;
         Ok(added)
     }
 
@@ -578,7 +638,7 @@ impl Store {
             }
         }
         tx.execute("INSERT INTO peer_cursors VALUES(?,?) ON CONFLICT(peer) DO UPDATE SET cursor=max(cursor,excluded.cursor)", params![peer,page.next as i64])?;
-        tx.commit()?;
+        self.finish(tx)?;
         Ok(added)
     }
 }

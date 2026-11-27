@@ -1,0 +1,247 @@
+use mdt_core::{
+    Document, Identity, Source, Store,
+    catalog::{Catalog, Query},
+    outbox::Destination,
+};
+use std::{fs, path::Path};
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let dest = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &dest);
+        } else {
+            fs::copy(entry.path(), dest).unwrap();
+        }
+    }
+}
+
+#[test]
+fn files_and_private_state_recreate_a_profile_without_its_database_or_keys() {
+    let original = tempfile::tempdir().unwrap();
+    let store = Store::open(original.path()).unwrap();
+    store.set_setting("name", "Portable ✨").unwrap();
+    let media = original.path().join("photo.png");
+    fs::write(&media, b"test attachment bytes").unwrap();
+    let attachment = store.blobs().import(&media).unwrap();
+    let fingerprint = "a".repeat(64);
+    let post = store
+        .publish_once_to(
+            "Exact body \n\n世界\n".into(),
+            None,
+            vec![attachment.clone()],
+            Some(("retry-me", &fingerprint)),
+            &[Destination {
+                platform: "x".into(),
+                account: "123".into(),
+                payload: "{}".into(),
+            }],
+        )
+        .unwrap();
+    store
+        .delivery_state(&post.id, "x", "sending", None, None)
+        .unwrap();
+    let private = store
+        .import_source(
+            "Private archive".into(),
+            Source {
+                platform: "x".into(),
+                account: "123".into(),
+                post_id: "456".into(),
+                url: "https://x.com/i/status/456".into(),
+                created_at: "2020-01-01T00:00:00Z".into(),
+            },
+        )
+        .unwrap()
+        .unwrap();
+    let friend = Identity::generate().public_key();
+    store.follow(&friend, "Friend", true).unwrap();
+    let blocked = Identity::generate().public_key();
+    store.block(&blocked).unwrap();
+    let post_path = store.post_path(&post.id).unwrap();
+    assert_eq!(
+        Document::from_markdown(&fs::read_to_string(&post_path).unwrap()).unwrap(),
+        post
+    );
+    assert!(
+        post_path
+            .parent()
+            .unwrap()
+            .join("media")
+            .join(&attachment.hash)
+            .exists()
+    );
+    let fresh = tempfile::tempdir().unwrap();
+    copy_tree(
+        &original.path().join("library"),
+        &fresh.path().join("library"),
+    );
+    copy_tree(&original.path().join(".mdt"), &fresh.path().join(".mdt"));
+    let recovered = Store::open(fresh.path()).unwrap();
+    let report = recovered.rebuild_index().unwrap();
+    assert_eq!(
+        (report.indexed, report.public, report.missing_media),
+        (2, 1, 0)
+    );
+    assert!(report.invalid.is_empty(), "{:?}", report.invalid);
+    assert_eq!(recovered.get(&post.id).unwrap().unwrap(), post);
+    assert_eq!(recovered.get(&private.id).unwrap().unwrap(), private);
+    assert_eq!(
+        recovered
+            .published_request("retry-me", &fingerprint)
+            .unwrap()
+            .unwrap(),
+        post
+    );
+    assert_eq!(recovered.follows().unwrap()[0].author, friend);
+    assert!(recovered.is_blocked(&blocked).unwrap());
+    assert_eq!(recovered.name().unwrap(), "Portable ✨");
+    assert_eq!(recovered.social_outbox().unwrap()[0].status, "uncertain");
+    assert!(recovered.has_source("x", "123", "456").unwrap());
+    assert_eq!(
+        Catalog::open(fresh.path())
+            .unwrap()
+            .search(Query::default(), false)
+            .unwrap()
+            .posts
+            .len(),
+        1
+    );
+    assert_ne!(recovered.identity().public_key(), post.metadata.author);
+}
+
+#[test]
+fn tampering_removes_a_post_from_index_but_preserves_its_idempotency_and_receipts() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let fingerprint = "a".repeat(64);
+    let post = store
+        .publish_once_to(
+            "Original".into(),
+            None,
+            vec![],
+            Some(("once", &fingerprint)),
+            &[Destination {
+                platform: "bluesky".into(),
+                account: "did:plc:test".into(),
+                payload: "{}".into(),
+            }],
+        )
+        .unwrap();
+    store
+        .delivery_state(
+            &post.id,
+            "bluesky",
+            "sent",
+            None,
+            Some("https://bsky.app/posted"),
+        )
+        .unwrap();
+    let path = store.post_path(&post.id).unwrap();
+    fs::write(
+        &path,
+        post.to_markdown().unwrap().replace("Original", "Tampered"),
+    )
+    .unwrap();
+    let report = store.rebuild_index().unwrap();
+    assert_eq!(report.indexed, 0);
+    assert!(!report.invalid.is_empty());
+    assert!(store.published_request("once", &fingerprint).is_err());
+    assert_eq!(store.social_outbox().unwrap()[0].status, "sent");
+    assert!(store.public_page(0).unwrap().posts.is_empty());
+    fs::write(path, post.to_markdown().unwrap()).unwrap();
+    assert_eq!(store.rebuild_index().unwrap().public, 1);
+    assert_eq!(
+        store
+            .published_request("once", &fingerprint)
+            .unwrap()
+            .unwrap(),
+        post
+    );
+}
+
+#[test]
+fn manually_added_signed_files_are_indexed_locally_without_publication() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let post = Document::create(
+        &Identity::generate(),
+        "Someone",
+        "Copied file".into(),
+        None,
+        None,
+    )
+    .unwrap();
+    let path = root
+        .path()
+        .join(mdt_core::library::relative_path(&post, true));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, post.to_markdown().unwrap()).unwrap();
+    let report = store.rebuild_index().unwrap();
+    assert_eq!((report.indexed, report.public), (1, 0));
+    assert!(store.social_outbox().unwrap().is_empty());
+}
+
+#[test]
+fn journal_damage_is_detected_instead_of_silently_restoring_partial_state() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    store.publish("Keep me".into(), None).unwrap();
+    drop(store);
+    let head: serde_json::Value = serde_json::from_slice(
+        &fs::read(root.path().join(".mdt/state/journal/head.json")).unwrap(),
+    )
+    .unwrap();
+    let seq = head["sequence"].as_u64().unwrap();
+    let path = root.path().join(format!(
+        ".mdt/state/journal/{:06}/{seq:020}.json",
+        seq / 1000
+    ));
+    fs::write(path, b"{}").unwrap();
+    assert!(Store::open(root.path()).is_err());
+}
+
+#[test]
+fn legacy_sqlite_profiles_migrate_without_changing_signed_posts() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let public = store.publish("Legacy public post".into(), None).unwrap();
+    let private =
+        Document::create(store.identity(), "Legacy", "Local copy".into(), None, None).unwrap();
+    store
+        .import_document(&private.to_markdown().unwrap())
+        .unwrap();
+    drop(store);
+    // Only the old database, keys, and blob store remain: the pre-library layout.
+    fs::remove_dir_all(root.path().join("library")).unwrap();
+    fs::remove_dir_all(root.path().join(".mdt")).unwrap();
+    let migrated = Store::open(root.path()).unwrap();
+    assert_eq!(
+        mdt_core::library::read_post(&migrated.post_path(&public.id).unwrap()).unwrap(),
+        public
+    );
+    assert_eq!(migrated.rebuild_index().unwrap().public, 1);
+    assert_eq!(migrated.get(&private.id).unwrap().unwrap(), private);
+}
+
+#[test]
+fn corrupt_index_is_quarantined_and_rebuilt_from_retained_files() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let post = store
+        .publish("Recover after index damage".into(), None)
+        .unwrap();
+    drop(store);
+    fs::write(root.path().join("mdt.sqlite"), b"not a SQLite database").unwrap();
+    let recovered = Store::open(root.path()).unwrap();
+    assert_eq!(recovered.get(&post.id).unwrap().unwrap(), post);
+    assert_eq!(recovered.public_page(0).unwrap().posts.len(), 1);
+    assert_eq!(
+        fs::read_dir(root.path().join(".mdt/quarantine"))
+            .unwrap()
+            .count(),
+        1
+    );
+}

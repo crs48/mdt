@@ -1,0 +1,300 @@
+//! Durable signed files. SQLite is their query projection, not their only copy.
+use crate::{Document, Store, document::MAX_FILE, identity::private_directory};
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Datelike, Utc};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{Read, Write},
+    path::{Component, Path, PathBuf},
+};
+
+pub const PUBLIC_ROOT: &str = "library/accounts";
+pub const PRIVATE_ROOT: &str = ".mdt/private/imports";
+pub const MAX_SCAN_FILES: usize = 1_000_000;
+
+#[derive(Default, Debug, Serialize, Deserialize)]
+pub struct Report {
+    pub indexed: usize,
+    pub public: usize,
+    pub missing_media: usize,
+    pub invalid: Vec<Issue>,
+    pub issues_truncated: bool,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Issue {
+    pub path: PathBuf,
+    pub error: String,
+}
+impl Report {
+    pub(crate) fn issue(&mut self, path: &Path, error: impl std::fmt::Display) {
+        if self.invalid.len() < 1000 {
+            self.invalid.push(Issue {
+                path: path.into(),
+                error: error.to_string(),
+            });
+        } else {
+            self.issues_truncated = true;
+        }
+    }
+}
+
+pub fn relative_path(post: &Document, public: bool) -> PathBuf {
+    let date = i64::try_from(post.metadata.created_at)
+        .ok()
+        .and_then(DateTime::<Utc>::from_timestamp_secs)
+        .filter(|d| (1..=9999).contains(&d.year()))
+        .map(|d| d.format("%Y/%m/%d").to_string())
+        .unwrap_or_else(|| "undated".into());
+    PathBuf::from(if public { PUBLIC_ROOT } else { PRIVATE_ROOT })
+        .join(&post.metadata.author)
+        .join("posts")
+        .join(date)
+        .join(&post.id)
+        .join("post.md")
+}
+
+/// No symbolic links are followed within an archive, watched request, or library.
+pub fn checked_path(root: &Path, relative: &Path) -> Result<PathBuf> {
+    ensure!(
+        !relative.as_os_str().is_empty() && !relative.is_absolute(),
+        "Expected a relative path"
+    );
+    let mut current = root.to_path_buf();
+    for part in relative.components() {
+        let Component::Normal(part) = part else {
+            anyhow::bail!("Unsafe relative path")
+        };
+        ensure!(
+            !part.to_string_lossy().contains(['\\', ':']),
+            "Unsafe path component"
+        );
+        current.push(part);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) => ensure!(
+                !meta.file_type().is_symlink(),
+                "Symbolic links are not allowed: {}",
+                current.display()
+            ),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(current)
+}
+
+pub fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    let meta = fs::symlink_metadata(path)?;
+    ensure!(
+        meta.is_file() && !meta.file_type().is_symlink(),
+        "Expected a regular file: {}",
+        path.display()
+    );
+    ensure!(meta.len() <= limit as u64, "File exceeds size limit");
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= limit, "File exceeds size limit");
+    Ok(bytes)
+}
+
+pub fn read_post(path: &Path) -> Result<Document> {
+    Document::from_markdown(std::str::from_utf8(&read_bounded(path, MAX_FILE)?)?)
+}
+
+pub(crate) fn sync_directory(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    File::open(path)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+pub(crate) fn create_directories(root: &Path, relative: &Path) -> Result<PathBuf> {
+    checked_path(root, relative)?;
+    let mut current = root.to_path_buf();
+    for part in relative.components() {
+        let parent = current.clone();
+        current.push(part);
+        if !current.exists() {
+            private_directory(&current)?;
+            sync_directory(&parent)?;
+        }
+        ensure!(
+            fs::symlink_metadata(&current)?.is_dir(),
+            "Expected directory"
+        );
+    }
+    Ok(current)
+}
+
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
+    let parent = path.parent().context("File has no parent")?;
+    ensure!(
+        !path
+            .symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_symlink()),
+        "Refusing symbolic link"
+    );
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    if replace {
+        tmp.persist(path)?;
+    } else {
+        tmp.persist_noclobber(path)?;
+    }
+    sync_directory(parent)
+}
+
+pub(crate) fn quarantine_file(root: &Path, path: &Path, label: &str) -> Result<()> {
+    checked_path(root, path.strip_prefix(root)?)?;
+    let directory = create_directories(root, Path::new(".mdt/quarantine"))?;
+    let destination = directory.join(format!(
+        "{label}-{}",
+        hex::encode(rand::random::<[u8; 8]>())
+    ));
+    fs::rename(path, destination)?;
+    sync_directory(path.parent().unwrap())?;
+    sync_directory(&directory)
+}
+
+pub(crate) fn install(root: &Path, post: &Document, public: bool) -> Result<PathBuf> {
+    let relative = relative_path(post, public);
+    let path = checked_path(root, &relative)?;
+    create_directories(root, relative.parent().unwrap())?;
+    if path.exists() {
+        ensure!(
+            read_post(&path)? == *post,
+            "Sealed document changed on disk: {}",
+            path.display()
+        );
+    } else {
+        atomic_write(&path, post.to_markdown()?.as_bytes(), false)?;
+    }
+    materialize_media(root, post, &path)?;
+    Ok(relative)
+}
+
+pub(crate) fn materialize_media(root: &Path, post: &Document, path: &Path) -> Result<()> {
+    if post.metadata.attachments.is_empty() {
+        return Ok(());
+    }
+    let relative = path.strip_prefix(root)?.parent().unwrap().join("media");
+    let directory = create_directories(root, &relative)?;
+    for attachment in &post.metadata.attachments {
+        let source = checked_path(root, &Path::new("blobs").join(&attachment.hash))?;
+        let destination = checked_path(&directory, Path::new(&attachment.hash))?;
+        if destination.exists() {
+            if crate::portable::verify_media(&destination, attachment).is_ok() {
+                continue;
+            }
+            // Restore only from independently verified bytes; preserve the damaged
+            // copy for inspection. This never changes the signed manifest or body.
+            crate::portable::verify_media(&source, attachment)?;
+            quarantine_file(root, &destination, "media")?;
+        }
+        if !source.exists() {
+            continue;
+        }
+        // Within this immutable library, share the verified blob inode where the
+        // filesystem supports it. Exports always copy so editing an export cannot
+        // change the library. Unsupported filesystems fall back to verified copies.
+        crate::portable::verify_media(&source, attachment)?;
+        match fs::hard_link(&source, &destination) {
+            Ok(()) => {
+                crate::portable::verify_media(&destination, attachment)?;
+                sync_directory(&directory)?;
+            }
+            Err(_) => crate::portable::copy_verified(&source, &destination, attachment)?,
+        }
+    }
+    Ok(())
+}
+
+/// A peer can deliver text before media. Fill retained post directories when the
+/// verified blob arrives, without traversing the whole library.
+pub(crate) fn hydrate_media(root: &Path, attachment: &crate::Attachment) -> Result<()> {
+    let index = root.join("mdt.sqlite");
+    if !index.exists() {
+        return Ok(());
+    }
+    let db =
+        rusqlite::Connection::open_with_flags(index, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut stmt = db.prepare("SELECT p.data FROM posts p JOIN attachments a ON a.post_id=p.id WHERE a.hash=? LIMIT 100000")?;
+    for row in stmt.query_map([&attachment.hash], |r| r.get::<_, String>(0))? {
+        let post: Document = serde_json::from_str(&row?)?;
+        for public in [true, false] {
+            let path = checked_path(root, &relative_path(&post, public))?;
+            if path.exists() {
+                materialize_media(root, &post, &path)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn scan(root: &Path, report: &mut Report) -> Result<BTreeMap<String, PathBuf>> {
+    let mut found = BTreeMap::new();
+    let mut stack = vec![
+        checked_path(root, Path::new(PUBLIC_ROOT))?,
+        checked_path(root, Path::new(PRIVATE_ROOT))?,
+    ];
+    let mut visited = 0;
+    while let Some(path) = stack.pop() {
+        visited += 1;
+        ensure!(
+            visited <= MAX_SCAN_FILES,
+            "Library scan exceeds entry limit"
+        );
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                report.issue(&path, e);
+                continue;
+            }
+        };
+        if meta.file_type().is_symlink() {
+            report.issue(&path, "Symbolic link ignored");
+            continue;
+        }
+        if meta.is_dir() {
+            for entry in fs::read_dir(&path)? {
+                stack.push(entry?.path());
+            }
+        } else if path
+            .file_name()
+            .is_some_and(|n| n == "post.md" || n == "post.mdt")
+        {
+            match read_post(&path) {
+                Ok(post) => {
+                    found.entry(post.id).or_insert(path);
+                }
+                Err(e) => report.issue(&path, e),
+            }
+        }
+    }
+    Ok(found)
+}
+
+impl Store {
+    /// Rebuild in one index transaction so existing WAL readers retain a valid snapshot.
+    pub fn rebuild_index(&self) -> Result<Report> {
+        let mut db = self.connection()?;
+        crate::journal::rebuild(self.root(), &mut db, self.blobs())
+    }
+
+    pub fn post_path(&self, id: &str) -> Result<PathBuf> {
+        let post = self.get(id)?.context("Post not found")?;
+        for public in [true, false] {
+            let path = checked_path(self.root(), &relative_path(&post, public))?;
+            if path.exists() {
+                return Ok(path);
+            }
+        }
+        anyhow::bail!("Retained post file is missing; restore it before using this post")
+    }
+}

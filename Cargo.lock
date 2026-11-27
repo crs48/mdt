@@ -4029,10 +4029,12 @@ name = "mdt-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "ed25519-dalek 2.2.0",
  "fs2",
  "hex",
  "mime_guess",
+ "pulldown-cmark",
  "rand 0.8.8",
  "rusqlite",
  "serde",
@@ -4040,6 +4042,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "zip",
 ]
 
 [[package]]
