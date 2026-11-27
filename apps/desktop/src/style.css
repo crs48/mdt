@@ -993,3 +993,11 @@
 .revision-list { list-style: none; padding: 0; margin: .5rem 0; }
 .revision-list li { margin-block: .25rem; }
 .revision-merge { display: flex; align-items: center; gap: .5rem; margin-block: .5rem; font-size: .875rem; }
+
+/* Long-form posts keep the same monochrome palette and responsive feed width. */
+.article-content { line-height: 1.75; }
+.article-content .markdown h1 { font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.2; }
+.article-content .markdown h2 { margin-top: 1.6em; }
+.article-editor { min-height: 320px !important; }
+.markdown .inline-image, .inline-media video { display: block; max-width: 100%; height: auto; margin: 1rem auto; border-radius: .4rem; }
+.inline-media audio { display: block; max-width: 100%; margin: 1rem 0; }

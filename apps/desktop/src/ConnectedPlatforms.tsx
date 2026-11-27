@@ -17,6 +17,7 @@ type Progress = {
   imported: number;
   duplicates: number;
   failed: number;
+  skipped?: number;
   media: number;
   detail: string;
   cursor: string | null;
@@ -34,6 +35,7 @@ type Snapshot = {
   busy: boolean;
   x_callback: string;
   settings: {
+    substack?: { url: string; title: string; feed_url: string };
     x_client_id: string;
     accounts: Partial<Record<Provider, Account>>;
     jobs: Record<string, Progress>;
@@ -51,6 +53,7 @@ export function ConnectedPlatforms({
 }) {
   const [data, setData] = useState<Snapshot>();
   const [handle, setHandle] = useState("");
+  const [publicationUrl, setPublicationUrl] = useState("");
   const [clientId, setClientId] = useState("");
   const [operation, setOperation] = useState("");
   const [configured, setConfigured] = useState(false);
@@ -156,9 +159,8 @@ export function ConnectedPlatforms({
     <div className="connected-platforms">
       <h3>Connected platforms</h3>
       <p>
-        Sign in through your browser. MDT then imports your posts and their
-        media into your local history, then imports your followers and
-        following.
+        Connect your platforms to bring your posts and media into MDT. Bluesky
+        and X also support importing followers and following.
       </p>
       <p className="small">
         Imported history stays on this device until you choose to share it. A
@@ -366,11 +368,142 @@ export function ConnectedPlatforms({
         </div>
       </section>
       <Separator />
+      <section aria-labelledby="substack-title">
+        <h4 id="substack-title">Substack</h4>
+        {data?.settings.substack ? (
+          <p className="connected-account">
+            {data.settings.substack.title}{" "}
+            <span className="pill">Public feed</span>
+            <a
+              href={data.settings.substack.url}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              {data.settings.substack.url}
+            </a>
+          </p>
+        ) : null}
+        <Field>
+          <FieldLabel>Publication URL</FieldLabel>
+          <Input
+            value={publicationUrl}
+            onValueChange={setPublicationUrl}
+            disabled={busy}
+            placeholder={
+              data?.settings.substack?.url || "https://yourname.substack.com"
+            }
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+        </Field>
+        <p className="small">
+          Connect a publication or custom domain to import recent public posts.
+          Feeds can contain excerpts. For complete history, including your paid
+          posts, import the ZIP from your publication’s Settings → Exports.
+          Drafts and subscriber lists are excluded. Everything stays local until
+          you share it.
+        </p>
+        <p className="small">
+          This connects a publication feed; it does not verify account ownership
+          or enable posting to Substack.
+        </p>
+        <div className="provider-actions">
+          <Button
+            variant="primary"
+            disabled={busy || !publicationUrl.trim()}
+            onClick={() =>
+              run(
+                "Connecting Substack and importing recent posts…",
+                async () => {
+                  const result = await invoke<{ history: Progress }>(
+                    "network_request",
+                    {
+                      request: {
+                        method: "substack_connect",
+                        url: publicationUrl,
+                        import_history: true,
+                      },
+                    },
+                  );
+                  onNotice(result.history.detail);
+                  setPublicationUrl("");
+                },
+              )
+            }
+          >
+            Connect publication
+          </Button>
+          {data?.settings.substack ? (
+            <>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  run("Checking Substack feed…", async () => {
+                    const result = await invoke<Progress>("network_request", {
+                      request: { method: "substack_import" },
+                    });
+                    onNotice(result.detail);
+                  })
+                }
+              >
+                Refresh public feed
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() =>
+                  run("Disconnecting Substack…", async () => {
+                    await invoke("network_request", {
+                      request: { method: "substack_disconnect" },
+                    });
+                    onNotice(
+                      "Publication disconnected. Imported articles are still in your library.",
+                    );
+                  })
+                }
+              >
+                Disconnect
+              </Button>
+            </>
+          ) : null}
+          <Button
+            disabled={
+              busy || (!publicationUrl.trim() && !data?.settings.substack)
+            }
+            onClick={() =>
+              run("Importing Substack export…", async () => {
+                const path = await open({
+                  title: "Import Substack publication export (up to 2 GiB)",
+                  filters: [
+                    { name: "Substack export ZIP", extensions: ["zip"] },
+                  ],
+                });
+                if (typeof path !== "string") return;
+                const progress = await invoke<Progress>("network_request", {
+                  request: {
+                    method: "substack_import",
+                    archive: path,
+                    publication: publicationUrl.trim() || null,
+                  },
+                });
+                onNotice(
+                  `${progress.imported} articles or revisions saved, ${progress.media} files imported. ${progress.detail}`,
+                );
+              })
+            }
+          >
+            Import full export ZIP
+          </Button>
+        </div>
+      </section>
+      <Separator />
       <h3>Your imported connections</h3>
       <p className="small">
         Relationships stay on this device. MDT retains stable Bluesky DIDs and X
         account IDs so they can be matched to verified MDT identities. Enable
-        discovery in Your network to find their MDT accounts and download public posts.
+        discovery in Your network to find their MDT accounts and download public
+        posts.
       </p>
       {(["bluesky", "x"] as Provider[])
         .filter((platform) => data?.settings.accounts[platform])
@@ -456,12 +589,17 @@ export function ConnectedPlatforms({
               ? "Bluesky history"
               : job.platform === "x"
                 ? "X history"
-                : "X archive"}{" "}
+                : job.platform.startsWith("substack")
+                  ? job.platform === "substack"
+                    ? "Substack public feed"
+                    : "Substack export"
+                  : "X archive"}{" "}
             <span className="pill">{job.status}</span>
           </h4>
           <p>
             {job.imported} imported · {job.duplicates} already saved ·{" "}
             {job.media} files · {job.failed} need retry
+            {job.skipped ? ` · ${job.skipped} drafts skipped` : ""}
           </p>
           {job.detail ? <p className="small">{job.detail}</p> : null}
         </div>

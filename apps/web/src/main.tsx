@@ -1,16 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Avatar, Button, Input } from "../../desktop/src/components/ui";
 import type { Post } from "../../desktop/src/types";
 import "../../desktop/src/style.css";
 import "katex/dist/katex.min.css";
 import "./web.css";
-const Markdown = lazy(() =>
-  import("../../desktop/src/Markdown").then((module) => ({
-    default: module.Markdown,
-  })),
-);
 
+import { PostContent, hasInlineMedia } from "../../desktop/src/PostContent";
 import { verify } from "./signature";
 
 function PublicPost({ id }: { id: string }) {
@@ -56,18 +52,26 @@ function PublicPost({ id }: { id: string }) {
           public discovery and serving; copies may still be retained.
         </p>
       ) : null}
-      <Suspense fallback={<pre className="plain-fallback">{post.body}</pre>}>
-        <Markdown body={post.body} attachments={post.metadata.attachments} />
-      </Suspense>
+      <PostContent
+        key={post.id}
+        body={post.body}
+        attachments={post.metadata.attachments}
+        full
+        media={Object.fromEntries(
+          post.metadata.attachments.map((a) => [a.hash, `/v1/media/${a.hash}`]),
+        )}
+      />
       {post.metadata.attachments.map((attachment) => (
         <figure key={attachment.hash}>
-          {/^image\/(png|jpeg|gif|webp)$/.test(attachment.mime) ? (
+          {!hasInlineMedia(post.body, attachment.hash) &&
+          /^image\/(png|jpeg|gif|webp|avif)$/.test(attachment.mime) ? (
             <img
               src={`/v1/media/${attachment.hash}`}
               alt={attachment.name}
               loading="lazy"
             />
-          ) : attachment.mime === "video/mp4" ? (
+          ) : !hasInlineMedia(post.body, attachment.hash) &&
+            attachment.mime === "video/mp4" ? (
             <video
               controls
               preload="metadata"
@@ -146,8 +150,8 @@ function Home() {
         <h2>Built for people and agents.</h2>
         <p>
           The desktop app and the <code>mdt</code> CLI share the same signed
-          library. Query posts, publish Markdown, and connect your Bluesky and X
-          history.
+          library. Query posts, publish Markdown, and connect your Bluesky, X
+          and Substack history.
         </p>
         <p>
           MIT licensed open source. Native clients are in active development.

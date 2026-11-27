@@ -77,7 +77,7 @@ flowchart LR
   Local --> Export[Portable .md + .media folder]
 ```
 
-Current limits: eight files per post, 50 MiB per file, 100 MiB combined; 16 KiB new
+Current v2 limits: 32 files per post, 50 MiB per file, 100 MiB combined; 256 KiB
 Markdown bodies; 512 MiB each for stored post data and media. Media downloads are
 bounded and retried during later syncs. Automatic eviction and partial-download
 resume are future work. External Markdown image URLs are references; attach the
@@ -162,3 +162,14 @@ The **Vibe** tab connects to local OpenAI-compatible model servers and includes 
 ### Portable files
 
 Retained posts live as signed Markdown plus adjacent media. Signed metadata determines author/root/revision paths, so a flat collection can reconstruct its folder layout and SQLite indexes. Edits create new signed files with explicit ancestry; concurrent branches remain visible until merged. Existing v1 signatures remain valid. Signed withdrawals remove a post and its revisions from public discovery and serving while retaining local files by default; see [withdrawal and retention](docs/WITHDRAWALS.md). Use `mdt withdraw ID`, `mdt revise ID FILE`, `mdt history ID`, `mdt library export DIR --flat`, `mdt library import DIR`, and `mdt library organize`; an opt-in ready-directory watcher supports agent publication. The local library can contain private imports: share a public-only export instead of the raw profile. See [file format, storage and recovery](docs/FILES.md).
+
+## Substack and articles
+
+Connect a publication feed or import its full author export ZIP, preserving titles,
+subtitles, dates, Markdown formatting and inline media as signed local MDT files.
+Feed copies may be excerpts; exports can supply complete paid posts. Nothing is
+published automatically, and subscriber lists and drafts are excluded. A publication
+connection is not verified Substack account login. Bluesky remains canonical identity.
+
+Use **Write an article** in the composer, or publish a Markdown file through the CLI.
+See [Substack imports and long-form posts](docs/SUBSTACK.md) for commands and limits.

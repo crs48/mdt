@@ -167,3 +167,25 @@ See [performance measurements](PERFORMANCE.md) and the [network topology explora
 
 
 `mdt library` now reports `private_records` and all four `disposable_indexes`. `mdt index rebuild` reconstructs the core, social graph, private contacts and discovery projections and returns `rebuilt_indexes` alongside post diagnostics. Direct `read`/`fetch` and idempotent publication retries verify source files; a missing source cannot be substituted from SQLite. Feed/search use cached projections, so refresh after external filesystem changes. See [filesystem authority and backup boundaries](FILES.md#private-records-and-complete-index-recovery).
+
+## Substack publications
+
+```sh
+mdt substack connect https://writer.substack.com
+mdt substack import
+mdt substack import --archive /absolute/path/export.zip
+mdt substack import --archive /absolute/path/export.zip --publication https://writer.example.org
+mdt substack disconnect
+```
+
+Connect imports the recent public feed unless `--no-import` is passed. Importing
+a ZIP works without signing in or making a live feed connection when
+`--publication` is supplied. All imports and export-generated revisions remain
+private. The local RPC/MCP methods are `substack_connect`, `substack_import` and
+`substack_disconnect`; `mdt schema` describes their fields. Progress distinguishes
+imported records/revisions, duplicates, failed posts, media and skipped drafts.
+
+For native articles, use `mdt post article.md --literal`, or the existing
+`draft new` / `publish` / watched-outbox workflow. v2 permits 256 KiB of Markdown
+and 32 attachments within the existing file and combined media bounds.
+See [Substack details](SUBSTACK.md) for feed completeness and attribution.

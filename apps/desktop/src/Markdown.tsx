@@ -7,6 +7,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 const emptyAttachments: Attachment[] = [];
+const emptyMedia: Record<string, string> = {};
 const remarkPlugins = [remarkGfm, remarkMath];
 const rehypePlugins = [
   [rehypeKatex, { trust: false, strict: "error", maxExpand: 500, maxSize: 20 }],
@@ -33,7 +34,14 @@ function LegacyAlias({ url, children }: { url: string; children: ReactNode }) {
           try {
             setError("");
             if (!isTauri()) {
-              setResult({status:"unresolved",detail:"Open this post in MDT to resolve its imported X alias.",author:null,bluesky_did:null,x_handle:null});
+              setResult({
+                status: "unresolved",
+                detail:
+                  "Open this post in MDT to resolve its imported X alias.",
+                author: null,
+                bluesky_did: null,
+                x_handle: null,
+              });
               return;
             }
             setResult(
@@ -132,7 +140,15 @@ function Diagram({ source }: { source: string }) {
     <p className="muted">Rendering diagram…</p>
   );
 }
-export const Markdown = memo(function Markdown({ body, attachments = emptyAttachments }: { body: string; attachments?: Attachment[] }) {
+export const Markdown = memo(function Markdown({
+  body,
+  attachments = emptyAttachments,
+  media = emptyMedia,
+}: {
+  body: string;
+  attachments?: Attachment[];
+  media?: Record<string, string>;
+}) {
   return (
     <div className="markdown">
       <ReactMarkdown
@@ -150,8 +166,46 @@ export const Markdown = memo(function Markdown({ body, attachments = emptyAttach
             ) : (
               <code className={className}>{children}</code>
             ),
-          a: ({ children, href }) =>
-            attachments.some((a) => href === `media/${a.hash}`) ? null : href && legacyAlias.test(href) ? (
+          a: ({ children, href }) => {
+            const attachment = attachments.find(
+              (a) => href === `media/${a.hash}`,
+            );
+            if (attachment) {
+              const url = media[attachment.hash];
+              if (!url)
+                return <span>{children} · file not available locally</span>;
+              return (
+                <span className="inline-media">
+                  {["video/mp4", "video/webm", "video/quicktime"].includes(
+                    attachment.mime,
+                  ) ? (
+                    <video
+                      src={url}
+                      controls
+                      preload="metadata"
+                      aria-label={attachment.name}
+                    />
+                  ) : null}
+                  {[
+                    "audio/mpeg",
+                    "audio/mp4",
+                    "audio/ogg",
+                    "audio/wav",
+                  ].includes(attachment.mime) ? (
+                    <audio
+                      src={url}
+                      controls
+                      preload="metadata"
+                      aria-label={attachment.name}
+                    />
+                  ) : null}
+                  <a href={url} download={attachment.name}>
+                    {children}
+                  </a>
+                </span>
+              );
+            }
+            return href && legacyAlias.test(href) ? (
               <LegacyAlias url={href}>{children}</LegacyAlias>
             ) : (
               <a
@@ -165,12 +219,31 @@ export const Markdown = memo(function Markdown({ body, attachments = emptyAttach
               >
                 {children}
               </a>
-            ),
-          img: ({ alt, src }) => attachments.some((a) => src === `media/${a.hash}`) ? null : (
-            <span className="remote-image">
-              Image reference: {alt || "image"} · attach the file to share it
-            </span>
-          ),
+            );
+          },
+          img: ({ alt, src }) => {
+            const attachment = attachments.find(
+              (a) => src === `media/${a.hash}`,
+            );
+            const url = attachment && media[attachment.hash];
+            return attachment &&
+              url &&
+              /^image\/(png|jpeg|webp|gif|avif)$/.test(attachment.mime) ? (
+              <img
+                className="inline-image"
+                loading="lazy"
+                src={url}
+                alt={alt || attachment.name}
+              />
+            ) : (
+              <span className="remote-image">
+                {attachment
+                  ? "Attached image not available here"
+                  : "External image reference"}
+                : {alt || "image"}
+              </span>
+            );
+          },
         }}
       >
         {body}

@@ -5,6 +5,7 @@ import {
   useDeferredValue,
   useEffect,
   useRef,
+  useMemo,
   useState,
 } from "react";
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
@@ -29,12 +30,19 @@ import { ConnectedPlatforms } from "./ConnectedPlatforms";
 import { Contacts } from "./Contacts";
 import { CrosspostOptions, SocialDeliveries } from "./Crossposting";
 import { Discovery } from "./Discovery";
+import { PostContent, hasInlineMedia } from "./PostContent";
 import { Revisions } from "./Revisions";
 const Vibe = lazy(() => import("./Vibe"));
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
 );
-function Markdown({ body, attachments }: { body: string; attachments?: Attachment[] }) {
+function Markdown({
+  body,
+  attachments,
+}: {
+  body: string;
+  attachments?: Attachment[];
+}) {
   return (
     <Suspense fallback={<pre className="plain-fallback">{body}</pre>}>
       <RichMarkdown body={body} attachments={attachments} />
@@ -117,6 +125,17 @@ export function App() {
   const draftQueue = useRef<Promise<unknown>>(Promise.resolve());
   const editor = useRef<HTMLTextAreaElement>(null);
   const bytes = new TextEncoder().encode(body).length;
+  const articleMode = body.startsWith("# ");
+  const mediaUrls = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(data?.media ?? {}).map(([hash, path]) => [
+          hash,
+          convertFileSrc(path),
+        ]),
+      ),
+    [data?.media],
+  );
 
   const refresh = useCallback(
     async (cursor: Cursor | null = null) => {
@@ -222,8 +241,8 @@ export function App() {
     });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
-    if (paths.length + attachments.length > 8)
-      throw new Error("Choose up to eight files per post.");
+    if (paths.length + attachments.length > 32)
+      throw new Error("Choose up to 32 files per post.");
     const added: Attachment[] = [];
     for (const path of paths)
       added.push(await invoke<Attachment>("attach", { path }));
@@ -234,11 +253,21 @@ export function App() {
   async function exportPost(post: Post) {
     const path = await save({
       defaultPath: `${post.id.slice(0, 12)}.md`,
-      filters: [{ name: "MDT Markdown", extensions: ["md", "mdt"] }, { name: "MDT bundle", extensions: ["zip"] }],
+      filters: [
+        { name: "MDT Markdown", extensions: ["md", "mdt"] },
+        { name: "MDT bundle", extensions: ["zip"] },
+      ],
     });
     if (path) {
-      const result = await invoke<{ missing_media: string[] }>("export_post", { id: post.id, path });
-      setNotice(result.missing_media.length ? `Exported signed post. ${result.missing_media.length} attachments are unavailable.` : "Exported signed post and media.");
+      const result = await invoke<{ missing_media: string[] }>("export_post", {
+        id: post.id,
+        path,
+      });
+      setNotice(
+        result.missing_media.length
+          ? `Exported signed post. ${result.missing_media.length} attachments are unavailable.`
+          : "Exported signed post and media.",
+      );
     }
   }
   async function saveMedia(attachment: Attachment) {
@@ -250,12 +279,20 @@ export function App() {
   }
   async function importPost() {
     const path = await open({
-      filters: [{ name: "MDT documents and bundles", extensions: ["md", "mdt", "zip"] }],
+      filters: [
+        { name: "MDT documents and bundles", extensions: ["md", "mdt", "zip"] },
+      ],
     });
     if (typeof path === "string") {
-      const result = await invoke<{ missing_media: string[] }>("import_post", { path });
+      const result = await invoke<{ missing_media: string[] }>("import_post", {
+        path,
+      });
       await refresh();
-      setNotice(result.missing_media.length ? `Signature verified. Imported locally; ${result.missing_media.length} attachments are unavailable.` : "Signature verified. Imported post and media into your local library.");
+      setNotice(
+        result.missing_media.length
+          ? `Signature verified. Imported locally; ${result.missing_media.length} attachments are unavailable.`
+          : "Signature verified. Imported post and media into your local library.",
+      );
     }
   }
   const tabs: { view: View; label: string; icon: IconName }[] = [
@@ -361,8 +398,22 @@ export function App() {
             <section className="composer" aria-label="New post">
               <div className="composer-heading">
                 <Avatar name={data?.name || "M"} />
-                <strong>What’s on your mind?</strong>
+                <strong>
+                  {articleMode ? "Write an article" : "What’s on your mind?"}
+                </strong>
                 <span className="pill">Public post</span>
+                {!body.trim() ? (
+                  <Button
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      setBody("# Your title\n\nYour subtitle\n\n");
+                      editor.current?.focus();
+                    }}
+                  >
+                    Write an article
+                  </Button>
+                ) : null}
               </div>
               {replyTo ? (
                 <div className="reply-label">
@@ -384,7 +435,10 @@ export function App() {
                 <TabsPanel value="write" keepMounted>
                   <Textarea
                     ref={editor}
-                    aria-label="Post Markdown"
+                    aria-label={
+                      articleMode ? "Article Markdown" : "Post Markdown"
+                    }
+                    className={articleMode ? "article-editor" : undefined}
                     value={body}
                     disabled={busy}
                     onValueChange={setBody}
@@ -437,8 +491,8 @@ export function App() {
                 >
                   <Icon name="plus" /> Attach media
                 </Button>
-                <span className={bytes > 16384 ? "danger" : "muted"}>
-                  {size(bytes)} / 16 KB
+                <span className={bytes > 262144 ? "danger" : "muted"}>
+                  {size(bytes)} / 256 KiB
                 </span>
                 <Button
                   variant="primary"
@@ -447,7 +501,7 @@ export function App() {
                     !data ||
                     !crosspostValid ||
                     (!body.trim() && !attachments.length) ||
-                    bytes > 16384
+                    bytes > 262144
                   }
                   pendingAnnouncement="Publishing post"
                   onClick={() => action(publish)}
@@ -498,11 +552,21 @@ export function App() {
                         Reply to {short(post.metadata.reply_to)}
                       </p>
                     ) : null}
-                    <Markdown body={post.body} attachments={post.metadata.attachments} />
-                    <Revisions post={post} author={data.author} onSaved={() => refresh()} />
+                    <PostContent
+                      key={post.id}
+                      body={post.body}
+                      attachments={post.metadata.attachments}
+                      media={mediaUrls}
+                    />
+                    <Revisions
+                      post={post}
+                      author={data.author}
+                      onSaved={() => refresh()}
+                    />
                     {post.metadata.attachments.map((a) => (
                       <div className="media-item" key={a.hash}>
                         {data.media[a.hash] &&
+                        !hasInlineMedia(post.body, a.hash) &&
                         [
                           "image/png",
                           "image/jpeg",
@@ -517,6 +581,7 @@ export function App() {
                           />
                         ) : null}
                         {data.media[a.hash] &&
+                        !hasInlineMedia(post.body, a.hash) &&
                         ["video/mp4", "video/webm", "video/quicktime"].includes(
                           a.mime,
                         ) ? (
@@ -637,7 +702,11 @@ export function App() {
         ) : null}
         {view === "network" ? (
           <section className="panel">
-            <Discovery onChanged={refresh} onError={setError} onNotice={setNotice} />
+            <Discovery
+              onChanged={refresh}
+              onError={setError}
+              onNotice={setNotice}
+            />
             <h2>A direct line to your people.</h2>
             <p>
               Exchange a peer ticket to sync public posts and their attachments.
