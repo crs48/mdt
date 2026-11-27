@@ -43,6 +43,20 @@ impl Report {
 }
 
 pub fn relative_path(post: &Document, public: bool) -> PathBuf {
+    let _ = public; // Visibility is private journal state, never encoded in placement.
+    let root = Path::new(PUBLIC_ROOT)
+        .join(&post.metadata.author)
+        .join("posts")
+        .join(post.root_id());
+    if post.metadata.revision.is_some() {
+        root.join("revisions").join(&post.id).join("post.mdt")
+    } else {
+        root.join("post.mdt")
+    }
+}
+
+/// Retained only for reading old journal locators; new placement has no dates.
+pub(crate) fn legacy_path(post: &Document, public: bool) -> PathBuf {
     let date = i64::try_from(post.metadata.created_at)
         .ok()
         .and_then(DateTime::<Utc>::from_timestamp_secs)
@@ -163,7 +177,7 @@ fn indexed_path(root: &Path, db: &rusqlite::Connection, post: &Document) -> Resu
         if let Some(relative) = relative {
             let relative = Path::new(&relative);
             ensure!(
-                relative.starts_with(PUBLIC_ROOT) || relative.starts_with(PRIVATE_ROOT),
+                relative.starts_with("library") || relative.starts_with(PRIVATE_ROOT),
                 "Post locator is outside the retained library"
             );
             return checked_path(root, relative);
@@ -171,9 +185,11 @@ fn indexed_path(root: &Path, db: &rusqlite::Connection, post: &Document) -> Resu
     }
     // Existing v1 projections have canonical paths but predate the locator index.
     for public in [true, false] {
-        let path = checked_path(root, &relative_path(post, public))?;
-        if path.exists() {
-            return Ok(path);
+        for relative in [relative_path(post, public), legacy_path(post, public)] {
+            let path = checked_path(root, &relative)?;
+            if path.exists() {
+                return Ok(path);
+            }
         }
     }
     anyhow::bail!("Authoritative post file missing; restore it or rebuild the index")
@@ -329,7 +345,7 @@ pub(crate) fn hydrate_media(root: &Path, attachment: &crate::Attachment) -> Resu
 pub(crate) fn scan(root: &Path, report: &mut Report) -> Result<BTreeMap<String, PathBuf>> {
     let mut found = BTreeMap::new();
     let mut stack = vec![
-        checked_path(root, Path::new(PUBLIC_ROOT))?,
+        checked_path(root, Path::new("library"))?,
         checked_path(root, Path::new(PRIVATE_ROOT))?,
     ];
     let mut visited = 0;
@@ -353,21 +369,47 @@ pub(crate) fn scan(root: &Path, report: &mut Report) -> Result<BTreeMap<String, 
         }
         if meta.is_dir() {
             for entry in fs::read_dir(&path)? {
+                ensure!(
+                    visited + stack.len() < MAX_SCAN_FILES,
+                    "Library scan exceeds entry limit"
+                );
                 stack.push(entry?.path());
             }
-        } else if path
-            .file_name()
-            .is_some_and(|n| n == "post.md" || n == "post.mdt")
-        {
+        } else if meta.is_file() && is_document_candidate(&path, meta.len())? {
             match read_post(&path) {
                 Ok(post) => {
-                    found.entry(post.id).or_insert(path);
+                    let canonical = root.join(relative_path(&post, false));
+                    if path == canonical || !found.contains_key(&post.id) {
+                        ensure!(
+                            found.contains_key(&post.id) || found.len() < 100_000,
+                            "Library exceeds 100000 retained versions"
+                        );
+                        found.insert(post.id, path);
+                    }
                 }
                 Err(e) => report.issue(&path, e),
             }
         }
     }
     Ok(found)
+}
+
+pub fn is_document_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("mdt"))
+}
+
+pub(crate) fn is_document_candidate(path: &Path, size: u64) -> Result<bool> {
+    if is_document_path(path) {
+        return Ok(true);
+    }
+    if size < 4 || size > MAX_FILE as u64 {
+        return Ok(false);
+    }
+    let mut prefix = [0; 4];
+    File::open(path)?.read_exact(&mut prefix)?;
+    Ok(prefix == *b"+++\n" || prefix == *b"---\n")
 }
 
 impl Store {

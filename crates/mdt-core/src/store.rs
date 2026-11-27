@@ -157,6 +157,7 @@ impl Store {
             [hex::encode(rand::random::<[u8; 16]>())],
         )?;
         crate::outbox::initialize(db)?;
+        crate::revisions::initialize(db)?;
         Ok(())
     }
 
@@ -276,6 +277,7 @@ impl Store {
                     params![post.id, attachment.hash, serde_json::to_string(attachment)?],
                 )?;
             }
+            crate::revisions::index(db, post)?;
         }
         if public {
             db.execute(
@@ -310,7 +312,7 @@ impl Store {
         Self::request_in(self.root(), &db, key, fingerprint)
     }
 
-    fn request_in(
+    pub(crate) fn request_in(
         root: &Path,
         db: &Connection,
         key: &str,
@@ -461,6 +463,31 @@ impl Store {
         );
         let mut db = self.connection()?;
         let tx = db.transaction()?;
+        if let Some(revision) = &post.metadata.revision {
+            let valid: bool = tx.query_row(
+                "SELECT status='verified' FROM revision_nodes WHERE id=?",
+                [id],
+                |r| r.get(0),
+            )?;
+            ensure!(
+                valid,
+                "Cannot share incomplete or invalid revision ancestry"
+            );
+            for parent in revision
+                .parents
+                .iter()
+                .chain(std::iter::once(&revision.root))
+            {
+                ensure!(
+                    tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM public_log WHERE post_id=?)",
+                        [parent],
+                        |r| r.get::<_, bool>(0)
+                    )?,
+                    "Share the original and parent versions explicitly before sharing this revision"
+                );
+            }
+        }
         tx.execute("INSERT OR IGNORE INTO public_log(post_id) VALUES(?)", [id])?;
         tx.execute(
             "INSERT OR IGNORE INTO outbox VALUES(?,'mdt','available',NULL)",
@@ -496,7 +523,10 @@ impl Store {
             "SELECT data FROM posts p WHERE (created,id)<(?1,?2)
             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
             AND (?3=0 OR author IN (SELECT author FROM follows) OR author=?4)
-            AND (?5 IS NULL OR author=?5) ORDER BY created DESC,id DESC LIMIT 51",
+            AND (?5 IS NULL OR author=?5)
+            AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=p.id AND n.status='verified')
+            AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=p.id AND n.status='verified')
+            ORDER BY created DESC,id DESC LIMIT 51",
         )?;
         let raw = query
             .query_map(

@@ -109,7 +109,11 @@ fn zip_member_count(file: &mut File) -> Result<usize> {
 pub fn load(path: &Path) -> Result<Loaded> {
     if !is_bundle(path) {
         let path = if path.is_dir() {
-            path.join("post.md")
+            if path.join("post.mdt").exists() {
+                path.join("post.mdt")
+            } else {
+                path.join("post.md")
+            }
         } else {
             path.to_owned()
         };

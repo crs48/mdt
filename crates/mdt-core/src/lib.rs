@@ -1,5 +1,6 @@
 //! MDT's UI-independent, local-first domain core.
 pub mod catalog;
+pub mod collection;
 pub mod document;
 pub mod draft;
 pub mod file_index;
@@ -11,6 +12,7 @@ pub mod media;
 pub mod outbox;
 pub mod portable;
 pub mod queue;
+pub mod revisions;
 pub mod settings;
 pub mod store;
 pub use media::{Attachment, BlobStore};

@@ -1,4 +1,4 @@
-# MDT experimental protocol v1
+# MDT experimental protocol: signed documents v1/v2
 
 This describes the implemented prototype. It is not a finalized interoperable
 standard. The earlier exploration contains longer-term designs that are not yet
@@ -24,7 +24,7 @@ The header contains `metadata`, `id`, and `signature`. Metadata contains:
 
 | Field | Encoding |
 | --- | --- |
-| `format` | `mdt.post.v1` |
+| `format` | New documents: `mdt.post.v2`; legacy `mdt.post.v1` remains valid |
 | `author` | Ed25519 public key, 32 bytes as lowercase hex |
 | `name` | Nonblank display name, at most 80 UTF-8 bytes |
 | `created_at` | Integer Unix seconds, at most JavaScript's safe integer limit |
@@ -32,37 +32,83 @@ The header contains `metadata`, `id`, and `signature`. Metadata contains:
 | `reply_to` | Referenced post ID; absent in TOML when canonical JSON is `null` |
 | `source` | Importer's source attribution table, absent when canonical JSON is `null`; not an account proof |
 | `attachments` | Array of `{hash, name, mime, size}` descriptors |
+| `revision` | Optional v2 `{root, parents}`; absent for originals, never serialized as JSON null |
 
-Canonical bytes are `MDT signed post v1` followed by a NUL byte, followed by
+Canonical bytes are `MDT signed post v1` or `MDT signed post v2`, matching the metadata format, followed by a NUL byte and
 RFC 8785 JSON canonicalization of `{metadata, body}`. The ID is SHA-256 of these
 bytes as lowercase hex. The signature is strict Ed25519 over the same bytes,
 encoded as hex. Neither the ID nor signature is included in the signed payload.
 
-TOML is another representation of this same **v1** data model, not a new signing
-protocol. The header root contains `id`, `signature`, and the `[metadata]` table;
+TOML and legacy JSON front matter represent the same typed data. Existing v1
+signatures retain their exact encoding; adding revision metadata requires v2. The header root contains `id`, `signature`, and the `[metadata]` table;
 media uses `[[metadata.attachments]]`, and imports use `[metadata.source]`.
-An empty attachment list is `attachments = []`. Missing optional fields become
+An empty attachment list is `attachments = []`. Missing `reply_to` and `source` become
 the existing canonical JSON `null` fields; do not omit those fields from the
-signed JSON. `created_at` remains integer Unix seconds for signature compatibility.
+signed JSON. An absent `revision` is omitted from canonical JSON entirely, preserving v1 IDs. `created_at` remains integer Unix seconds for signature compatibility.
 Source timestamps remain quoted strings. TOML native dates, floats and strings
 are not accepted in integer fields. Equivalent JSON/TOML headers yield identical
 IDs, signing bytes and signatures without the private key.
 
 ```mermaid
 flowchart LR
-    TOML[TOML header + Markdown] --> Typed[Validated v1 metadata + exact body]
+    TOML[TOML header + Markdown] --> Typed[Validated metadata + exact body]
     JSON[Legacy JSON header + Markdown] --> Typed
     Typed --> JCS[Existing canonical JSON + domain prefix]
     JCS --> Verify[SHA-256 ID and Ed25519 verification]
 ```
 
-Peer/API document exchange stays JSON, so this file-encoding change does not
-change `mdt/posts/1`. Older applications that only parse JSON front matter need
-an upgrade to open new TOML files directly.
+Peer/API document exchange stays JSON under `mdt/posts/1`. Clients, trackers and
+web readers must be upgraded to accept v2 documents. Updated clients still verify
+and replicate existing v1 records. No existing document is silently converted to v2.
 
 Authorship is one key per profile in this version. Changing a name affects future
 documents only. There is no claim that a signature proves factual truth or a
 social account identity. `source` fields are assertions signed by the importer.
+
+## Immutable revisions and derived placement
+
+An original identifies its own root through its content ID and omits `revision`.
+A v2 revision signs this additional metadata:
+
+```toml
+[metadata.revision]
+root = "64-character-original-post-id"
+parents = ["64-character-parent-version-id"]
+```
+
+Parents must be one to eight distinct lowercase content IDs sorted lexicographically.
+Self-references are rejected. Each version contains its full Markdown body and
+attachment manifests. The original must have no revision field and have the same
+author as the revision. Every parent must belong to that same author and root,
+with verified ancestry. Reply context and imported source attribution remain those
+of the original. Timestamps do not determine ancestry or select a winning branch.
+
+Missing roots/parents leave a signed document **pending**. Inconsistent authors,
+roots or provenance make its ancestry **invalid**. Such documents may be retained
+and exchanged as signed records, but neither state can supersede verified posts.
+Arriving ancestors resolve dependent statuses using indexed reverse edges. These
+tables are derived entirely from the documents and rebuilt with the other indexes.
+
+Every verified version without a visible verified child is a current head.
+Concurrent children remain separate heads; an explicit merge names multiple
+parents. Private revisions cannot hide public versions in public-only queries.
+Exact content-ID reads always retrieve the requested version. Peer synchronization
+and collection exports retain all versions, not just current heads.
+
+Canonical locations are derived solely from signed metadata and verified IDs:
+
+```text
+Original: library/accounts/{author}/posts/{id}/post.mdt
+Revision: library/accounts/{author}/posts/{root}/revisions/{id}/post.mdt
+Media:    adjacent media/{attachment.hash}
+```
+
+The outer hash identifies the original document, not a hash of a changing directory.
+Dates, handles, local publication status and revision numbers are not path inputs.
+Arbitrary file names and nesting are accepted on import/rebuild; headers select
+candidate files even without an MDT extension. Publication authorization lives in
+private records and is never inferred from location. A recovered collection without
+those records remains private.
 
 ## Media belongs to the post
 
@@ -146,7 +192,7 @@ future work. Bounded tracker discovery, provider lookup and social account adapt
 
 ## Durable portable storage
 
-Signed v1 files are now retained automatically in account/date/content-ID directories. The app, CLI, imports and peer downloads use the same file store. A private checksummed JSON transaction journal preserves local visibility, publication requests and delivery state; the core SQLite index can be rebuilt from these files without re-signing documents. Editable settings use TOML. See [FILES.md](FILES.md) for the implemented layout, recovery rules, bounded bundles and explicit draft/outbox lifecycle. The earlier identity proposal does not change this v1 wire protocol.
+Signed documents are retained in metadata-derived author/root/revision directories; legacy dated directories remain readable. The app, CLI, imports and peer downloads use the same file store. A private checksummed JSON transaction journal preserves local visibility, publication requests and delivery state; the core SQLite index can be rebuilt from these files without re-signing documents. Editable settings use TOML. See [FILES.md](FILES.md) for the implemented layout, recovery rules, bounded bundles and explicit draft/outbox lifecycle. The earlier identity proposal does not change this v1 wire protocol.
 
 ## Scoped replication and serving budgets
 

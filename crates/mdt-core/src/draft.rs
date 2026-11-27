@@ -19,6 +19,8 @@ pub struct Header {
     pub reply_to: Option<String>,
     #[serde(default)]
     pub attachments: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parents: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -27,6 +29,7 @@ pub struct Prepared {
     pub reply_to: Option<String>,
     pub attachments: Vec<Attachment>,
     pub request_id: String,
+    pub parents: Vec<String>,
 }
 
 fn label(text: &str) -> String {
@@ -79,11 +82,17 @@ fn local_media(root: &Path, url: &str, blobs: &BlobStore) -> Result<Attachment> 
 pub fn prepare(file: &Path, blobs: &BlobStore, account: &str) -> Result<Prepared> {
     let raw = String::from_utf8(library::read_bounded(file, document::MAX_BODY + 16 * 1024)?)?;
     let (header, text) = if let Some((header, body)) = crate::frontmatter::parse::<Header>(&raw)
-        .context("Use mdt.draft.v1 TOML/legacy JSON front matter, or plain Markdown")?
+        .context("Use MDT draft TOML/legacy JSON front matter, or plain Markdown")?
     {
         ensure!(
-            header.format == "mdt.draft.v1",
-            "Only unsigned mdt.draft.v1 files can be published as drafts"
+            matches!(header.format.as_str(), "mdt.draft.v1" | "mdt.draft.v2"),
+            "Only unsigned MDT draft files can be published as drafts"
+        );
+        ensure!(
+            header.parents.len() <= 8
+                && header.parents.iter().all(|id| document::valid_id(id))
+                && (header.parents.is_empty() || header.format == "mdt.draft.v2"),
+            "Invalid draft revision parents"
         );
         ensure!(
             header.account == account,
@@ -199,6 +208,10 @@ pub fn prepare(file: &Path, blobs: &BlobStore, account: &str) -> Result<Prepared
         });
     Ok(Prepared {
         body,
+        parents: header
+            .as_ref()
+            .map(|h| h.parents.clone())
+            .unwrap_or_default(),
         reply_to: header.and_then(|h| h.reply_to),
         attachments: attachments.into_values().collect(),
         request_id,
@@ -218,14 +231,47 @@ impl Store {
         let parent = path.parent().context("Draft has no directory")?;
         std::fs::create_dir_all(parent)?;
         let header = Header {
-            format: "mdt.draft.v1".into(),
+            format: "mdt.draft.v2".into(),
             request_id,
             account,
             reply_to: None,
             attachments: vec![],
+            parents: vec![],
         };
         let raw = crate::frontmatter::render(&header, "Write your post here.\n")?;
         library::atomic_write(&path, raw.as_bytes(), false)?;
+        Ok(path)
+    }
+
+    pub fn create_revision_draft(&self, id: &str, destination: Option<&Path>) -> Result<PathBuf> {
+        let post = self.get(id)?.context("Post not found")?;
+        ensure!(
+            post.metadata.author == self.identity().public_key(),
+            "Only your own posts can be revised"
+        );
+        let path = self.create_draft(destination)?;
+        let raw = std::fs::read_to_string(&path)?;
+        let (mut header, _) =
+            crate::frontmatter::parse::<Header>(&raw)?.context("Missing draft header")?;
+        header.parents = vec![post.id];
+        header.reply_to = post.metadata.reply_to;
+        let parent = path.parent().unwrap();
+        let media = library::create_directories(parent, Path::new("media"))?;
+        for attachment in &post.metadata.attachments {
+            crate::portable::copy_verified(
+                &self.blobs().path(&attachment.hash)?,
+                &media.join(&attachment.hash),
+                attachment,
+            )?;
+            header
+                .attachments
+                .push(format!("media/{}", attachment.hash));
+        }
+        library::atomic_write(
+            &path,
+            crate::frontmatter::render(&header, &post.body)?.as_bytes(),
+            true,
+        )?;
         Ok(path)
     }
 }

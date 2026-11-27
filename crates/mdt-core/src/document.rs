@@ -10,6 +10,14 @@ pub const MAX_BODY: usize = 16 * 1024;
 pub const MAX_IMPORT_BODY: usize = 256 * 1024;
 pub const MAX_FILE: usize = 300 * 1024;
 const DOMAIN: &[u8] = b"MDT signed post v1\0";
+const DOMAIN_V2: &[u8] = b"MDT signed post v2\0";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Revision {
+    pub root: String,
+    pub parents: Vec<String>,
+}
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -46,6 +54,8 @@ pub struct Metadata {
     pub reply_to: Option<String>,
     pub source: Option<Source>,
     pub attachments: Vec<Attachment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<Revision>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -126,7 +136,7 @@ impl Document {
         rand::rngs::OsRng.fill_bytes(&mut nonce);
         let mut document = Self {
             metadata: Metadata {
-                format: "mdt.post.v1".into(),
+                format: "mdt.post.v2".into(),
                 author: identity.public_key(),
                 name: name.to_owned(),
                 created_at,
@@ -134,6 +144,7 @@ impl Document {
                 reply_to,
                 source,
                 attachments,
+                revision: None,
             },
             body,
             id: String::new(),
@@ -148,7 +159,26 @@ impl Document {
 
     fn validate_payload(&self) -> Result<()> {
         let m = &self.metadata;
-        ensure!(m.format == "mdt.post.v1", "Unsupported document format");
+        ensure!(
+            matches!(m.format.as_str(), "mdt.post.v1" | "mdt.post.v2"),
+            "Unsupported document format"
+        );
+        if let Some(revision) = &m.revision {
+            ensure!(m.format == "mdt.post.v2", "Revisions require mdt.post.v2");
+            ensure!(
+                valid_id(&revision.root) && revision.root != self.id,
+                "Invalid revision root"
+            );
+            ensure!(
+                (1..=8).contains(&revision.parents.len())
+                    && revision
+                        .parents
+                        .iter()
+                        .all(|p| valid_id(p) && p != &self.id)
+                    && revision.parents.windows(2).all(|p| p[0] < p[1]),
+                "Revision parents must be one to eight sorted unique IDs"
+            );
+        }
         ensure!(valid_id(&m.author), "Invalid author public key");
         ensure!(
             !m.name.trim().is_empty() && m.name.len() <= 80 && !m.name.contains(['\0', '\n', '\r']),
@@ -213,7 +243,12 @@ impl Document {
     }
 
     pub fn signing_bytes(&self) -> Result<Vec<u8>> {
-        let mut bytes = DOMAIN.to_vec();
+        let mut bytes = match self.metadata.format.as_str() {
+            "mdt.post.v1" => DOMAIN,
+            "mdt.post.v2" => DOMAIN_V2,
+            _ => anyhow::bail!("Unsupported document format"),
+        }
+        .to_vec();
         bytes.extend(serde_jcs::to_vec(&Payload {
             metadata: &self.metadata,
             body: &self.body,
@@ -224,6 +259,49 @@ impl Document {
             "Encoded document exceeds the wire limit"
         );
         Ok(bytes)
+    }
+
+    pub fn root_id(&self) -> &str {
+        self.metadata
+            .revision
+            .as_ref()
+            .map_or(&self.id, |r| &r.root)
+    }
+
+    /// The store validates ancestry and authorization against the retained files.
+    pub fn create_revision(
+        identity: &Identity,
+        name: &str,
+        body: String,
+        original: &Document,
+        mut parents: Vec<String>,
+        attachments: Vec<Attachment>,
+    ) -> Result<Self> {
+        original.verify()?;
+        ensure!(
+            original.metadata.revision.is_none()
+                && original.metadata.author == identity.public_key(),
+            "Only the original author can revise this post"
+        );
+        parents.sort();
+        let mut post = Self::create_with_attachments(
+            identity,
+            name,
+            body,
+            original.metadata.reply_to.clone(),
+            original.metadata.source.clone(),
+            attachments,
+        )?;
+        post.metadata.revision = Some(Revision {
+            root: original.id.clone(),
+            parents,
+        });
+        post.validate_payload()?;
+        let bytes = post.signing_bytes()?;
+        post.id = hex::encode(Sha256::digest(&bytes));
+        post.signature = identity.sign(&bytes);
+        post.verify()?;
+        Ok(post)
     }
 
     pub fn verify(&self) -> Result<()> {

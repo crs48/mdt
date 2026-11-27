@@ -358,7 +358,8 @@ fn replay_change(
             ensure!(post.id == id, "Journal post ID mismatch");
             ensure!(
                 Path::new(relative) == library::relative_path(&post, true)
-                    || Path::new(relative) == library::relative_path(&post, false),
+                    || Path::new(relative) == library::legacy_path(&post, true)
+                    || Path::new(relative) == library::legacy_path(&post, false),
                 "Noncanonical journal post path"
             );
             Store::insert(db, &post, false)?;
@@ -631,6 +632,9 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
         }
         tx.execute("DELETE FROM attachments", [])?;
         tx.execute("DELETE FROM post_files", [])?;
+        for table in ["revision_edges", "revision_dependencies", "revision_nodes"] {
+            tx.execute(&format!("DELETE FROM {table}"), [])?;
+        }
         tx.execute("UPDATE usage SET posts=0,bytes=0", [])?;
         for t in TABLES {
             tx.execute(
@@ -646,6 +650,12 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
             "INSERT INTO attachments SELECT * FROM rebuilt.attachments",
             [],
         )?;
+        for table in ["revision_nodes", "revision_edges", "revision_dependencies"] {
+            tx.execute(
+                &format!("INSERT INTO {table} SELECT * FROM rebuilt.{table}"),
+                [],
+            )?;
+        }
         tx.execute("UPDATE library_cursor SET sequence=(SELECT sequence FROM rebuilt.library_cursor),checksum=(SELECT checksum FROM rebuilt.library_cursor)", [])?;
         tx.commit()?;
         Ok(())

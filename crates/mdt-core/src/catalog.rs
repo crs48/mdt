@@ -24,6 +24,7 @@ pub struct Entry {
     pub body_truncated: bool,
     pub source: Option<Source>,
     pub attachments: Vec<Attachment>,
+    pub revision: Option<crate::document::Revision>,
     pub public: bool,
 }
 #[derive(Serialize)]
@@ -73,6 +74,8 @@ impl Catalog {
             WHERE (created,id)<(?1,?2) AND (?3 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id))
             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
             AND (?4 IS NULL OR p.author=?4)
+            AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=p.id AND n.status='verified')
+            AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=p.id AND n.status='verified' AND (?3 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=n.id)))
             AND (?5='' OR json_extract(data,'$.body') LIKE '%'||?5||'%' ESCAPE '\\')
             ORDER BY created DESC,id DESC LIMIT ?6")?;
         let rows = stmt
@@ -144,6 +147,17 @@ impl Catalog {
             includes_private: include_private,
         })
     }
+    pub fn history(
+        &self,
+        id: &str,
+        include_private: bool,
+        after: Option<&str>,
+    ) -> Result<crate::revisions::History> {
+        let post = self
+            .document(id, include_private)?
+            .ok_or_else(|| anyhow::anyhow!("Post not found"))?;
+        crate::revisions::history(&self.0, &post, include_private, after)
+    }
 }
 fn entry(post: Document, public: bool, max_body: usize) -> Entry {
     let mut length = post.body.len().min(max_body);
@@ -159,6 +173,7 @@ fn entry(post: Document, public: bool, max_body: usize) -> Entry {
         body_truncated: length < post.body.len(),
         source: post.metadata.source,
         attachments: post.metadata.attachments,
+        revision: post.metadata.revision,
         public,
     }
 }
