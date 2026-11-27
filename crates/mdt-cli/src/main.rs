@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 use mdt_api::{Host, Request};
 use mdt_core::{
-    Document, Store,
+    Store,
     catalog::{Catalog, Query},
 };
 use mdt_social::Social;
@@ -54,6 +54,44 @@ struct Cli {
 enum Command {
     /// Describe the machine-readable API without opening a profile.
     Schema,
+    /// Inspect portable storage, or initialize a library at a chosen path.
+    Library {
+        #[command(subcommand)]
+        command: Option<LibraryCommand>,
+    },
+    /// Verify files and reconstruct the core query index and private state.
+    Index {
+        #[command(subcommand)]
+        command: IndexCommand,
+    },
+    /// Create or validate unsigned editable Markdown.
+    Draft {
+        #[command(subcommand)]
+        command: DraftCommand,
+    },
+    /// Publish a plain Markdown file or an mdt.draft.v1 file with adjacent media.
+    Publish {
+        file: PathBuf,
+        #[arg(long)]
+        idempotency_key: Option<String>,
+        #[arg(long)]
+        literal: bool,
+        #[arg(long = "to", value_enum)]
+        destinations: Vec<Provider>,
+    },
+    /// Locate a retained signed post by content ID.
+    Path { id: String },
+    /// Explicitly consume ready outbox directories for the named account.
+    Watch {
+        #[arg(long, required = true)]
+        publish_outbox: bool,
+        #[arg(long)]
+        account: String,
+        #[arg(long)]
+        once: bool,
+        #[arg(long = "to", value_enum)]
+        destinations: Vec<Provider>,
+    },
     /// Execute a typed API request from a JSON file, or - for stdin.
     Rpc { file: PathBuf },
     /// Scoped read-only tools for external AI clients. Stdout is MCP JSON-RPC.
@@ -222,6 +260,7 @@ enum Command {
     /// Export signed Markdown and an adjacent media directory.
     Export { id: String, file: PathBuf },
     /// Verify and import signed Markdown and adjacent media locally.
+    #[command(alias = "ingest")]
     Import { file: PathBuf },
     /// Keep a peer and local agent API running. Emits one ready JSON record.
     Serve {
@@ -236,6 +275,31 @@ enum Command {
         #[arg(long)]
         local_only: bool,
     },
+}
+#[derive(Subcommand)]
+enum LibraryCommand {
+    Init {
+        path: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
+}
+#[derive(Subcommand)]
+enum IndexCommand {
+    #[command(alias = "refresh")]
+    Rebuild,
+}
+#[derive(Subcommand)]
+enum DraftCommand {
+    New { file: Option<PathBuf> },
+    Validate { file: PathBuf },
+}
+fn absolute(path: PathBuf) -> Result<PathBuf> {
+    Ok(if path.is_absolute() {
+        path
+    } else {
+        std::env::current_dir()?.join(path)
+    })
 }
 #[derive(Clone, Copy, ValueEnum)]
 enum Provider {
@@ -333,9 +397,22 @@ async fn run(cli: Cli) -> Result<()> {
             );
         }
         Command::Verify { file } => {
-            let post = Document::from_markdown(&read_input(file, mdt_core::document::MAX_FILE)?)?;
+            let loaded = mdt_core::portable::load(&absolute(file.clone())?)?;
             return data(
-                json!({"id":post.id,"author":post.metadata.author,"signature_verified":true}),
+                json!({"id":loaded.post.id,"author":loaded.post.metadata.author,"signature_verified":true,"missing_media":loaded.verify_media()?}),
+            );
+        }
+        Command::Library {
+            command: Some(LibraryCommand::Init { path, name }),
+        } => {
+            let root = absolute(path.clone())?;
+            let store = Store::open(&root)?;
+            if let Some(name) = name {
+                store.set_setting("name", name)?;
+            }
+            let report = store.rebuild_index()?;
+            return data(
+                json!({"profile":root,"author":store.identity().public_key(),"format":"mdt.library.v1","rebuild":report}),
             );
         }
         _ => {}
@@ -344,7 +421,92 @@ async fn run(cli: Cli) -> Result<()> {
         .profile
         .or_else(|| dirs::data_local_dir().map(|p| p.join("com.mdt.app")))
         .context("No data directory; pass --profile")?;
+    let root = absolute(root)?;
     match cli.command {
+        Command::Library { .. } => return request(&root, Request::LibraryInfo, false, false).await,
+        Command::Index {
+            command: IndexCommand::Rebuild,
+        } => return request(&root, Request::IndexRebuild, false, false).await,
+        Command::Path { id } => {
+            return request(&root, Request::FilePath { id }, false, false).await;
+        }
+        Command::Draft {
+            command: DraftCommand::New { file },
+        } => {
+            return request(
+                &root,
+                Request::DraftNew {
+                    path: file.map(absolute).transpose()?,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Draft {
+            command: DraftCommand::Validate { file },
+        } => {
+            return request(
+                &root,
+                Request::ValidateDraft {
+                    path: absolute(file)?,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Publish {
+            file,
+            idempotency_key,
+            literal,
+            destinations,
+        } => {
+            return request(
+                &root,
+                Request::PublishFile {
+                    path: absolute(file)?,
+                    idempotency_key,
+                    resolve_mentions: !literal,
+                    destinations: destinations
+                        .into_iter()
+                        .map(|p| p.key().to_owned())
+                        .collect(),
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Import { file } => {
+            return request(
+                &root,
+                Request::IngestFile {
+                    path: absolute(file)?,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Export { id, file } => {
+            return request(
+                &root,
+                Request::ExportFile {
+                    id,
+                    path: absolute(file)?,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Watch {
+            account,
+            once,
+            destinations,
+            ..
+        } => return watch(&root, account, once, destinations).await,
         Command::Mcp { include_private } => return mdt_vibe::mcp::serve(&root, include_private),
         Command::Query {
             text,
@@ -612,43 +774,64 @@ async fn run(cli: Cli) -> Result<()> {
                     social.disconnect(provider.key()).await?;
                     data(json!({"disconnected":provider.key()}))?;
                 }
-                Command::Export { id, file } => {
-                    let post = store.get(&id)?.context("Unknown post")?;
-                    std::fs::write(&file, post.to_markdown()?)?;
-                    let media = file.with_extension("media");
-                    let mut missing = vec![];
-                    for attachment in &post.metadata.attachments {
-                        if store.blobs().available(attachment) {
-                            std::fs::create_dir_all(&media)?;
-                            std::fs::copy(
-                                store.blobs().path(&attachment.hash)?,
-                                media.join(&attachment.hash),
-                            )?;
-                        } else {
-                            missing.push(attachment.hash.clone());
-                        }
-                    }
-                    data(json!({"id":id,"file":file,"missing_media":missing}))?;
-                }
-                Command::Import { file } => {
-                    let raw = read_input(&file, mdt_core::document::MAX_FILE)?;
-                    let parsed = Document::from_markdown(&raw)?;
-                    for attachment in &parsed.metadata.attachments {
-                        let path = file.with_extension("media").join(&attachment.hash);
-                        if path.is_file() {
-                            let mut temp = store.blobs().temporary()?;
-                            std::io::copy(
-                                &mut std::fs::File::open(path)?.take(attachment.size + 1),
-                                &mut temp,
-                            )?;
-                            store.blobs().commit(temp, attachment)?;
-                        }
-                    }
-                    let post = store.import_document(&raw)?;
-                    data(json!({"post":post,"availability":"private_local"}))?;
-                }
                 _ => unreachable!(),
             }
+        }
+    }
+    Ok(())
+}
+
+async fn watch(
+    root: &Path,
+    account: String,
+    once: bool,
+    destinations: Vec<Provider>,
+) -> Result<()> {
+    let destinations: Vec<String> = destinations
+        .into_iter()
+        .map(|p| p.key().to_owned())
+        .collect();
+    let mut local: Option<Arc<Host>> = None;
+    if !once {
+        data(
+            json!({"watching":true,"account":account,"destinations":destinations,"outbox":root.join("outbox")}),
+        )?;
+    }
+    loop {
+        let request = Request::WatchOutbox {
+            account: account.clone(),
+            destinations: destinations.clone(),
+        };
+        let response = if let Some(local) = &local {
+            mdt_api::success(local.call(request).await?)
+        } else if let Some(response) = mdt_api::remote(root, &request).await? {
+            response
+        } else {
+            let opened = host(root, false)?;
+            let response = mdt_api::success(opened.call(request).await?);
+            local = Some(opened);
+            response
+        };
+        ensure!(
+            response["ok"] == true,
+            "{}",
+            response["error"]["message"]
+                .as_str()
+                .unwrap_or("Watch request failed")
+        );
+        if once
+            || response["data"]["processed"]
+                .as_array()
+                .is_some_and(|p| !p.is_empty())
+        {
+            emit(&response);
+        }
+        if once {
+            break;
+        }
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => break,
+            _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {},
         }
     }
     Ok(())

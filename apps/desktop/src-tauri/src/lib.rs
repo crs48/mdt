@@ -1,6 +1,6 @@
 use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
-    Attachment, Document, FeedCursor, FeedPage, Store,
+    Attachment, FeedCursor, FeedPage, Store,
     store::{Contact, Delivery},
 };
 use mdt_net::{Node, SyncResult};
@@ -260,28 +260,13 @@ async fn attach(state: State<'_, AppState>, path: PathBuf) -> CommandResult<Atta
     blocking(move || store.blobs().import(&path)).await
 }
 #[tauri::command]
-async fn export_post(state: State<'_, AppState>, id: String, path: PathBuf) -> CommandResult<()> {
+async fn export_post(
+    state: State<'_, AppState>,
+    id: String,
+    path: PathBuf,
+) -> CommandResult<mdt_core::portable::ExportReport> {
     let store = state.store.clone();
-    blocking(move || {
-        let post = store
-            .get(&id)?
-            .ok_or_else(|| anyhow::anyhow!("Unknown post"))?;
-        std::fs::write(&path, post.to_markdown()?)?;
-        if !post.metadata.attachments.is_empty() {
-            let directory = path.with_extension("media");
-            std::fs::create_dir_all(&directory)?;
-            for attachment in &post.metadata.attachments {
-                if store.blobs().available(attachment) {
-                    std::fs::copy(
-                        store.blobs().path(&attachment.hash)?,
-                        directory.join(&attachment.hash),
-                    )?;
-                }
-            }
-        }
-        Ok(())
-    })
-    .await
+    blocking(move || store.export(&id, &path)).await
 }
 #[tauri::command]
 async fn export_media(
@@ -297,30 +282,12 @@ async fn export_media(
     .await
 }
 #[tauri::command]
-async fn import_post(state: State<'_, AppState>, path: PathBuf) -> CommandResult<Document> {
+async fn import_post(
+    state: State<'_, AppState>,
+    path: PathBuf,
+) -> CommandResult<mdt_core::portable::ImportReport> {
     let store = state.store.clone();
-    blocking(move || {
-        use std::io::Read;
-        let mut raw = String::new();
-        std::fs::File::open(&path)?
-            .take((mdt_core::document::MAX_FILE + 1) as u64)
-            .read_to_string(&mut raw)?;
-        let post = store.import_document(&raw)?;
-        let directory = path.with_extension("media");
-        for attachment in &post.metadata.attachments {
-            let path = directory.join(&attachment.hash);
-            if path.is_file() {
-                let mut tmp = store.blobs().temporary()?;
-                std::io::copy(
-                    &mut std::fs::File::open(path)?.take(attachment.size + 1),
-                    &mut tmp,
-                )?;
-                store.blobs().commit(tmp, attachment)?;
-            }
-        }
-        Ok(post)
-    })
-    .await
+    blocking(move || store.ingest(&path)).await
 }
 #[tauri::command]
 async fn follow(

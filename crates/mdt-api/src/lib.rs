@@ -22,11 +22,43 @@ use tokio::{
     sync::{Mutex, Semaphore},
     task::{JoinHandle, JoinSet},
 };
+mod files;
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Status,
+    LibraryInfo,
+    IndexRebuild,
+    FilePath {
+        id: String,
+    },
+    DraftNew {
+        path: Option<PathBuf>,
+    },
+    ValidateDraft {
+        path: PathBuf,
+    },
+    PublishFile {
+        path: PathBuf,
+        idempotency_key: Option<String>,
+        #[serde(default = "yes")]
+        resolve_mentions: bool,
+        #[serde(default)]
+        destinations: Vec<String>,
+    },
+    IngestFile {
+        path: PathBuf,
+    },
+    ExportFile {
+        id: String,
+        path: PathBuf,
+    },
+    WatchOutbox {
+        account: String,
+        #[serde(default)]
+        destinations: Vec<String>,
+    },
     NetworkStatus,
     NetworkQuery {
         text: String,
@@ -162,6 +194,67 @@ impl Host {
     }
     pub async fn call(&self, request: Request) -> Result<Value> {
         match request {
+            Request::LibraryInfo => Ok(
+                json!({"format":"mdt.library.v1","document_format":"mdt.post.v1","profile":self.store.root(),"public_files":self.store.root().join("library"),"private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
+            ),
+            Request::IndexRebuild => {
+                let store = self.store.clone();
+                Ok(serde_json::to_value(
+                    tokio::task::spawn_blocking(move || store.rebuild_index()).await??,
+                )?)
+            }
+            Request::FilePath { id } => Ok(json!({"id":id,"path":self.store.post_path(&id)?})),
+            Request::DraftNew { path } => {
+                ensure!(
+                    path.as_ref().is_none_or(|p| p.is_absolute()),
+                    "Draft path must be absolute"
+                );
+                let store = self.store.clone();
+                let file = tokio::task::spawn_blocking(move || store.create_draft(path.as_deref()))
+                    .await??;
+                Ok(json!({"path":file,"signed":false,"published":false}))
+            }
+            Request::ValidateDraft { path } => {
+                ensure!(path.is_absolute(), "Draft path must be absolute");
+                let store = self.store.clone();
+                Ok(serde_json::to_value(
+                    tokio::task::spawn_blocking(move || {
+                        mdt_core::draft::prepare(
+                            &path,
+                            store.blobs(),
+                            &store.identity().public_key(),
+                        )
+                    })
+                    .await??,
+                )?)
+            }
+            Request::PublishFile {
+                path,
+                idempotency_key,
+                resolve_mentions,
+                destinations,
+            } => {
+                self.publish_file(path, idempotency_key, resolve_mentions, destinations)
+                    .await
+            }
+            Request::IngestFile { path } => {
+                ensure!(path.is_absolute(), "Input path must be absolute");
+                let store = self.store.clone();
+                Ok(serde_json::to_value(
+                    tokio::task::spawn_blocking(move || store.ingest(&path)).await??,
+                )?)
+            }
+            Request::ExportFile { id, path } => {
+                ensure!(path.is_absolute(), "Export path must be absolute");
+                let store = self.store.clone();
+                Ok(serde_json::to_value(
+                    tokio::task::spawn_blocking(move || store.export(&id, &path)).await??,
+                )?)
+            }
+            Request::WatchOutbox {
+                account,
+                destinations,
+            } => self.watch_outbox(account, destinations).await,
             Request::NetworkQuery {
                 text,
                 author,

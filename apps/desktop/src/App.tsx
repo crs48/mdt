@@ -33,10 +33,10 @@ const Vibe = lazy(() => import("./Vibe"));
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
 );
-function Markdown({ body }: { body: string }) {
+function Markdown({ body, attachments }: { body: string; attachments?: Attachment[] }) {
   return (
     <Suspense fallback={<pre className="plain-fallback">{body}</pre>}>
-      <RichMarkdown body={body} />
+      <RichMarkdown body={body} attachments={attachments} />
     </Suspense>
   );
 }
@@ -233,11 +233,11 @@ export function App() {
   async function exportPost(post: Post) {
     const path = await save({
       defaultPath: `${post.id.slice(0, 12)}.md`,
-      filters: [{ name: "Markdown", extensions: ["md"] }],
+      filters: [{ name: "MDT Markdown", extensions: ["md", "mdt"] }, { name: "MDT bundle", extensions: ["zip"] }],
     });
     if (path) {
-      await invoke("export_post", { id: post.id, path });
-      setNotice("Exported signed Markdown and available media.");
+      const result = await invoke<{ missing_media: string[] }>("export_post", { id: post.id, path });
+      setNotice(result.missing_media.length ? `Exported signed post. ${result.missing_media.length} attachments are unavailable.` : "Exported signed post and media.");
     }
   }
   async function saveMedia(attachment: Attachment) {
@@ -249,12 +249,12 @@ export function App() {
   }
   async function importPost() {
     const path = await open({
-      filters: [{ name: "MDT Markdown", extensions: ["md"] }],
+      filters: [{ name: "MDT documents and bundles", extensions: ["md", "mdt", "zip"] }],
     });
     if (typeof path === "string") {
-      await invoke("import_post", { path });
+      const result = await invoke<{ missing_media: string[] }>("import_post", { path });
       await refresh();
-      setNotice("Signature verified. Imported into your local library.");
+      setNotice(result.missing_media.length ? `Signature verified. Imported locally; ${result.missing_media.length} attachments are unavailable.` : "Signature verified. Imported post and media into your local library.");
     }
   }
   const tabs: { view: View; label: string; icon: IconName }[] = [
@@ -497,7 +497,7 @@ export function App() {
                         Reply to {short(post.metadata.reply_to)}
                       </p>
                     ) : null}
-                    <Markdown body={post.body} />
+                    <Markdown body={post.body} attachments={post.metadata.attachments} />
                     {post.metadata.attachments.map((a) => (
                       <div className="media-item" key={a.hash}>
                         {data.media[a.hash] &&

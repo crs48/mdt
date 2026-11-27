@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Button } from "./components/ui";
+import type { Attachment } from "./types";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
@@ -130,7 +131,7 @@ function Diagram({ source }: { source: string }) {
     <p className="muted">Rendering diagram…</p>
   );
 }
-export const Markdown = memo(function Markdown({ body }: { body: string }) {
+export const Markdown = memo(function Markdown({ body, attachments = [] }: { body: string; attachments?: Attachment[] }) {
   return (
     <div className="markdown">
       <ReactMarkdown
@@ -164,7 +165,7 @@ export const Markdown = memo(function Markdown({ body }: { body: string }) {
                 {children}
               </a>
             ),
-          img: ({ alt }) => (
+          img: ({ alt, src }) => attachments.some((a) => src === `media/${a.hash}`) ? null : (
             <span className="remote-image">
               Image reference: {alt || "image"} · attach the file to share it
             </span>

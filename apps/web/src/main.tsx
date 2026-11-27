@@ -50,7 +50,7 @@ function PublicPost({ id }: { id: string }) {
         </div>
       </div>
       <Suspense fallback={<pre className="plain-fallback">{post.body}</pre>}>
-        <Markdown body={post.body} />
+        <Markdown body={post.body} attachments={post.metadata.attachments} />
       </Suspense>
       {post.metadata.attachments.map((attachment) => (
         <figure key={attachment.hash}>

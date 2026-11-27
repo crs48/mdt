@@ -55,7 +55,42 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
         messages = [json.loads(line) for line in result.stdout.splitlines()]
         assert len(messages) == 2 and messages[0]['result']['protocolVersion'] == '2025-11-25'
         assert messages[1]['result']['structuredContent']['result']['posts'] == 2
+
+        # Portable commands share the live app's store and publication pipeline.
+        draft = Path(call(root, 'draft', 'new')['data']['path'])
+        (draft.parent / 'media').mkdir(exist_ok=True)
+        (draft.parent / 'media' / 'notes.txt').write_text('Portable agent media')
+        draft.write_text(draft.read_text().replace('Write your post here.', 'Portable **Markdown**\n\n[Notes](media/notes.txt)'))
+        prepared = call(root, 'draft', 'validate', str(draft))['data']
+        assert len(prepared['attachments']) == 1
+        portable = call(root, 'publish', str(draft), '--literal')['data']
+        assert call(root, 'publish', str(draft), '--literal')['data']['replayed']
+        assert Path(call(root, 'path', portable['post']['id'])['data']['path']).is_file()
+        bundle = root / 'portable.mdt.zip'
+        call(root, 'export', portable['post']['id'], str(bundle))
+        assert call(root, 'verify', str(bundle))['data']['missing_media'] == []
+        recipient = root / 'recipient'
+        call(recipient, 'init', '--name', 'Portable recipient')
+        imported = call(recipient, 'ingest', str(bundle))['data']
+        assert imported['post'] == portable['post'] and not imported['missing_media']
+        assert not call(recipient, 'query')['data']['posts']
+        assert len(call(recipient, 'query', '--include-private')['data']['posts']) == 1
+        assert call(recipient, 'index', 'rebuild')['data']['public'] == 0
+        account = call(root, 'status')['data']['author']
+        queued = root / 'outbox' / 'agent-ready-job'
+        queued.mkdir(parents=True)
+        (queued / 'post.md').write_text('Queued by an agent')
+        assert not call(root, 'watch', '--publish-outbox', '--account', account, '--once')['data']['processed']
+        (queued / '.ready').touch()
+        watched = call(root, 'watch', '--publish-outbox', '--account', account, '--once')['data']['processed']
+        assert len(watched) == 1 and watched[0]['ok']
+        assert call(root, 'index', 'rebuild')['data']['public'] == 4
     finally:
         daemon.send_signal(signal.SIGINT)
         daemon.communicate(timeout=10)
-print('PASS: JSON contract, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, and MCP coexistence.')
+    # Losing a cache must not lose posts or create new publication requests.
+    for name in ('mdt.sqlite', 'mdt.sqlite-wal', 'mdt.sqlite-shm'):
+        (root / name).unlink(missing_ok=True)
+    assert call(root, 'status')['data']['library']['posts'] == 4
+    assert call(root, 'read', first['id'])['data'] == first
+print('PASS: JSON contract, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, MCP coexistence, portable drafts/bundles, watched publication, and index recovery.')
