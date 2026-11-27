@@ -2,7 +2,7 @@
 
 MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private JSON journals and editable TOML configuration are the system of record. All four local SQLite databases are rebuildable query indexes. Existing v1 signatures and post IDs remain unchanged.
 
-New posts use **`mdt.post.v2`**, with signed revision metadata and TOML front matter. Existing `mdt.post.v1` files remain valid. Legacy JSON front matter remains readable. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys, signed tombstones, and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
+New posts use **`mdt.post.v2`**, with signed revision metadata and TOML front matter. Signed withdrawal notices use **`mdt.withdrawal.v1`** and suppress public availability while retaining local content by default; see [withdrawal and retention](WITHDRAWALS.md). Existing `mdt.post.v1` files remain valid. Legacy JSON front matter remains readable. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
 
 A [genuine signed example](../examples/portable-post/post.md) and [complete ZIP bundle](../examples/portable-post.mdt.zip) are included in the repository. Their disposable signing key makes no social identity claim.
 
@@ -63,9 +63,10 @@ PROFILE/
 ├── library/accounts/<author-key>/posts/<original-id>/
 │   ├── post.mdt
 │   ├── media/<sha256>
-│   └── revisions/<revision-id>/
-│       ├── post.mdt
-│       └── media/<sha256>
+│   ├── revisions/<revision-id>/
+│   │   ├── post.mdt
+│   │   └── media/<sha256>
+│   └── withdrawals/<withdrawal-id>.mdt
 ├── drafts/<author-key>/<request-id>.md
 ├── outbox/<request-id>/
 │   ├── post.md
@@ -126,7 +127,7 @@ mdt revise LEFT_ID merged.md --parent RIGHT_ID --idempotency-key merge-1
 Collection import verifies documents/media and copies valid records into canonical
 locations. It reports per-file errors and missing media, is repeatable, and never
 publishes. A flat `library/` also rebuilds without an import receipt or database.
-Collection exports contain all visible versions and adjacent media. They create a
+Public collection exports contain visible versions, withdrawal notices and adjacent media; withdrawn bodies are excluded. Explicit archival exports with `--include-private` retain withdrawn bodies too. Exports create a
 new directory atomically, default to public-only data, and report missing media.
 `--include-private` is explicit. Existing export destinations are never overwritten.
 

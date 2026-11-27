@@ -123,6 +123,22 @@ History reports the root, current verified `heads`, paginated `versions`, and a 
 
 Collection import is local/private and returns `imported`, `duplicates`, `missing_media`, and bounded `diagnostics.invalid` entries. Inspect diagnostics even after a successful command. Export defaults to public-only versions, including historical records; `--include-private` must be explicit. Flat exports use `<id>.mdt` plus shared `media/<hash>`. Import/rebuild recognizes signed headers even if filenames or extensions have changed. Organization materializes metadata-derived paths and retains old source files. No command infers publication permission from directory names.
 
+## Withdrawals and retained archives
+
+`mdt withdraw ID [--reason 'Public explanation']` creates a signed, immutable
+withdrawal for the whole original and its revisions. The `withdraw` RPC accepts
+`id` and optional `reason`. Identical retries reuse the record. The native History
+panel exposes the same action. Local content remains retained; ordinary search,
+feeds, public reads, peer serving and public collection exports exclude it.
+
+Use `mdt read ID --include-private` and `mdt history ID --include-private` for
+explicit local archival access. `library export DIR --include-private` can include
+withdrawn records as well as private imports, so do not publish that export.
+History reports `withdrawn`, withdrawal notice IDs and an empty current-head list.
+Public notices still replicate. Withdrawal does not delete posts on other platforms
+or guarantee delivery to every peer; the result explicitly returns `delivered: false`.
+See [withdrawal and retention](WITHDRAWALS.md) for the protocol and limits.
+
 ## Selective replication and seeding
 
 `mdt sync TICKET` now retrieves only the ticket owner's public posts and their media. To retrieve a particular author from a custodian, use `mdt sync TICKET --author AUTHOR_KEY`. Results include `author`; cursors are scoped to endpoint, epoch and author. A peer returning unrelated authors is rejected. Older peers must be upgraded to support scoped requests; the client does not silently switch to copying their whole libraries.

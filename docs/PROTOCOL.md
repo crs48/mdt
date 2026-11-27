@@ -1,4 +1,4 @@
-# MDT experimental protocol: signed documents v1/v2
+# MDT experimental protocol: signed documents v1/v2 and withdrawals
 
 This describes the implemented prototype. It is not a finalized interoperable
 standard. The earlier exploration contains longer-term designs that are not yet
@@ -33,6 +33,7 @@ The header contains `metadata`, `id`, and `signature`. Metadata contains:
 | `source` | Importer's source attribution table, absent when canonical JSON is `null`; not an account proof |
 | `attachments` | Array of `{hash, name, mime, size}` descriptors |
 | `revision` | Optional v2 `{root, parents}`; absent for originals, never serialized as JSON null |
+| `withdrawal` | Present only on `mdt.withdrawal.v1` records: `{root, scope: "post"}`; omitted entirely from v1/v2 posts |
 
 Canonical bytes are `MDT signed post v1` or `MDT signed post v2`, matching the metadata format, followed by a NUL byte and
 RFC 8785 JSON canonicalization of `{metadata, body}`. The ID is SHA-256 of these
@@ -109,6 +110,25 @@ Arbitrary file names and nesting are accepted on import/rebuild; headers select
 candidate files even without an MDT extension. Publication authorization lives in
 private records and is never inferred from location. A recovered collection without
 those records remains private.
+
+## Withdrawal records and retention
+
+[`mdt.withdrawal.v1`](WITHDRAWALS.md) uses a separate signing domain,
+`MDT signed withdrawal v1` plus NUL, with the same canonical `{metadata, body}`
+envelope. Notices are signed by an author key and scoped to that key plus an
+original root ID. They may arrive before the content. Another key's claim cannot
+suppress the author's content. Withdrawal wins over all revisions and timestamps.
+
+Clients retain content by default but remove it from ordinary search, feeds and
+public serving. Withdrawal notices remain replicable control records. Explicit
+local archival reads/exports may access retained versions; shared media remains
+available through another active public reference. SQLite suppression state is
+derived from signed files, including after arbitrary flat-file recovery.
+
+Canonical notice path: `library/accounts/{author}/posts/{root}/withdrawals/{id}.mdt`.
+Retention is a client choice, and the protocol does not guarantee erasure. New
+records require upgraded clients. See the linked specification for constraints,
+idempotency, privacy, media, archival access and HTTP caching behavior.
 
 ## Media belongs to the post
 

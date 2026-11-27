@@ -40,7 +40,8 @@ flowchart LR
 - [x] Verify actual CLI/daemon round trips, lost/corrupt index recovery, bundle validation, and Rust/browser signatures.
 - [x] Build the desktop app and compile the shared Rust app for the iOS simulator.
 - [ ] Validate the full file workflow on physical iOS/Android devices and run larger library benchmarks.
-- [ ] Specify and implement delegated account keys, signed tombstones and stronger provider evidence.
+- [x] Add signed withdrawals with public suppression and default local retention, including flat-file recovery and tracker deindexing.
+- [ ] Specify and implement delegated account keys, optional physical purge and stronger provider evidence.
 
 See [FILES.md](FILES.md), the [implementation plan](plans/portable-files/README.md), and the signed sample under `examples/portable-post/`.
 
