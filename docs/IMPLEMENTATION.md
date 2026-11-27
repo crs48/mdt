@@ -60,7 +60,8 @@ See [PERFORMANCE.md](PERFORMANCE.md) and the [scale exploration](explorations/00
 
 ## Filesystem as the system of record
 
-- [x] Retain signed post files, adjacent media, private core history and JSON configuration as authoritative state.
+- [x] Retain signed post files, adjacent media, private JSON history and editable TOML configuration as authoritative state.
+- [x] Write TOML post/draft headers, read legacy JSON headers, preserve v1 signatures and migrate editable settings with backups.
 - [x] Migrate private contacts, social graph and discovery databases to versioned file records with disposable projections.
 - [x] Restore all four local indexes, identity, media and private import state without any SQLite backup.
 - [x] Verify source files for explicit reads/serving; rebuild locators after folder moves.

@@ -142,6 +142,10 @@ async fn filesystem_alone_recovers_all_local_indexes_and_private_state() {
     app.store
         .set_setting("name", "File authority fixture")
         .unwrap();
+    app.social
+        .configure_x("public-client-fixture".into())
+        .unwrap();
+    assert!(root.path().join("social.toml").is_file());
     let media_path = root.path().join("attachment.txt");
     fs::write(&media_path, "Retained adjacent media").unwrap();
     let attachment = app.store.blobs().import(&media_path).unwrap();
@@ -199,6 +203,10 @@ async fn filesystem_alone_recovers_all_local_indexes_and_private_state() {
     fs::remove_dir_all(root.path().join("blobs")).unwrap();
     let recovered = host(root.path());
     assert_eq!(recovered.store.identity().public_key(), author);
+    assert_eq!(
+        recovered.social.snapshot().unwrap().settings.x_client_id,
+        "public-client-fixture"
+    );
     assert_eq!(recovered.store.name().unwrap(), "File authority fixture");
     assert_eq!(recovered.store.get(&post.id).unwrap().unwrap(), post);
     assert!(recovered.store.blobs().available(&attachment));

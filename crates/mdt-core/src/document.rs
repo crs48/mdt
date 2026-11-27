@@ -245,8 +245,8 @@ impl Document {
         Ok(())
     }
 
-    /// JSON is the strict subset of YAML used in MDT's front matter. No executable
-    /// tags, aliases, duplicate fields, implicit dates, or ambiguous YAML coercions.
+    /// TOML is a readable representation of the unchanged v1 signed data model.
+    /// Missing optional TOML fields become the same canonical JSON null values.
     pub fn to_markdown(&self) -> Result<String> {
         self.verify()?;
         let header = Header {
@@ -254,23 +254,15 @@ impl Document {
             id: self.id.clone(),
             signature: self.signature.clone(),
         };
-        Ok(format!(
-            "---\n{}\n---\n{}",
-            serde_json::to_string_pretty(&header)?,
-            self.body
-        ))
+        let file = crate::frontmatter::render(&header, &self.body)?;
+        ensure!(file.len() <= MAX_FILE, "Document file exceeds limit");
+        Ok(file)
     }
 
     pub fn from_markdown(file: &str) -> Result<Self> {
         ensure!(file.len() <= MAX_FILE, "Document file exceeds limit");
-        let rest = file
-            .strip_prefix("---\n")
-            .context("Missing MDT signing header")?;
-        let (raw, body) = rest
-            .split_once("\n---\n")
-            .context("Missing header terminator")?;
-        ensure!(raw.len() <= 16 * 1024, "Signing header too large");
-        let header: Header = serde_json::from_str(raw).context("Invalid MDT signing header")?;
+        let (header, body) =
+            crate::frontmatter::parse::<Header>(file)?.context("Missing MDT signing header")?;
         let document = Self {
             metadata: header.metadata,
             body: body.into(),

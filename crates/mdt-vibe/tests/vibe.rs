@@ -5,6 +5,60 @@ use mdt_vibe::{
     runtime::{Config, Transport, Vibe, local_endpoint},
 };
 use serde_json::json;
+
+#[test]
+fn toml_migration_preserves_model_configuration_chat_and_generated_code() {
+    use mdt_vibe::runtime::{Message, Workspace};
+    use std::fs;
+    let root = tempfile::tempdir().unwrap();
+    let config = Config {
+        model: "local-model".into(),
+        include_private: true,
+        ..Default::default()
+    };
+    let workspace = Workspace {
+        code: "<script>\nconst x = '\"\"\"';\n</script>\r\n世界".into(),
+        messages: vec![Message {
+            role: "user".into(),
+            content: "Show my **posts**\n+++\n---\n".into(),
+        }],
+    };
+    fs::write(
+        root.path().join("vibe-config.json"),
+        serde_json::to_vec(&config).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("vibe-workspace.json"),
+        serde_json::to_vec(&workspace).unwrap(),
+    )
+    .unwrap();
+    let vibe = Vibe::open(root.path()).unwrap();
+    let snapshot = vibe.snapshot().unwrap();
+    assert_eq!(
+        serde_json::to_value(snapshot.config).unwrap(),
+        serde_json::to_value(&config).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(snapshot.workspace).unwrap(),
+        serde_json::to_value(&workspace).unwrap()
+    );
+    assert!(root.path().join("vibe-config.json.migrated").is_file());
+    assert!(root.path().join("vibe-workspace.json.migrated").is_file());
+    vibe.configure(Config {
+        model: "second-model".into(),
+        ..config
+    })
+    .unwrap();
+    vibe.save_workspace(workspace.clone()).unwrap();
+    drop(vibe);
+    let vibe = Vibe::open(root.path()).unwrap();
+    assert_eq!(vibe.snapshot().unwrap().config.model, "second-model");
+    assert_eq!(vibe.snapshot().unwrap().workspace.code, workspace.code);
+    drop(vibe);
+    fs::write(root.path().join("vibe-workspace.toml"), "broken = [").unwrap();
+    assert!(Vibe::open(root.path()).is_err());
+}
 #[test]
 fn scope_is_fixed_outside_the_model_and_preview() {
     let root = tempfile::tempdir().unwrap();

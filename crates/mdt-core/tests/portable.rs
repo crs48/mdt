@@ -150,6 +150,62 @@ fn drafts_bind_account_and_cannot_read_files_outside_their_media_directory() {
 }
 
 #[test]
+fn toml_and_legacy_json_drafts_prepare_the_same_request_and_media() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let file = store.create_draft(None).unwrap();
+    assert!(fs::read_to_string(&file).unwrap().starts_with("+++\n"));
+    let media = file.parent().unwrap().join("media");
+    fs::create_dir(&media).unwrap();
+    fs::write(media.join("notes.txt"), "Keep these bytes").unwrap();
+    let raw = fs::read_to_string(&file).unwrap();
+    let (front, _) = raw
+        .strip_prefix("+++\n")
+        .unwrap()
+        .split_once("\n+++\n")
+        .unwrap();
+    let mut header: draft::Header = toml::from_str(front).unwrap();
+    header.attachments = vec!["media/notes.txt".into()];
+    let body = "Exact draft  \r\n\n+++\n";
+    fs::write(
+        &file,
+        format!(
+            "+++\n# editable draft\n{}+++\n{body}",
+            toml::to_string_pretty(&header).unwrap()
+        ),
+    )
+    .unwrap();
+    let toml = draft::prepare(&file, store.blobs(), &store.identity().public_key()).unwrap();
+    fs::write(
+        &file,
+        format!(
+            "---\n{}\n---\n{body}",
+            serde_json::to_string_pretty(&header).unwrap()
+        ),
+    )
+    .unwrap();
+    let json = draft::prepare(&file, store.blobs(), &store.identity().public_key()).unwrap();
+    assert_eq!(
+        serde_json::to_value(toml).unwrap(),
+        serde_json::to_value(json).unwrap()
+    );
+    fs::write(
+        &file,
+        format!(
+            "+++\n{}+++\n{body}",
+            toml::to_string(&header)
+                .unwrap()
+                .replace("format =", "format = \"mdt.draft.v1\"\nformat =")
+        ),
+    )
+    .unwrap();
+    assert!(draft::prepare(&file, store.blobs(), &store.identity().public_key()).is_err());
+    let signed = store.publish("Signed post".into(), None).unwrap();
+    fs::write(&file, signed.to_markdown().unwrap()).unwrap();
+    assert!(draft::prepare(&file, store.blobs(), &store.identity().public_key()).is_err());
+}
+
+#[test]
 fn committed_example_verifies_as_markdown_and_bundle() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let document = portable::load(&root.join("portable-post/post.md")).unwrap();

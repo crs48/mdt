@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod document;
 pub mod draft;
 pub mod file_index;
+mod frontmatter;
 pub mod identity;
 mod journal;
 pub mod library;
@@ -10,6 +11,7 @@ pub mod media;
 pub mod outbox;
 pub mod portable;
 pub mod queue;
+pub mod settings;
 pub mod store;
 pub use media::{Attachment, BlobStore};
 

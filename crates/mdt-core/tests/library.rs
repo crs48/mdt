@@ -19,6 +19,28 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 #[test]
+fn rebuilding_a_legacy_profile_preserves_original_signed_files() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let legacy = include_str!("fixtures/legacy-post.md");
+    let post = Document::from_markdown(legacy).unwrap();
+    store.import_document(legacy).unwrap();
+    let path = store.post_path(&post.id).unwrap();
+    fs::write(&path, legacy).unwrap();
+    drop(store);
+    fs::remove_file(root.path().join("mdt.sqlite")).unwrap();
+    let store = Store::open(root.path()).unwrap();
+    store.rebuild_index().unwrap();
+    assert_eq!(store.get(&post.id).unwrap().unwrap(), post);
+    assert_eq!(fs::read_to_string(path).unwrap(), legacy);
+    let export = root.path().join("export/post.md");
+    store.export(&post.id, &export).unwrap();
+    let text = fs::read_to_string(export).unwrap();
+    assert!(text.starts_with("+++\n"));
+    assert_eq!(Document::from_markdown(&text).unwrap(), post);
+}
+
+#[test]
 fn files_and_private_state_recreate_a_profile_without_its_database_or_keys() {
     let original = tempfile::tempdir().unwrap();
     let store = Store::open(original.path()).unwrap();

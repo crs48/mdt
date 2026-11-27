@@ -1,23 +1,89 @@
 use mdt_core::{Document, Identity, Store, store::SyncPage};
 
 #[test]
+fn legacy_json_and_toml_have_identical_signing_bytes_and_ids() {
+    let legacy = include_str!("fixtures/legacy-post.md");
+    let post = Document::from_markdown(legacy).unwrap();
+    assert_eq!(
+        post.id,
+        "24ab37f6d5ae41a3b8f665bfc31134af1987bd41376b73ebb593a3fb8fcaee2c"
+    );
+    let file = post.to_markdown().unwrap();
+    assert!(file.starts_with("+++\n"));
+    assert!(!file.contains("reply_to ="));
+    assert!(!file.contains("source ="));
+    assert!(file.contains("[[metadata.attachments]]"));
+    let decorated = file
+        .replacen("+++\n", "+++\n# Local comment, not signed\n", 1)
+        .replace("[metadata]", "[metadata] # Same data, different formatting");
+    let decoded = Document::from_markdown(&decorated).unwrap();
+    assert_eq!(decoded, post);
+    assert_eq!(
+        decoded.signing_bytes().unwrap(),
+        post.signing_bytes().unwrap()
+    );
+    let json: serde_json::Value =
+        serde_json::from_slice(&post.signing_bytes().unwrap()[19..]).unwrap();
+    assert!(json["metadata"]["reply_to"].is_null());
+    assert!(json["metadata"]["source"].is_null());
+    for invalid in [
+        legacy.replace("\"metadata\":", "\"unexpected\": 1, \"metadata\":"),
+        legacy.replace("\"format\":", "\"format\": \"mdt.post.v1\", \"format\":"),
+        file.replace("created_at = 1795762094", "created_at = 1795762094.0"),
+        file.replace(
+            "created_at = 1795762094",
+            "created_at = 2026-11-27T00:00:00Z",
+        ),
+        file.replace("created_at = 1795762094", "created_at = \"1795762094\""),
+        file.replace("[metadata]", "[metadata]\nreply_to = false"),
+        file.replace(
+            "[[metadata.attachments]]",
+            "[[metadata.attachments]]\nextra = true",
+        ),
+        file.replacen("+++\n", &format!("+++\n#{}\n", "x".repeat(16 * 1024)), 1),
+    ] {
+        assert!(Document::from_markdown(&invalid).is_err());
+    }
+}
+
+#[test]
+fn toml_preserves_multiline_metadata_fences_and_exact_body_bytes() {
+    let key = Identity::from_seed([7; 32]);
+    let body = "\r\n+++\n---\n\n世界 café e\u{301}  \r\n";
+    let post = Document::create(
+        &key,
+        "Quoted \"name\"",
+        body.into(),
+        Some("a".repeat(64)),
+        Some(mdt_core::Source {
+            platform: "bluesky".into(),
+            account: "did:plc:example\n+++\nquoted \" text".into(),
+            post_id: "abc".into(),
+            url: "https://example.test/post/abc".into(),
+            created_at: "2026-11-27T00:00:00Z".into(),
+        }),
+    )
+    .unwrap();
+    let file = post.to_markdown().unwrap();
+    assert_eq!(Document::from_markdown(&file).unwrap(), post);
+    assert!(file.ends_with(body));
+    assert!(Document::from_markdown(&file.replace("\r\n", "\n")).is_err());
+}
+
+#[test]
 fn portable_signature_preserves_exact_markdown_and_rejects_tampering() {
     let key = Identity::from_seed([7; 32]);
     let body = "# Café\n\n$E=mc^2$\n\n```mermaid\nflowchart LR\n A-->B\n```\n";
     let post = Document::create(&key, "Alice", body.into(), None, None).unwrap();
     let file = post.to_markdown().unwrap();
+    assert!(file.starts_with("+++\n"));
     assert_eq!(Document::from_markdown(&file).unwrap(), post);
     assert!(Document::from_markdown(&file.replace("Café", "Cafe")).is_err());
     assert!(Document::from_markdown(&file.replace("Alice", "Mallory")).is_err());
+    assert!(Document::from_markdown(&file.replacen("+++\n", "+++\nunexpected = 1\n", 1)).is_err());
     assert!(
-        Document::from_markdown(&file.replace("\"metadata\":", "\"unexpected\": 1, \"metadata\":"))
+        Document::from_markdown(&file.replace("format =", "format = \"mdt.post.v1\"\nformat ="))
             .is_err()
-    );
-    assert!(
-        Document::from_markdown(
-            &file.replace("\"format\":", "\"format\": \"mdt.post.v1\", \"format\":")
-        )
-        .is_err()
     );
     let mut forged = post;
     forged.metadata.author = Identity::from_seed([8; 32]).public_key();

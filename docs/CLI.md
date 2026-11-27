@@ -108,7 +108,7 @@ mdt watch --publish-outbox --account AUTHOR_KEY --once
 
 The generated draft carries its account and stable request ID. Local attachment links beneath `media/` are hashed and rewritten before signing. Publishing, ingesting, exporting, rebuilding and watching can use the running app's local bridge. A watcher requires completed `outbox/<request-id>/post.md` directories with a `.ready` marker; it never watches drafts or the signed library for automatic publication. Add explicit `--to` flags for crossposting. `watch --once` reports individual results in `processed`; inspect each `ok` even when the batch request succeeds.
 
-The corresponding RPC methods are `library_info`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. Plain Markdown, the exact JSON-front-matter draft format and existing signed v1 files have distinct lifecycles: publish drafts, ingest signed files.
+The corresponding RPC methods are `library_info`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. `draft new` and signed exports now write TOML front matter between `+++` lines. Plain Markdown and legacy JSON drafts remain supported. Publish unsigned drafts; ingest signed files. File syntax does not change CLI/RPC JSON output, post IDs, signatures, or the v1 network payload.
 
 ## Selective replication and seeding
 

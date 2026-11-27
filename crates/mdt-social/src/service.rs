@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Progress {
     pub platform: String,
     pub account: String,
@@ -29,6 +30,7 @@ pub struct Progress {
     pub cursor: Option<String>,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Settings {
     pub x_client_id: String,
     pub accounts: BTreeMap<String, Account>,
@@ -62,19 +64,10 @@ impl Social {
         // Migrate auxiliary indexes before the profile can be treated as file-complete.
         crate::graph::Graph::open(store.root())?;
         crate::contacts::Contacts::open(store.root())?;
-        let path = store.root().join("social.json");
-        let settings = if path.exists() {
-            ensure!(
-                path.metadata()?.len() <= 1024 * 1024,
-                "Social settings exceed size limit"
-            );
-            serde_json::from_slice(&std::fs::read(path)?)?
-        } else {
-            Settings {
-                x_client_id: option_env!("MDT_X_CLIENT_ID").unwrap_or_default().into(),
-                ..Default::default()
-            }
-        };
+        let settings = mdt_core::settings::load(store.root(), "social", || Settings {
+            x_client_id: option_env!("MDT_X_CLIENT_ID").unwrap_or_default().into(),
+            ..Default::default()
+        })?;
         Ok(Self {
             store,
             http: SafeHttp::new()?,
@@ -90,12 +83,7 @@ impl Social {
             .map_err(|_| anyhow::anyhow!("Social settings lock poisoned"))?;
         let mut next = current.clone();
         f(&mut next);
-        mdt_core::library::write_private_json(
-            self.store.root(),
-            std::path::Path::new("social.json"),
-            &next,
-            1024 * 1024,
-        )?;
+        mdt_core::settings::save(self.store.root(), "social", &next)?;
         *current = next;
         Ok(())
     }

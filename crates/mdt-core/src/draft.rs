@@ -78,13 +78,9 @@ fn local_media(root: &Path, url: &str, blobs: &BlobStore) -> Result<Attachment> 
 
 pub fn prepare(file: &Path, blobs: &BlobStore, account: &str) -> Result<Prepared> {
     let raw = String::from_utf8(library::read_bounded(file, document::MAX_BODY + 16 * 1024)?)?;
-    let (header, text) = if let Some(rest) = raw.strip_prefix("---\n") {
-        let (front, body) = rest
-            .split_once("\n---\n")
-            .context("Missing draft header terminator")?;
-        ensure!(front.len() <= 16 * 1024, "Draft header exceeds limit");
-        let header: Header = serde_json::from_str(front)
-            .context("Use mdt.draft.v1 JSON front matter, or plain Markdown without a header")?;
+    let (header, text) = if let Some((header, body)) = crate::frontmatter::parse::<Header>(&raw)
+        .context("Use mdt.draft.v1 TOML/legacy JSON front matter, or plain Markdown")?
+    {
         ensure!(
             header.format == "mdt.draft.v1",
             "Only unsigned mdt.draft.v1 files can be published as drafts"
@@ -228,10 +224,7 @@ impl Store {
             reply_to: None,
             attachments: vec![],
         };
-        let raw = format!(
-            "---\n{}\n---\nWrite your post here.\n",
-            serde_json::to_string_pretty(&header)?
-        );
+        let raw = crate::frontmatter::render(&header, "Write your post here.\n")?;
         library::atomic_write(&path, raw.as_bytes(), false)?;
         Ok(path)
     }

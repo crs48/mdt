@@ -1,8 +1,8 @@
 # Portable MDT files
 
-MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private file journals and JSON configuration are the system of record. All four local SQLite databases are rebuildable query indexes. Existing v1 signatures and post IDs remain unchanged.
+MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private JSON journals and editable TOML configuration are the system of record. All four local SQLite databases are rebuildable query indexes. Existing v1 signatures and post IDs remain unchanged.
 
-The implemented format is **`mdt.post.v1`**, with JSON front matter. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. General YAML, stable account roots with delegated keys, signed revisions/tombstones, and historical provider evidence remain separate future protocol work.
+The implemented format is **`mdt.post.v1`**, written with TOML front matter. Legacy JSON front matter remains readable. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys, signed revisions/tombstones, and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
 
 A [genuine signed example](../examples/portable-post/post.md) and [complete ZIP bundle](../examples/portable-post.mdt.zip) are included in the repository. Their disposable signing key makes no social identity claim.
 
@@ -29,20 +29,20 @@ For a separate agent library, use `mdt library init /absolute/path/to/MDT --name
 
 ## Signed documents and drafts
 
-A signed file contains `---`, a JSON header, another `---`, and the exact Markdown body. The header carries metadata, the Ed25519 signature and the SHA-256 content ID. [The protocol](PROTOCOL.md) defines the exact signed bytes. Formatting the header can preserve the signature; changing body whitespace, line endings or Unicode changes the signed content.
+A new signed file contains `+++`, a TOML header, another `+++`, and the exact Markdown body. The header carries `id`, `signature`, a `[metadata]` table, and optional `[metadata.source]` / `[[metadata.attachments]]` sections. All delimiters use LF. Legacy `---` / JSON / `---` files still verify and ingest. [The protocol](PROTOCOL.md) defines the unchanged canonical JSON signing bytes. Formatting and comments in the header do not change the signature; comments are not authenticated. Changing body whitespace, line endings or Unicode changes the signed content.
+
+TOML has no `null`: omit absent `reply_to` and `source`. The decoder restores their canonical JSON null values. `created_at` stays integer Unix seconds, and imported source timestamps stay quoted strings. Duplicate or unknown fields, native TOML dates in string/integer fields, and incorrect value types are rejected. Header size remains limited to 16 KiB. The parser handles multiline metadata strings without mistaking their contents for the closing delimiter.
 
 A plain Markdown file can be passed directly to `publish`. `draft new` creates an editable file with this unsigned header (illustrative placeholders):
 
 ```markdown
----
-{
-  "format": "mdt.draft.v1",
-  "request_id": "generated-stable-request-id",
-  "account": "your-64-character-signing-public-key",
-  "reply_to": null,
-  "attachments": []
-}
----
++++
+format = "mdt.draft.v1"
+request_id = "generated-stable-request-id"
+account = "your-64-character-signing-public-key"
+attachments = []
+# Optional: reply_to = "64-character-post-id"
++++
 My **Markdown** post.
 
 ![A diagram](media/diagram.png)
@@ -82,9 +82,10 @@ PROFILE/
 ├── social-graph.sqlite           # Disposable relationship projection
 ├── private-contacts.sqlite       # Disposable address-book projection
 ├── discovery.sqlite              # Disposable discovery projection
-├── social.json                   # Authoritative provider settings and import progress
-├── vibe-config.json              # Authoritative local AI configuration, when present
-├── vibe-workspace.json           # Authoritative AI workspace, when present
+├── social.toml                   # Authoritative provider settings and import progress
+├── vibe-config.toml              # Authoritative local AI configuration, when present
+├── vibe-workspace.toml           # Authoritative AI workspace, when present
+├── *.json.migrated               # Original settings retained after TOML migration
 ├── author.key                    # Private signing identity; never share
 └── transport.key                 # Private transport identity, when created
 ```
@@ -94,6 +95,14 @@ Dates use signed UTC timestamps; valid v1 dates outside the directory date range
 Library media uses hardlinks to the verified blob pool where supported, with verified copies as a fallback. Treat retained media as immutable: editing a hardlinked file changes all links to those bytes and invalidates its digest. Exports always copy media independently. Fallback copies and exports use additional disk space beyond the blob-pool quota.
 
 The app reads SQLite during normal feed/search operations. It does not traverse the library on every render. Explicit document reads, publication retries and peer serving load and verify the signed source file; a missing or damaged source is not replaced by its cached body. File locators are derived index data, so moving a signed file within the retained trees is supported after `index rebuild`. Rebuild holds the core writer lock, stages a replacement index, and replaces its contents in one transaction so concurrent WAL readers retain consistent snapshots.
+
+## Editable settings and migration
+
+Opening the upgraded app/profile migrates `social.json` to `social.toml`. Opening Vibe migrates `vibe-config.json` and `vibe-workspace.json` to TOML. Each conversion checks that every typed value round-trips unchanged, flushes the new file atomically, then archives the original as `*.json.migrated`. Migration does not contact providers, change credentials, or publish anything. New profiles create TOML settings directly. The files are private and bounded to 1 MiB each.
+
+Once present, TOML is authoritative. A malformed file fails explicitly rather than loading stale JSON. A missing TOML file with a migration backup also fails; restore the desired data explicitly. Keep backups private: they may contain social connections, import cursors, or AI conversations. OAuth secrets stay in the OS credential store.
+
+Edit settings with the app/daemon closed, then reopen it to load changes. TOML comments are accepted; app saves regenerate formatting and do not preserve comments. Signed posts and drafts accept both encodings, but new exports/drafts use TOML. Existing signed library files remain untouched; upgrading or rebuilding never re-signs them. Older apps must be upgraded to read TOML files. Peer exchange, CLI JSON output, and sealed private transaction histories retain their existing JSON formats.
 
 ## Visibility and recovery
 
@@ -118,7 +127,7 @@ The journal records public visibility, publication order, follows, blocks, name/
 
 Rebuild retains publication request IDs and delivery receipts even when a post file is missing. Retrying that request fails until the file is restored; it never signs another copy. Restart changes interrupted pre-send delivery attempts to `failed` and interrupted sends to `uncertain`. Rebuilding never initiates provider sends. A new peer-sync epoch prevents stale cursors from skipping entries after reconstruction.
 
-Back up `library/` **and `.mdt/`**, drafts/outbox work, and the authoritative JSON configuration files listed above. Keep `author.key` and `transport.key` securely with a complete private profile backup if you intend to retain the same identities. SQLite databases and their WAL/SHM companions are optional caches after migration. Adjacent media can rebuild `blobs/`; if an attachment is missing from every retained post directory, a blob-pool copy or another peer is still needed. Copying only the public library preserves content, not signing authority, private preferences or crosspost history.
+Back up `library/` **and `.mdt/`**, drafts/outbox work, and the authoritative TOML configuration files listed above (JSON settings until migrated). Keep `author.key` and `transport.key` securely with a complete private profile backup if you intend to retain the same identities. SQLite databases and their WAL/SHM companions are optional caches after migration. Adjacent media can rebuild `blobs/`; if an attachment is missing from every retained post directory, a blob-pool copy or another peer is still needed. Copying only the public library preserves content, not signing authority, private preferences or crosspost history.
 
 OAuth grants, refresh tokens and some provider signing material remain in the OS credential store. A filesystem backup retains their account references, not those secrets; restoring on another device may require signing in again. This does not make SQLite authoritative. `agent-endpoint.json`, locks and temporary files are runtime state and must not be treated as transferable credentials.
 

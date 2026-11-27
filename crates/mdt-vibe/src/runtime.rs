@@ -37,11 +37,13 @@ impl Default for Config {
     }
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Workspace {
     pub messages: Vec<Message>,
     pub code: String,
 }
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Message {
     pub role: String,
     pub content: String,
@@ -110,19 +112,6 @@ pub fn local_endpoint(raw: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> Result<T> {
-    if !path.exists() {
-        return Ok(T::default());
-    }
-    ensure!(
-        path.metadata()?.len() <= 1024 * 1024,
-        "Vibe settings exceed size limit"
-    );
-    Ok(serde_json::from_slice(&std::fs::read(path)?)?)
-}
-fn save_json(root: &Path, name: &str, value: &impl Serialize) -> Result<()> {
-    mdt_core::library::write_private_json(root, Path::new(name), value, 1024 * 1024)
-}
 pub fn cli_path(provider: &str) -> Option<String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut candidates = Vec::new();
@@ -149,8 +138,16 @@ impl Vibe {
     pub fn open(root: &Path) -> Result<Self> {
         Ok(Self {
             root: root.into(),
-            config: Mutex::new(read_json(&root.join("vibe-config.json"))?),
-            workspace: Mutex::new(read_json(&root.join("vibe-workspace.json"))?),
+            config: Mutex::new(mdt_core::settings::load(
+                root,
+                "vibe-config",
+                Config::default,
+            )?),
+            workspace: Mutex::new(mdt_core::settings::load(
+                root,
+                "vibe-workspace",
+                Workspace::default,
+            )?),
             requests: Mutex::new(BTreeMap::new()),
             client: reqwest::Client::builder()
                 .no_proxy()
@@ -193,11 +190,12 @@ impl Vibe {
                 "Choose an installed CLI executable by absolute path"
             );
         }
-        save_json(&self.root, "vibe-config.json", &config)?;
-        *self
+        let mut current = self
             .config
             .lock()
-            .map_err(|_| anyhow::anyhow!("Config lock failed"))? = config;
+            .map_err(|_| anyhow::anyhow!("Config lock failed"))?;
+        mdt_core::settings::save(&self.root, "vibe-config", &config)?;
+        *current = config;
         Ok(())
     }
     pub fn save_workspace(&self, workspace: Workspace) -> Result<()> {
@@ -213,11 +211,12 @@ impl Vibe {
                     && m.content.len() <= 64 * 1024),
             "Invalid chat message"
         );
-        save_json(&self.root, "vibe-workspace.json", &workspace)?;
-        *self
+        let mut current = self
             .workspace
             .lock()
-            .map_err(|_| anyhow::anyhow!("Workspace lock failed"))? = workspace;
+            .map_err(|_| anyhow::anyhow!("Workspace lock failed"))?;
+        mdt_core::settings::save(&self.root, "vibe-workspace", &workspace)?;
+        *current = workspace;
         Ok(())
     }
     fn start(&self, id: &str) -> Result<RequestGuard<'_>> {

@@ -65,6 +65,7 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
 
         # Portable commands share the live app's store and publication pipeline.
         draft = Path(call(root, 'draft', 'new')['data']['path'])
+        assert draft.read_text().startswith('+++\n')
         (draft.parent / 'media').mkdir(exist_ok=True)
         (draft.parent / 'media' / 'notes.txt').write_text('Portable agent media')
         draft.write_text(draft.read_text().replace('Write your post here.', 'Portable **Markdown**\n\n[Notes](media/notes.txt)'))
@@ -72,7 +73,9 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
         assert len(prepared['attachments']) == 1
         portable = call(root, 'publish', str(draft), '--literal')['data']
         assert call(root, 'publish', str(draft), '--literal')['data']['replayed']
-        assert Path(call(root, 'path', portable['post']['id'])['data']['path']).is_file()
+        retained = Path(call(root, 'path', portable['post']['id'])['data']['path'])
+        assert retained.read_text().startswith('+++\n')
+        assert (root / 'social.toml').is_file()
         bundle = root / 'portable.mdt.zip'
         call(root, 'export', portable['post']['id'], str(bundle))
         assert call(root, 'verify', str(bundle))['data']['missing_media'] == []
@@ -104,4 +107,4 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
     assert call(root, 'contacts-status')['data']['contacts'] == 1
     assert call(root, 'import-contacts', str(contact))['data']['duplicates'] == 1
     assert len(call(root, 'index', 'rebuild')['data']['rebuilt_indexes']) == 4
-print('PASS: JSON contract, persisted seeding configuration, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, MCP coexistence, portable drafts/bundles, watched publication, and recovery after deleting all local SQLite indexes.')
+print('PASS: JSON contract, persisted seeding configuration, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, MCP coexistence, TOML drafts/posts/settings, portable bundles, watched publication, and recovery after deleting all local SQLite indexes.')

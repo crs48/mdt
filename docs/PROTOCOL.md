@@ -6,11 +6,19 @@ implemented, including device delegation and account proofs.
 
 ## Signed Markdown
 
-A document is UTF-8: `---` plus LF, a JSON header, LF plus `---` plus LF, and the
-exact Markdown body. JSON is a deliberately restricted YAML subset. Arbitrary
-YAML, duplicate/unknown fields, aliases, and executable tags are rejected.
-Whitespace inside the header may change. Body bytes must not change, including
-line endings, trailing spaces, and Unicode normalization.
+A new document is UTF-8: `+++` plus LF, a TOML 1.1 header, LF plus `+++` plus LF,
+and the exact Markdown body. Legacy JSON headers surrounded by `---` plus LF
+remain accepted. The opening delimiter selects the encoding; arbitrary YAML is
+not accepted. New writes and exports use TOML. Existing retained files are not
+rewritten on open or rebuild.
+
+The first closing delimiter after a syntactically complete TOML header ends the
+header; a delimiter line inside a multiline TOML string is part of that string.
+Headers remain limited to 16 KiB. Duplicate/unknown fields and values of the
+wrong type are rejected. Comments and header whitespace are not authenticated.
+Body bytes must not change, including line endings, trailing spaces, and Unicode
+normalization. Ordinary Markdown readers can show the text, but front-matter
+hiding depends on the reader.
 
 The header contains `metadata`, `id`, and `signature`. Metadata contains:
 
@@ -21,14 +29,36 @@ The header contains `metadata`, `id`, and `signature`. Metadata contains:
 | `name` | Nonblank display name, at most 80 UTF-8 bytes |
 | `created_at` | Integer Unix seconds, at most JavaScript's safe integer limit |
 | `nonce` | 16 random bytes as hex |
-| `reply_to` | Referenced post ID or `null` |
-| `source` | Importer's source attribution or `null`; not an account proof |
+| `reply_to` | Referenced post ID; absent in TOML when canonical JSON is `null` |
+| `source` | Importer's source attribution table, absent when canonical JSON is `null`; not an account proof |
 | `attachments` | Array of `{hash, name, mime, size}` descriptors |
 
 Canonical bytes are `MDT signed post v1` followed by a NUL byte, followed by
 RFC 8785 JSON canonicalization of `{metadata, body}`. The ID is SHA-256 of these
 bytes as lowercase hex. The signature is strict Ed25519 over the same bytes,
 encoded as hex. Neither the ID nor signature is included in the signed payload.
+
+TOML is another representation of this same **v1** data model, not a new signing
+protocol. The header root contains `id`, `signature`, and the `[metadata]` table;
+media uses `[[metadata.attachments]]`, and imports use `[metadata.source]`.
+An empty attachment list is `attachments = []`. Missing optional fields become
+the existing canonical JSON `null` fields; do not omit those fields from the
+signed JSON. `created_at` remains integer Unix seconds for signature compatibility.
+Source timestamps remain quoted strings. TOML native dates, floats and strings
+are not accepted in integer fields. Equivalent JSON/TOML headers yield identical
+IDs, signing bytes and signatures without the private key.
+
+```mermaid
+flowchart LR
+    TOML[TOML header + Markdown] --> Typed[Validated v1 metadata + exact body]
+    JSON[Legacy JSON header + Markdown] --> Typed
+    Typed --> JCS[Existing canonical JSON + domain prefix]
+    JCS --> Verify[SHA-256 ID and Ed25519 verification]
+```
+
+Peer/API document exchange stays JSON, so this file-encoding change does not
+change `mdt/posts/1`. Older applications that only parse JSON front matter need
+an upgrade to open new TOML files directly.
 
 Authorship is one key per profile in this version. Changing a name affects future
 documents only. There is no claim that a signature proves factual truth or a
@@ -116,7 +146,7 @@ future work. Bounded tracker discovery, provider lookup and social account adapt
 
 ## Durable portable storage
 
-Signed v1 files are now retained automatically in account/date/content-ID directories. The app, CLI, imports and peer downloads use the same file store. A private checksummed transaction journal preserves local visibility, publication requests and delivery state; the core SQLite index can be rebuilt from these files without re-signing documents. See [FILES.md](FILES.md) for the implemented layout, recovery rules, bounded bundles and explicit draft/outbox lifecycle. The later identity/YAML proposal does not change this v1 wire protocol.
+Signed v1 files are now retained automatically in account/date/content-ID directories. The app, CLI, imports and peer downloads use the same file store. A private checksummed JSON transaction journal preserves local visibility, publication requests and delivery state; the core SQLite index can be rebuilt from these files without re-signing documents. Editable settings use TOML. See [FILES.md](FILES.md) for the implemented layout, recovery rules, bounded bundles and explicit draft/outbox lifecycle. The earlier identity proposal does not change this v1 wire protocol.
 
 ## Scoped replication and serving budgets
 
