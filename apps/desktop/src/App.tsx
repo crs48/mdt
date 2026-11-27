@@ -5,6 +5,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useRef,
   useMemo,
   useState,
@@ -32,7 +33,8 @@ import { Contacts } from "./Contacts";
 import { CrosspostOptions, SocialDeliveries } from "./Crossposting";
 import { Discovery } from "./Discovery";
 import { PostContent, hasInlineMedia } from "./PostContent";
-import { Revisions } from "./Revisions";
+import { PostActions } from "./PostActions";
+import { QuickActions } from "./QuickActions";
 import { SetupProgress, type OnboardingState } from "./Onboarding";
 const Vibe = lazy(() => import("./Vibe"));
 const RichMarkdown = lazy(() =>
@@ -115,6 +117,9 @@ export function App({
   const [body, setBody] = useState("");
   const previewBody = useDeferredValue(body);
   const [preview, setPreview] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [savedDraft, setSavedDraft] = useState("");
+  const [failedDraft, setFailedDraft] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [following, setFollowing] = useState(false);
@@ -122,6 +127,13 @@ export function App({
   const [destinations, setDestinations] = useState<string[]>([]);
   const [lastCrosspost, setLastCrosspost] = useState<string>();
   const [crosspostValid, setCrosspostValid] = useState(true);
+  const pendingAction = useRef(false);
+  const snapshotRequest = useRef(0);
+  const currentFilter = useRef(following);
+  useLayoutEffect(() => {
+    currentFilter.current = following;
+  }, [following]);
+  const scrollPositions = useRef<Partial<Record<View, number>>>({});
   const publishRequest = useRef({ content: "", key: "" });
   const { toaster, setNotice, setError } = useNotifications();
   const [ticket, setTicket] = useState("");
@@ -135,6 +147,35 @@ export function App({
   const editor = useRef<HTMLTextAreaElement>(null);
   const bytes = new TextEncoder().encode(body).length;
   const articleMode = body.startsWith("# ");
+  const expanded = composing || !!body || !!attachments.length || !!replyTo;
+  const canPublish =
+    !busy &&
+    !!data &&
+    crosspostValid &&
+    (!!body.trim() || !!attachments.length) &&
+    bytes <= 262144;
+
+  function navigate(next: View) {
+    if (next === view) return;
+    scrollPositions.current[view] = window.scrollY;
+    setView(next);
+  }
+  useLayoutEffect(() => {
+    window.scrollTo({
+      top: scrollPositions.current[view] ?? 0,
+      behavior: "instant",
+    });
+  }, [view]);
+  function compose(reply: string | null = null) {
+    navigate("feed");
+    setComposing(true);
+    setReplyTo(reply);
+    setPreview(false);
+    requestAnimationFrame(() => {
+      editor.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
+  }
   const mediaUrls = useMemo(
     () =>
       Object.fromEntries(
@@ -148,10 +189,37 @@ export function App({
 
   const refresh = useCallback(
     async (cursor: Cursor | null = null) => {
+      // An earlier crosspost may finish after the user switches feed filters.
+      if (following !== currentFilter.current) return;
+      const request = ++snapshotRequest.current;
       const next = await invoke<Snapshot>("snapshot", { cursor, following });
-      setData(next);
+      if (
+        request !== snapshotRequest.current ||
+        following !== currentFilter.current
+      )
+        return;
+      setData((current) =>
+        cursor && current
+          ? {
+              ...next,
+              media: { ...current.media, ...next.media },
+              feed: {
+                ...next.feed,
+                posts: [
+                  ...new Map(
+                    [...current.feed.posts, ...next.feed.posts].map((post) => [
+                      post.id,
+                      post,
+                    ]),
+                  ).values(),
+                ],
+              },
+            }
+          : next,
+      );
       if (!initialized.current) {
         setBody(next.draft);
+        setSavedDraft(next.draft);
         setName(next.name);
         initialized.current = true;
       }
@@ -170,16 +238,22 @@ export function App({
     draftTimer.current = setTimeout(() => {
       draftQueue.current = draftQueue.current
         .catch(() => undefined)
-        .then(() => invoke("save_setting", { key: "draft", value: body }));
-      void draftQueue.current.catch((e) =>
-        setError(`Could not save draft: ${e}`),
-      );
+        .then(async () => {
+          await invoke("save_setting", { key: "draft", value: body });
+          setSavedDraft(body);
+          setFailedDraft(null);
+        });
+      void draftQueue.current.catch((e) => {
+        setFailedDraft(body);
+        setError(`Could not save draft: ${e}`);
+      });
     }, 350);
     return () => clearTimeout(draftTimer.current);
   }, [body, setError]);
 
   async function action(task: () => Promise<void>) {
-    if (busy) return;
+    if (pendingAction.current) return;
+    pendingAction.current = true;
     setBusy(true);
     setError("");
     setNotice("");
@@ -187,13 +261,27 @@ export function App({
       await task();
     } catch (e) {
       setError(String(e));
+      if (task === publish)
+        requestAnimationFrame(() =>
+          editor.current?.focus({ preventScroll: true }),
+        );
     } finally {
+      pendingAction.current = false;
       setBusy(false);
     }
   }
   async function publish() {
     clearTimeout(draftTimer.current);
-    await draftQueue.current;
+    // Flush the latest text so a fast, failed publish still leaves a saved draft.
+    draftQueue.current = draftQueue.current
+      .catch(() => undefined)
+      .then(async () => {
+        await invoke("save_setting", { key: "draft", value: body });
+        setSavedDraft(body);
+        setFailedDraft(null);
+      });
+    // The publish command can still save the signed file if draft saving fails.
+    await draftQueue.current.catch(() => setFailedDraft(body));
     const content = JSON.stringify({
       body,
       replyTo,
@@ -203,7 +291,7 @@ export function App({
     if (publishRequest.current.content !== content)
       publishRequest.current = { content, key: crypto.randomUUID() };
     const result = await invoke<{
-      post: { id: string };
+      post: Post;
       unresolved_mentions: string[];
     }>("publish", {
       body,
@@ -217,18 +305,48 @@ export function App({
     setAttachments([]);
     setReplyTo(null);
     setPreview(false);
-    await refresh();
+    setComposing(false);
+    setSavedDraft("");
+    // The native command has committed the signed file. Show it immediately;
+    // refreshing caches and delivering remote copies are separate operations.
+    ++snapshotRequest.current;
+    setData((current) =>
+      current
+        ? {
+            ...current,
+            draft: "",
+            feed: following
+              ? current.feed
+              : {
+                  ...current.feed,
+                  posts: [
+                    result.post,
+                    ...current.feed.posts.filter(
+                      (post) => post.id !== result.post.id,
+                    ),
+                  ],
+                },
+          }
+        : current,
+    );
+    void refresh().catch((error) =>
+      setError(`Post saved. Could not refresh the feed: ${error}`),
+    );
     setNotice(
       result.unresolved_mentions.length
         ? `Published locally. These Bluesky handles could not be verified and remain plain text: ${result.unresolved_mentions.join(", ")}.`
-        : "Published locally. Your post and attachments are ready to share with peers.",
+        : "Posted to MDT. Saved on this device and ready to share.",
     );
     if (destinations.length)
       void invoke<Array<{ status: string }>>("deliver_post", {
         id: result.post.id,
       })
-        .then(async (deliveries) => {
-          await refresh();
+        .then((deliveries) => {
+          void refresh().catch((error) =>
+            setError(
+              `Crossposts processed. Could not refresh the feed: ${error}`,
+            ),
+          );
           setNotice(
             deliveries.every((value) => value.status === "sent")
               ? "Published to your selected platforms."
@@ -344,7 +462,7 @@ export function App({
       <aside className="sidebar">
         <Button
           className="brand"
-          onClick={() => setView("feed")}
+          onClick={() => navigate("feed")}
           aria-label="MDT home"
         >
           MDT
@@ -357,7 +475,7 @@ export function App({
               aria-label={tab.label}
               className={`nav-item ${view === tab.view ? "active" : ""}`}
               aria-current={view === tab.view ? "page" : undefined}
-              onClick={() => setView(tab.view)}
+              onClick={() => navigate(tab.view)}
             >
               <Icon name={tab.icon} />
               <span>{tab.label}</span>
@@ -366,13 +484,9 @@ export function App({
         </nav>
         <Button
           variant="primary"
-          className={`write-button ${view === "vibe" ? "hide-in-vibe" : ""}`}
+          className={`write-button ${view === "vibe" ? "hide-in-vibe" : ""} ${view === "feed" && expanded ? "hide-while-writing" : ""}`}
           aria-label="Write a post"
-          onClick={() => {
-            setView("feed");
-            setPreview(false);
-            setTimeout(() => editor.current?.focus(), 0);
-          }}
+          onClick={() => compose()}
         >
           <Icon name="plus" /> <span>New post</span>
         </Button>
@@ -390,7 +504,7 @@ export function App({
                 : "Local mode"}
           </div>
         </div>
-        <Button className="profile-button" onClick={() => setView("profile")}>
+        <Button className="profile-button" onClick={() => navigate("profile")}>
           <Avatar name={data?.name || "M"} />
           <span>
             <strong>{data?.name || "Your identity"}</strong>
@@ -414,15 +528,43 @@ export function App({
                       : "Profile"}
             </h1>
           </div>
-          {view === "feed" ? (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => action(() => refresh())}
-            >
-              Refresh
-            </Button>
-          ) : null}
+          <div className="page-actions">
+            <QuickActions
+              actions={[
+                {
+                  id: "compose",
+                  label: "New post",
+                  detail: "Write in Markdown",
+                  keywords: ["write", "compose", "tweet"],
+                  run: () => compose(),
+                },
+                ...tabs.map((tab) => ({
+                  id: tab.view,
+                  label: tab.label,
+                  detail: "Go to",
+                  run: () => navigate(tab.view),
+                })),
+                {
+                  id: "import",
+                  label: "Import a document",
+                  detail: "MDT or bundle",
+                  keywords: ["file", "markdown"],
+                  run: () => {
+                    void action(importPost);
+                  },
+                },
+              ]}
+            />
+            {view === "feed" ? (
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => action(() => refresh())}
+              >
+                Refresh
+              </Button>
+            ) : null}
+          </div>
         </header>
         {view === "feed" ? (
           <>
@@ -441,14 +583,29 @@ export function App({
                 </SegmentedControlItem>
               </SegmentedControl>
             </div>
-            <section className="composer" aria-label="New post">
+            <section
+              className={`composer ${expanded ? "is-expanded" : "is-compact"}`}
+              aria-label="New post"
+              onKeyDown={(event) => {
+                if (
+                  (event.metaKey || event.ctrlKey) &&
+                  !event.altKey &&
+                  !event.shiftKey &&
+                  event.key === "Enter" &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  if (canPublish) void action(publish);
+                }
+              }}
+            >
               <div className="composer-heading">
                 <Avatar name={data?.name || "M"} />
                 <strong>
-                  {articleMode ? "Write an article" : "What’s on your mind?"}
+                  {articleMode ? "Write an article" : data?.name || "You"}
                 </strong>
-                <span className="pill">Public post</span>
-                {!body.trim() ? (
+                <span className="composer-audience">Public post</span>
+                {expanded && !body.trim() ? (
                   <Button
                     variant="ghost"
                     disabled={busy}
@@ -471,7 +628,7 @@ export function App({
                 value={preview ? "preview" : "write"}
                 onValueChange={(value) => setPreview(value === "preview")}
               >
-                <div className="editor-tabs">
+                <div className="editor-tabs" hidden={!expanded}>
                   <TabsList aria-label="Post editor">
                     <TabsTab value="write">Write</TabsTab>
                     <TabsTab value="preview">Preview</TabsTab>
@@ -488,7 +645,17 @@ export function App({
                     value={body}
                     disabled={busy}
                     onValueChange={setBody}
-                    placeholder={"Write a post in Markdown…"}
+                    onFocus={() => setComposing(true)}
+                    onBlur={(event) => {
+                      if (
+                        !event.currentTarget
+                          .closest(".composer")
+                          ?.contains(event.relatedTarget)
+                      )
+                        setComposing(false);
+                    }}
+                    placeholder="What’s on your mind?"
+                    rows={expanded ? 4 : 2}
                   />
                 </TabsPanel>
                 <TabsPanel value="preview" className="preview">
@@ -520,44 +687,49 @@ export function App({
                   ))}
                 </ul>
               ) : null}
-              <CrosspostOptions
-                body={body}
-                attachments={attachments}
-                destinations={destinations}
-                onChange={setDestinations}
-                onValid={setCrosspostValid}
-                refreshKey={data}
-                disabled={busy}
-                onConnect={() => setView("profile")}
-              />
-              <div className="composer-footer">
-                <Button
-                  variant="ghost"
-                  disabled={busy || !data}
-                  onClick={() => action(attachFiles)}
-                >
-                  <Icon name="plus" /> Attach media
-                </Button>
-                <span className={bytes > 262144 ? "danger" : "muted"}>
-                  {size(bytes)} / 256 KiB
-                </span>
-                <Button
-                  variant="primary"
-                  disabled={
-                    busy ||
-                    !data ||
-                    !crosspostValid ||
-                    (!body.trim() && !attachments.length) ||
-                    bytes > 262144
-                  }
-                  pendingAnnouncement="Publishing post"
-                  onClick={() => action(publish)}
-                >
-                  {destinations.length
-                    ? `Publish to ${destinations.length + 1} platforms`
-                    : "Publish"}{" "}
-                  <Icon name="arrow" />
-                </Button>
+              <div hidden={!expanded} className="composer-tools">
+                <CrosspostOptions
+                  body={body}
+                  attachments={attachments}
+                  destinations={destinations}
+                  onChange={setDestinations}
+                  onValid={setCrosspostValid}
+                  refreshKey={data}
+                  disabled={busy}
+                  onConnect={() => navigate("profile")}
+                />
+                <div className="composer-footer">
+                  <Button
+                    variant="ghost"
+                    disabled={busy || !data}
+                    onClick={() => action(attachFiles)}
+                  >
+                    <Icon name="plus" /> Attach media
+                  </Button>
+                  <span className="draft-status" role="status">
+                    {bytes > 240000
+                      ? `${size(bytes)} / 256 KiB`
+                      : body
+                        ? failedDraft === body
+                          ? "Text not saved"
+                          : savedDraft === body
+                            ? "Text saved"
+                            : "Saving text…"
+                        : "Markdown supported"}
+                  </span>
+                  <Button
+                    variant="primary"
+                    disabled={!canPublish}
+                    title="Publish (⌘/Ctrl + Enter)"
+                    pendingAnnouncement="Publishing post"
+                    onClick={() => action(publish)}
+                  >
+                    {destinations.length
+                      ? `Publish to ${destinations.length + 1} platforms`
+                      : "Publish"}{" "}
+                    <Icon name="arrow" />
+                  </Button>
+                </div>
               </div>
             </section>
             {lastCrosspost && (
@@ -575,9 +747,6 @@ export function App({
                       <Avatar name={post.metadata.name} />
                       <div>
                         <strong>{post.metadata.name}</strong>
-                        <span className="post-key" title={post.metadata.author}>
-                          {short(post.metadata.author)}
-                        </span>
                       </div>
                       <time
                         dateTime={new Date(
@@ -614,11 +783,6 @@ export function App({
                       body={post.body}
                       attachments={post.metadata.attachments}
                       media={mediaUrls}
-                    />
-                    <Revisions
-                      post={post}
-                      author={data.author}
-                      onSaved={() => refresh()}
                     />
                     {post.metadata.attachments.map((a) => (
                       <div className="media-item" key={a.hash}>
@@ -670,56 +834,33 @@ export function App({
                         </div>
                       </div>
                     ))}
-                    <div className="post-footer">
-                      <Button
-                        variant="ghost"
-                        onClick={() => {
-                          setReplyTo(post.id);
-                          setPreview(false);
-                          setTimeout(() => editor.current?.focus(), 0);
-                          window.scrollTo({ top: 0, behavior: "smooth" });
-                        }}
-                      >
+                    <PostActions
+                      post={post}
+                      author={data.author}
+                      following={data.contacts.some(
+                        (contact) => contact.author === post.metadata.author,
+                      )}
+                      disabled={busy}
+                      onExport={() => action(() => exportPost(post))}
+                      onFollow={() =>
+                        action(async () => {
+                          await invoke("follow", {
+                            author: post.metadata.author,
+                            name: post.metadata.name,
+                            enabled: !data.contacts.some(
+                              (contact) =>
+                                contact.author === post.metadata.author,
+                            ),
+                          });
+                          await refresh();
+                        })
+                      }
+                      onSaved={() => refresh()}
+                    >
+                      <Button variant="ghost" onClick={() => compose(post.id)}>
                         <Icon name="reply" /> Reply
                       </Button>
-                      <Button
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => action(() => exportPost(post))}
-                      >
-                        <Icon name="file" /> Export
-                      </Button>
-                      {post.metadata.author !== data.author ? (
-                        <Button
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={() =>
-                            action(async () => {
-                              await invoke("follow", {
-                                author: post.metadata.author,
-                                name: post.metadata.name,
-                                enabled: !data.contacts.some(
-                                  (c) => c.author === post.metadata.author,
-                                ),
-                              });
-                              await refresh();
-                            })
-                          }
-                        >
-                          {data.contacts.some(
-                            (c) => c.author === post.metadata.author,
-                          )
-                            ? "Unfollow"
-                            : "Follow"}
-                        </Button>
-                      ) : null}
-                      <span
-                        className="verified"
-                        title="The signature verifies this key signed the content. It does not verify the real-world identity or factual truth of the post."
-                      >
-                        <Icon name="check" /> Signature verified
-                      </span>
-                    </div>
+                    </PostActions>
                   </article>
                 ))
               ) : (
@@ -732,7 +873,7 @@ export function App({
                   </p>
                   <Button
                     variant="secondary"
-                    onClick={() => setView("network")}
+                    onClick={() => navigate("network")}
                   >
                     Connect a peer <Icon name="arrow" />
                   </Button>
@@ -765,80 +906,88 @@ export function App({
               onNotice={setNotice}
             />
             <Seeding />
-            <h2>A direct line to your people.</h2>
-            <p>
-              Exchange a peer ticket to sync public posts and their attachments.
-              Sharing follows your device’s seeding policy.
-            </p>
-            <Field>
-              <FieldLabel>A friend’s peer ticket</FieldLabel>
-              <Textarea
-                id="peer"
-                className="ticket-input"
-                placeholder="mdt1:…"
-                value={peer}
-                onValueChange={setPeer}
-              />
-            </Field>
-            <Button
-              variant="primary"
-              disabled={busy || !peer.trim()}
-              onClick={() =>
-                action(async () => {
-                  const result = await invoke<{
-                    received: number;
-                    media_received: number;
-                    media_pending: number;
-                    caught_up: boolean;
-                  }>("sync_peer", { ticket: peer });
-                  await refresh();
-                  setNotice(
-                    `Received ${result.received} posts and ${result.media_received} files. ${result.media_pending ? `${result.media_pending} files still need a peer with a copy.` : "Media is up to date."} ${result.caught_up ? "" : "Sync again to continue older history."}`,
-                  );
-                })
-              }
-            >
-              Sync with peer <Icon name="arrow" />
-            </Button>
-            <Separator />
-            <h3>Your peer ticket</h3>
-            <p>
-              When seeding is active, anyone with your ticket can request the
-              public posts and media you hold.
-            </p>
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                action(async () =>
-                  setTicket(await invoke<string>("peer_ticket")),
-                )
-              }
-            >
-              {ticket ? "Refresh ticket" : "Start peer sharing"}
-            </Button>
-            {ticket ? (
-              <>
-                <Textarea
-                  className="ticket-output"
-                  aria-label="Your peer ticket"
-                  value={ticket}
-                  readOnly
-                  onFocus={(e) => e.target.select()}
-                />
+            <details className="advanced-connection">
+              <summary>
+                Connect directly with a peer{" "}
+                <span>Exchange a ticket without a tracker</span>
+              </summary>
+              <div className="advanced-connection-body">
+                <h2>A direct line to your people.</h2>
+                <p>
+                  Exchange a peer ticket to sync public posts and their
+                  attachments. Sharing follows your device’s seeding policy.
+                </p>
+                <Field>
+                  <FieldLabel>A friend’s peer ticket</FieldLabel>
+                  <Textarea
+                    id="peer"
+                    className="ticket-input"
+                    placeholder="mdt1:…"
+                    value={peer}
+                    onValueChange={setPeer}
+                  />
+                </Field>
                 <Button
-                  variant="ghost"
+                  variant="primary"
+                  disabled={busy || !peer.trim()}
                   onClick={() =>
                     action(async () => {
-                      await navigator.clipboard.writeText(ticket);
-                      setNotice("Peer ticket copied.");
+                      const result = await invoke<{
+                        received: number;
+                        media_received: number;
+                        media_pending: number;
+                        caught_up: boolean;
+                      }>("sync_peer", { ticket: peer });
+                      await refresh();
+                      setNotice(
+                        `Received ${result.received} posts and ${result.media_received} files. ${result.media_pending ? `${result.media_pending} files still need a peer with a copy.` : "Media is up to date."} ${result.caught_up ? "" : "Sync again to continue older history."}`,
+                      );
                     })
                   }
                 >
-                  Copy ticket
+                  Sync with peer <Icon name="arrow" />
                 </Button>
-              </>
-            ) : null}
+                <Separator />
+                <h3>Your peer ticket</h3>
+                <p>
+                  When seeding is active, anyone with your ticket can request
+                  the public posts and media you hold.
+                </p>
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    action(async () =>
+                      setTicket(await invoke<string>("peer_ticket")),
+                    )
+                  }
+                >
+                  {ticket ? "Refresh ticket" : "Start peer sharing"}
+                </Button>
+                {ticket ? (
+                  <>
+                    <Textarea
+                      className="ticket-output"
+                      aria-label="Your peer ticket"
+                      value={ticket}
+                      readOnly
+                      onFocus={(e) => e.target.select()}
+                    />
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        action(async () => {
+                          await navigator.clipboard.writeText(ticket);
+                          setNotice("Peer ticket copied.");
+                        })
+                      }
+                    >
+                      Copy ticket
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            </details>
           </section>
         ) : null}
 

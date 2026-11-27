@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Textarea } from "./components/ui";
 import type { Post } from "./types";
@@ -32,12 +32,14 @@ export function Revisions({
   post,
   author,
   onSaved,
+  initiallyOpen = false,
 }: {
   post: Post;
   author: string;
   onSaved: () => Promise<void>;
+  initiallyOpen?: boolean;
 }) {
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(initiallyOpen);
   const [history, setHistory] = useState<History>();
   const [selected, setSelected] = useState<Post>(post);
   const [body, setBody] = useState(post.body);
@@ -49,6 +51,29 @@ export function Revisions({
   const [reason, setReason] = useState("");
   const pending = useRef(false);
   const retry = useRef({ content: "", key: "" });
+  useEffect(() => {
+    if (!initiallyOpen) return;
+    let active = true;
+    setBusy(true);
+    void request<History>({
+      method: "history",
+      id: post.id,
+      include_private: true,
+      after: null,
+    })
+      .then((next) => {
+        if (active) setHistory(next);
+      })
+      .catch((error) => {
+        if (active) setError(String(error));
+      })
+      .finally(() => {
+        if (active) setBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initiallyOpen, post.id]);
   async function run(work: () => Promise<void>) {
     if (pending.current) return;
     pending.current = true;

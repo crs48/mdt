@@ -108,31 +108,40 @@ export function Discovery({
         Match your imported followers, following, and contacts’ public social
         profiles to verified MDT accounts.
       </p>
-      <Field>
-        <FieldLabel>Tracker</FieldLabel>
-        <Input
-          value={url}
-          onValueChange={setUrl}
-          placeholder="https://mdt.sh"
-          disabled={busy || state?.busy}
-        />
-      </Field>
-      <label>
-        <input
-          type="checkbox"
-          checked={cache}
-          onChange={(event) => setCache(event.target.checked)}
-        />{" "}
-        Keep my public posts and media available while I’m offline
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={sync}
-          onChange={(event) => setSync(event.target.checked)}
-        />{" "}
-        Follow and download people I already follow
-      </label>
+      <details className="discovery-settings">
+        <summary>
+          Discovery settings{" "}
+          <span>
+            {cache ? "Public copies on" : "Public copies off"} ·{" "}
+            {sync ? "Auto-follow on" : "Auto-follow off"}
+          </span>
+        </summary>
+        <Field>
+          <FieldLabel>Tracker</FieldLabel>
+          <Input
+            value={url}
+            onValueChange={setUrl}
+            placeholder="https://mdt.sh"
+            disabled={busy || state?.busy}
+          />
+        </Field>
+        <label>
+          <input
+            type="checkbox"
+            checked={cache}
+            onChange={(event) => setCache(event.target.checked)}
+          />{" "}
+          Keep my public posts and media available while I’m offline
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={sync}
+            onChange={(event) => setSync(event.target.checked)}
+          />{" "}
+          Follow and download people I already follow
+        </label>
+      </details>
       <p className="small muted">
         Your public profile and peer location are indexed. Email addresses and
         phone numbers stay on this device.
@@ -154,7 +163,13 @@ export function Discovery({
             })
           }
         >
-          {state?.config.enabled ? "Save and discover" : "Enable discovery"}
+          {state?.config.enabled
+            ? state.config.url !== url.trim().replace(/\/$/, "") ||
+              state.config.cache_posts !== cache ||
+              state.config.sync_connections !== sync
+              ? "Save and find people"
+              : "Find people"
+            : "Enable discovery"}
         </Button>
         {state?.config.enabled && (
           <Button

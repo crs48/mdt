@@ -1,0 +1,133 @@
+import { useRef, useState } from "react";
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@ui-sdk/react/command";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogShortcut,
+  DialogTitle,
+  DialogTrigger,
+} from "@ui-sdk/react/dialog";
+
+export type QuickAction = {
+  id: string;
+  label: string;
+  keywords?: string[];
+  detail: string;
+  run: () => void;
+};
+
+export function QuickActions({ actions }: { actions: QuickAction[] }) {
+  const [open, setOpen] = useState(false);
+  const [session, setSession] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const chosenAction = useRef<(() => void) | undefined>(undefined);
+  const restoreFocus = useRef(true);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          restoreFocus.current = true;
+          setSession((value) => value + 1);
+          returnFocus.current =
+            document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null;
+        }
+        setOpen(next);
+      }}
+      onOpenChangeComplete={(visible) => {
+        if (visible) return;
+        const run = chosenAction.current;
+        chosenAction.current = undefined;
+        if (run) requestAnimationFrame(run);
+      }}
+    >
+      <DialogTrigger
+        className="ui-button quick-actions-trigger"
+        shortcut="mod+k"
+      >
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          aria-hidden="true"
+        >
+          <circle cx="10.5" cy="10.5" r="6.5" />
+          <path d="m16 16 5 5" />
+        </svg>
+        <span>Quick actions</span>
+        <DialogShortcut className="key-hint" />
+      </DialogTrigger>
+      <DialogContent
+        className="quick-actions-dialog"
+        initialFocus={() => input.current}
+        finalFocus={restoreFocus.current ? () => returnFocus.current : "none"}
+      >
+        <div className="quick-actions-heading">
+          <DialogTitle>Quick actions</DialogTitle>
+          <DialogClose
+            className="ui-button text-button"
+            aria-label="Close quick actions"
+          >
+            Esc
+          </DialogClose>
+        </div>
+        <DialogDescription className="sr-only">
+          Find a page or action. Use the arrow keys to choose and Enter to open.
+        </DialogDescription>
+        <Command
+          key={session}
+          autoHighlight
+          onAction={(id) => {
+            // Run after dismissal so dialog focus restoration cannot steal focus
+            // from the editor (or a native file picker) opened by the action.
+            chosenAction.current = actions.find((item) => item.id === id)?.run;
+            restoreFocus.current = false;
+            setOpen(false);
+          }}
+        >
+          <CommandInput
+            ref={input}
+            className="quick-actions-input"
+            aria-label="Find an action"
+            placeholder="Where do you want to go?"
+          />
+          <CommandEmpty className="quick-actions-empty">
+            No matching actions. Try “post” or “network”.
+          </CommandEmpty>
+          <CommandList className="quick-actions-list">
+            {actions.map((action) => (
+              <CommandItem
+                key={action.id}
+                value={action.id}
+                label={action.label}
+                keywords={action.keywords}
+                className="quick-action"
+              >
+                <span>{action.label}</span>
+                <small>{action.detail}</small>
+              </CommandItem>
+            ))}
+          </CommandList>
+        </Command>
+        <div className="quick-actions-footer">
+          <span>↑ ↓ to move</span>
+          <span>↵ to open</span>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

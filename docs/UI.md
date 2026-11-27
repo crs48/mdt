@@ -44,3 +44,49 @@ composer, and compact post rows with an avatar gutter. Mobile uses a sticky page
 header, fixed bottom navigation, and a black compose button above the safe area.
 Use the existing functional reply/export/follow actions; do not add fake like or
 repost controls solely to resemble another network.
+
+## Interaction polish
+
+The reference is the [Linear design conversation](https://www.youtube.com/watch?v=icRjQePEa_A),
+particularly intentional defaults (02:36), keyboard-friendly pickers (10:23),
+and immediate local interactions (14:56). Linear's
+[UI redesign notes](https://linear.app/now/how-we-redesigned-the-linear-ui)
+also emphasize reducing noise and testing complete views. Apply these principles
+to MDT's social timeline; retain the familiar feed and monochrome appearance.
+
+- The empty composer is compact. Focusing it reveals Markdown preview, attachments,
+  and publishing. Draft text, reply context, attachments, and destinations survive
+  tab navigation within the running app. Only draft **text** is persisted across
+  app restarts; the save indicator says “Text saved” accordingly.
+- The destination summary always names selected platforms when composing. Expand
+  it to choose accounts. Validation issues and X's paid API notice remain visible
+  even when those choices are collapsed. Do not silently enable crossposting.
+- Quick actions opens with Command/Ctrl+K or the header button. Each opening starts
+  fresh; typing filters actions, arrows move selection, Enter runs it, and Escape
+  returns focus. This searches available actions, not network content.
+- Command/Ctrl+Enter publishes from the composer. Wait for the signed local file
+  to commit before showing success. Peer availability and remote crosspost results
+  are separate. A cache refresh error must never imply that publication failed.
+- Keep reply visible on post rows. The more menu contains export, follow/unfollow,
+  and details/history, including revisions and withdrawals. Signatures prove the
+  signing key, not identity or factual truth; retain that explanation in details.
+- Returning to a tab restores its scroll position. Older posts append without
+  replacing earlier pages. Heavy Markdown rendering stays lazy, with a wrapped,
+  readable text fallback while it loads.
+- Discovery settings and direct peer tickets expand on demand. Keep sharing
+  status and the selected discovery defaults visible. Mobile sharing restrictions
+  still apply regardless of how a view is arranged.
+- Use motion only to clarify a transition, with reduced-motion support. Do not
+  delay routine interactions for decorative effects.
+
+```mermaid
+flowchart LR
+  Read[Read the feed] --> Focus[Focus composer]
+  Focus --> Write[Write and choose destinations]
+  Write --> Commit[Sign and save MDT file]
+  Commit --> Show[Show confirmed local post]
+  Commit --> Deliver[Deliver to selected accounts]
+  Deliver --> Receipt[Show each delivery result]
+  Read --> Actions[Quick actions or post menu]
+  Actions --> Context[Open details without losing context]
+```

@@ -40,6 +40,7 @@ export function CrosspostOptions({
   const [accounts, setAccounts] = useState<Record<string, { handle: string }>>(
     {},
   );
+  const [expanded, setExpanded] = useState(false);
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [error, setError] = useState("");
   const connected = ["bluesky", "x"].filter((platform) => accounts[platform]);
@@ -102,67 +103,94 @@ export function CrosspostOptions({
   }, [body, attachments, destinations, onValid, accounts]);
   return (
     <div className="crossposting">
-      <fieldset disabled={disabled}>
-        <legend>Post to</legend>
-        <span className="pill">MDT · always on</span>
-        {(["bluesky", "x"] as const).map((platform) => (
-          <label
-            className="destination-toggle"
-            key={platform}
-            title={
-              accounts[platform]
-                ? `@${accounts[platform].handle}`
-                : "Connect this account in Profile"
-            }
-          >
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label={`Post to ${platform === "bluesky" ? "Bluesky" : "X"}`}
-              checked={destinations.includes(platform)}
-              disabled={!accounts[platform] && !destinations.includes(platform)}
-              onChange={(event) =>
-                onChange(
-                  event.target.checked
-                    ? [...destinations, platform]
-                    : destinations.filter((value) => value !== platform),
-                )
-              }
-            />
-            <span>
-              {platform === "bluesky" ? "Bluesky" : "X"}
-              <small>
-                {accounts[platform]
-                  ? `@${accounts[platform].handle}`
-                  : "Not connected"}
-              </small>
-            </span>
-          </label>
-        ))}
-        {connected.length > 1 && (
-          <Button
-            variant="ghost"
-            onClick={() =>
-              onChange(
-                connected.every((platform) => destinations.includes(platform))
-                  ? []
-                  : connected,
-              )
-            }
-          >
-            {connected.every((platform) => destinations.includes(platform))
-              ? "MDT only"
-              : "Select all connected"}
-          </Button>
-        )}
-        <Button variant="ghost" onClick={onConnect}>
-          Connect accounts
-        </Button>
-      </fieldset>
-      <p className="small muted">
-        One publish, separate delivery results for each account. Substack import
-        is supported; automatic Substack publishing is not available.
-      </p>
+      <Button
+        variant="ghost"
+        className="destination-summary"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <span>
+          Post to{" "}
+          <strong>
+            {[
+              "MDT",
+              ...destinations.map((platform) =>
+                platform === "x" ? "X" : "Bluesky",
+              ),
+            ].join(" + ")}
+          </strong>
+        </span>
+        <span aria-hidden="true">{expanded ? "−" : "+"}</span>
+      </Button>
+      {expanded && (
+        <div className="destination-settings">
+          <fieldset disabled={disabled}>
+            <legend>Post to</legend>
+            <span className="pill">MDT · always on</span>
+            {(["bluesky", "x"] as const).map((platform) => (
+              <label
+                className="destination-toggle"
+                key={platform}
+                title={
+                  accounts[platform]
+                    ? `@${accounts[platform].handle}`
+                    : "Connect this account in Profile"
+                }
+              >
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label={`Post to ${platform === "bluesky" ? "Bluesky" : "X"}`}
+                  checked={destinations.includes(platform)}
+                  disabled={
+                    !accounts[platform] && !destinations.includes(platform)
+                  }
+                  onChange={(event) =>
+                    onChange(
+                      event.target.checked
+                        ? [...destinations, platform]
+                        : destinations.filter((value) => value !== platform),
+                    )
+                  }
+                />
+                <span>
+                  {platform === "bluesky" ? "Bluesky" : "X"}
+                  <small>
+                    {accounts[platform]
+                      ? `@${accounts[platform].handle}`
+                      : "Not connected"}
+                  </small>
+                </span>
+              </label>
+            ))}
+            {connected.length > 1 && (
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  onChange(
+                    connected.every((platform) =>
+                      destinations.includes(platform),
+                    )
+                      ? []
+                      : connected,
+                  )
+                }
+              >
+                {connected.every((platform) => destinations.includes(platform))
+                  ? "MDT only"
+                  : "Select all connected"}
+              </Button>
+            )}
+            <Button variant="ghost" onClick={onConnect}>
+              Connect accounts
+            </Button>
+          </fieldset>
+          <p className="small muted">
+            One publish, separate delivery results for each account. Substack
+            import is supported; automatic Substack publishing is not available.
+          </p>
+        </div>
+      )}
       {destinations.includes("x") && (
         <p className="small muted">
           X posting uses paid API credits; posts with links have a higher rate.{" "}
