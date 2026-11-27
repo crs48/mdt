@@ -1,4 +1,4 @@
-# MDT: Markdown Tweet, xNet reuse, and native clients
+# MDT: a fresh, fast peer-to-peer Markdown social app
 
 **Research date:** November 26, 2026 (America/Los_Angeles).
 
@@ -7,7 +7,10 @@
 **Confirmed product direction:** public posts, readable by everyone, like Twitter;
 mobile and desktop applications; Markdown with Mermaid diagrams and LaTeX math;
 MDX as a possible later extension; peer-to-peer sharing;
-Twitter/X or Bluesky sign-in with automatic import of existing post history.
+Twitter/X or Bluesky sign-in with automatic import of existing post history;
+one composer that can publish to MDT, X, and Bluesky; a fresh implementation with
+performance as a primary requirement; portable author signatures; owned domains
+`mdt.sh` and `mdtweet.com` for the public app and hosted peer discovery.
 
 ## 🎯 Problem and recommendation
 
@@ -20,16 +23,17 @@ The first visit should already feel inhabited: sign in with Twitter/X or Bluesky
 and watch existing posts populate a dated history. Both providers are initial
 product requirements. Import completeness is bounded by what each source exposes.
 
-**Start by testing a small Rust core with Tauri 2 on desktop and mobile.** Tauri
-mobile is a first-class candidate here, not just a desktop fallback. It can retain
-the Rust/React division already present in xNet and avoid adding a separate Expo
-binding layer. Web rendering also makes Mermaid and KaTeX integration more direct.
-Keep GPUI as a desktop alternative and Expo as a mobile alternative
-if the editing and platform-integration experiments favor them. This is an
-engineering recommendation, not a measured performance result.
+**Build a fresh, small Rust core and select the clients through measurement.**
+Use focused upstream libraries for networking, cryptography, storage, and OAuth.
+MDT owns its data model, protocol, storage schema, and client contracts. No xNet
+crate, copied application shell, or compatibility requirement is part of the plan.
+The xNet observations below are research context, not an extraction backlog.
 
-The strongest xNet reuse is its current signed-public-post and replication code.
-Its older universal CRDT platform is much broader than this product needs.
+Tauri desktop/mobile is a useful first experiment for shared Markdown, Mermaid,
+and KaTeX rendering. A focused GPUI desktop comparison should measure the same
+composer and feed workload before a final shell decision. Expo remains a mobile
+candidate if the device experience warrants its native binding work. None is
+assumed to be fastest simply because of its language or rendering model.
 
 The first demonstration should prove **offline composition → durable local publish
 → phone/desktop exchange → author disconnects → another peer serves the post**.
@@ -51,23 +55,23 @@ Electron/TypeScript SDK from the active tree. The remaining local `apps/expo`
 generated files are not a maintained mobile application in that tree. Its older
 Expo source remains in the legacy tag. [Transition record][x-transition]
 
-### What to reuse from current xNet
+### Lessons from current xNet
 
-| Existing implementation | Evidence | MDT use and adaptation |
+| Existing implementation | Evidence | Lesson for MDT's new implementation |
 | --- | --- | --- |
-| Rust library independent of Tauri | `crates/network/Cargo.toml`, `lib.rs` | Extract a small domain library; the existing crate also includes rooms, media, moderation, HTTP services, and tracker policy. It is not a minimal SDK. |
-| iroh endpoint and peer requests | `peer.rs`, `model.rs` | Reuse connection setup and bounded exchange patterns. The inspected workspace pins iroh `1.4.1`. Give MDT its own protocol identifier. |
-| Signed public posts and replies | `model.rs`, `peer.rs::publish_post` | Reuse verification and bounds concepts. Current posts are plain strings capped at 280 characters, not Markdown documents. |
-| SQLite copies and follow subscriptions | `replication.rs` | Closest match: follow an author, retain signed posts, fetch from available providers, and serve copies. |
-| Signed versioned profiles and local feeds | `profiles.rs`, `docs/people.md` | Reuse monotonic profile updates, paginated cached feeds, and explicit stale/error states. |
-| Storage budgets and moderation | `replication.rs`, `moderation.rs` | Adapt bounded retention and local blocking for public participation. |
-| Tauri commands and React UI | `apps/desktop/src-tauri`, `apps/desktop/ui` | Useful shell and interaction reference. Build a smaller responsive MDT client. |
+| Rust library independent of Tauri | `crates/network/Cargo.toml`, `lib.rs` | Keep the new domain core small and independent of its clients. |
+| iroh endpoint and peer requests | `peer.rs`, `model.rs` | Evaluate upstream iroh directly; give MDT its own protocol identifier and exchange design. |
+| Signed public posts and replies | `model.rs`, `peer.rs::publish_post` | Authorship verification matters; the old plain-text, 280-character model is not MDT's model. |
+| SQLite copies and follow subscriptions | `replication.rs` | Signed copies can outlive the author's connection; design and measure new selective replication. |
+| Signed versioned profiles and local feeds | `profiles.rs`, `docs/people.md` | Define stale/conflicting profile behavior and paginate local feeds. |
+| Storage budgets and moderation | `replication.rs`, `moderation.rs` | Bound storage, bandwidth, and processing per peer. |
+| Tauri commands and React UI | `apps/desktop/src-tauri`, `apps/desktop/ui` | Preserve a narrow client/core boundary; choose the UI on its own merits. |
 
 Sources: [network crate][x-crate], [signed models][x-model], [peer implementation][x-peer],
 [replication][x-replication], [profiles][x-profiles], [following behavior][x-people],
 [moderation][x-moderation], [desktop shell][x-shell].
 
-Four differences prevent simply renaming xNet:
+Four observed constraints inform the new design:
 
 1. **Publication is not offline first.** `publish_post` awaits announcement before
    storing the post in the published queue. MDT should commit the post and outbox
@@ -103,18 +107,17 @@ The archived [Expo demo][x-expo] used Expo SDK 52, SQLite, SecureStore, and the 
 Reuse lessons about navigation and local persistence, not its dependency graph
 or an assumption that it contains a working native iroh bridge.
 
-Do not carry over the retired generic node store, Yjs collaboration layer, entire
-social-import framework, or private-room protocol. Do extract the focused X archive
-parsing and provenance patterns now that history import is an initial requirement.
 The archived [X importer][x-importer] handles tweets, replies, long-form note tweets,
 source IDs, and URL entities. It also handles unrelated private archive buckets;
 MDT should import only the requested post/profile data. Its public-bucket labels
-must not be treated as proof that an account's tweets were public.
+must not be treated as proof that an account's tweets were public. Use these as
+cases to cover in a fresh importer, not code to transplant.
 
 The current xNet desktop already implements Bluesky OAuth through Jacquard, with
 issuer/subject checks, PKCE, DPoP, and ephemeral tokens. Its identity-only flow
-does not import historical posts. Reuse it as a starting point, then adapt native
-callbacks and add the importer. [xNet identity boundaries][x-identity]
+does not import historical posts. Implement MDT's provider flow against maintained
+OAuth libraries and provider specifications, with its own callbacks and tests.
+[xNet identity boundaries][x-identity]
 
 ## Social sign-in and automatic history
 
@@ -218,6 +221,139 @@ DMs, private account fields, and unrelated ZIP contents must not enter the publi
 replication pipeline. This sharing default remains a product recommendation;
 the user's confirmed requirement is automatic history import.
 
+## Write once, publish to selected platforms
+
+The composer has visible destination controls for **MDT**, **X**, and **Bluesky**.
+After accounts are connected and publishing permission is granted, remember the
+user's selection. Pressing Post queues all selected destinations without another
+confirmation for an ordinary post. Let the user inspect the per-platform text
+and attachment previews in the composer and override them where necessary.
+Historical imports do not trigger cross-posting.
+
+### Provider capabilities
+
+X publishes through `POST /2/tweets` in user context. Add `tweet.write` when the
+user enables X publishing; keep read and refresh permissions for history and
+session continuity. The create-post documentation distinguishes ordinary text
+limits from Premium accounts, and X uses weighted character counting. Validate
+the actual destination payload and supported account capabilities rather than
+counting Markdown source characters. API usage remains subject to the configured
+credit budget. [Create post][x-create], [OAuth scopes][x-oauth],
+[character counting][x-count], [pricing][x-pricing]
+
+Bluesky posts are `app.bsky.feed.post` records created on the account's PDS using
+`com.atproto.repo.createRecord`, which returns a URI and CID. Request post-creation
+permission when publishing is enabled, such as
+`repo:app.bsky.feed.post?action=create`, with the separate blob permissions needed
+if image upload is supported. Identity-only login is not authorization to publish.
+Use the provider's maintained post schema and rich-text tooling to validate text,
+facets, mentions, and embeds. [Create-record schema][bsky-create],
+[AT Protocol permissions][bsky-permissions]
+
+### Adapt presentation explicitly
+
+| MDT content | X / Bluesky representation |
+| --- | --- |
+| Short prose | Readable plain text; native link/mention structures where supported |
+| Long Markdown | User-edited short version, explicitly selected thread, or excerpt plus public link |
+| Mermaid diagram | Locally rendered image with alt text and an optional source link |
+| LaTeX equation | Readable text when suitable, otherwise an image with an accessible description |
+| Reply | Platform reply only when a verified parent mapping exists; otherwise show the proposed link/context |
+
+Keep the complete Markdown source on MDT. Render media before queueing its target
+payload, preserve the exact preview that was accepted, and show upload/size limits.
+Never silently truncate or create a thread. If using an excerpt link, a reachable
+HTTPS post viewer must exist; an `mdt://` link alone does not provide a web preview.
+Use the owned domains for a public viewer and short links, backed by verified public
+copies as described below. Text publishing can ship before that gateway and
+automatic diagram-image export, with unsupported transformations clearly requiring
+a valid edited external version in the composer.
+
+### Durable, independent delivery
+
+Atomically save the canonical signed document and one durable job per selected
+destination/account. Each job stores its operation ID, frozen payload/media hashes,
+attempt status, and provider receipt. The local UI returns after that commit;
+network requests run independently with bounded concurrency.
+
+```mermaid
+flowchart TD
+  P[Post with destination selection] --> V[Validate destination previews]
+  V --> T[Commit signed document and destination jobs]
+  T --> M[MDT peer replication]
+  T --> X[X publishing adapter]
+  T --> B[Bluesky publishing adapter]
+  M --> MS[Peer replication status]
+  X --> XS[X post ID or actionable failure]
+  B --> BS[Bluesky URI and CID or actionable failure]
+```
+
+Use states such as `queued`, `sending`, `published`, `retryable`, `needs_auth`,
+`rejected`, and `outcome_unknown`. An X failure must not erase the local document
+or undo a successful Bluesky publication. Retry only affected jobs; respect rate
+limits and backoff. Store destination IDs so later imports link to the existing
+MDT post and never create a publish/import loop. Edits and deletions across
+platforms are separate explicit operations with their own outcomes.
+
+Do not promise exactly-once creation across arbitrary provider timeouts. Generate
+and persist a Bluesky record key before sending; after an ambiguous response,
+fetch that exact record and compare its contents before retrying. X's documented
+create endpoint does not establish a client idempotency-key contract: retain an
+unknown outcome for reconciliation instead of blindly repeating the request.
+An unreconciled job needs a visible user decision before a potentially duplicating
+retry. Provider OAuth credentials stay in native secure storage and never enter
+Markdown exports, peer replication, or destination receipts.
+
+## Performance as a measured product requirement
+
+Keep typing, scrolling, saving, and reading local. Neither history import,
+signature verification, peer catch-up, diagram rendering, nor provider publication
+may block the interaction thread. Use pure transforms for document validation and
+platform adaptation, with effects handled by bounded workers.
+
+Start with these **provisional engineering targets**, not achieved measurements:
+
+| Path | Initial target | Measurement boundary |
+| --- | --- | --- |
+| Composer input | p95 input-to-visible-change under 50 ms | Physical device input, including a busy import/sync workload |
+| Feed scrolling | p95 application frame work within 16.7 ms for a 60 Hz target | Same mixed-content feed and viewport on each shell |
+| Local post save | p95 under 100 ms | Validation/signing plus durable document/outbox transaction; network excluded |
+| Cached feed page | p95 under 50 ms for 50 entries | Indexed query and decode from a 100,000-post store; report cold and warm separately |
+| Offline cold launch | Interactive cached feed within 1 s desktop / 2 s mobile | Release build on named reference devices; no synchronous provider calls |
+| Warm LAN delivery | p95 under 250 ms for a 1 KiB post | Existing connection, signing/validation and durable receipt; no internet latency claim |
+| Large local-network catch-up | 10,000 1 KiB posts in under 10 s | Controlled LAN, signatures checked, bounded batches, durable writes; report CPU/peak memory |
+
+Record reference hardware, OS, build revision, dataset seed, compiler settings,
+connection state, sample count, and p50/p95/p99. Evaluate text-only and mixed
+Markdown/diagram/math workloads. Profile missed targets before adding complexity.
+Set memory and battery budgets after the first comparable release-build baseline;
+include WebView/native processes and report OS-specific memory/energy metrics.
+Do not compare debug Tauri against release GPUI or infer mobile energy from desktop
+CPU. These targets can be revised with evidence and an explicit product tradeoff.
+
+Implementation choices to measure:
+
+- Indexed SQLite queries with keyset pagination; never rebuild the whole feed on
+  a new post. Batch history imports and peer catch-up without weakening durability.
+- Virtualized feed views; cached parsed Markdown and lazy diagram/math rendering.
+  Keep large source bodies and media out of routine bridge messages.
+- Bounded per-peer streams, frame sizes, queues, inventory pages, and concurrent
+  verification. Apply backpressure before decoding unbounded peer input.
+- Incremental reconciliation of missing event IDs and resumable cursors; avoid
+  broadcasting the entire history on every connection or assuming timestamps prove
+  completeness. Signature validation remains mandatory on first acceptance.
+- Reuse established connections while active; prioritize interactive work over
+  backfill. Suspend background peer work when the OS requires it and avoid rapid
+  reconnect loops or continuous provider polling.
+- Keep the browser/native boundary at commands and bounded query results, rather
+  than copying the entire application state on every UI change.
+
+The fresh core should first prove signed document round-trip, durable local
+publication, bounded catch-up, and these measurements in an isolated harness.
+Then compare Tauri and GPUI against that same core. Large-framework extraction,
+global consensus, a general CRDT database, and speculative custom transport or
+cryptography are outside the initial architecture.
+
 ## Framework research and tradeoffs
 
 ### Tauri 2: desktop and mobile
@@ -244,8 +380,8 @@ physical devices. Audit each required plugin's mobile support. Keep desktop-only
 updater and window integrations behind platform-specific adapters. OS background
 restrictions remain regardless of the UI framework.
 
-**Assessment:** the best initial route for code reuse and a compact project.
-Its mobile UX must earn that recommendation in a real device experiment.
+**Assessment:** a useful first experiment for one shared renderer and a compact
+project. Its performance and mobile UX must earn adoption in real measurements.
 
 ### GPUI: a distinct desktop option
 
@@ -289,10 +425,10 @@ compared with Tauri mobile for this particular Rust-based project.
 
 | Combination | UI sharing | Rust integration | Reason to choose |
 | --- | --- | --- | --- |
-| **Tauri desktop + Tauri mobile** | React components and client contract across targets | Tauri commands to shared core | Recommended first experiment; closest to xNet |
+| **Tauri desktop + Tauri mobile** | React components and client contract across targets | Tauri commands to shared core | First experiment for shared Markdown, diagram, and math rendering |
 | **GPUI desktop + Tauri mobile** | Domain types and behavior; separate presentation | Rust desktop calls; Tauri mobile commands | Specialized desktop while keeping mobile Rust integration simple |
 | **GPUI desktop + Expo mobile** | Domain types and behavior; separate presentation | Rust desktop calls; mobile native bindings | Specialized desktop and React Native mobile controls |
-| **Tauri desktop + Expo mobile** | Some TypeScript logic; DOM and native UI remain different | Tauri commands plus mobile bindings | Familiar xNet desktop with a separate native mobile UI |
+| **Tauri desktop + Expo mobile** | Some TypeScript logic; DOM and native UI remain different | Tauri commands plus mobile bindings | Web-rendered desktop with a separate native mobile UI |
 
 No speed, memory, battery, or binary-size ranking was measured in this research.
 Do not treat “native” as one rendering model: GPUI draws controls, Expo uses React
@@ -314,6 +450,8 @@ flowchart TB
   C --> K[Platform key storage adapter]
   C --> Import[Provider login and resumable import adapters]
   Import --> Sources[X API or archive and Bluesky PDS]
+  C --> Outbox[Durable per-destination publishing jobs]
+  Outbox --> Publish[X and Bluesky publishing adapters]
   C --> N[iroh networking]
   N <-->|signed public records| P[Other devices]
   N <-->|signed public records| S[Persistent seed peer]
@@ -345,6 +483,77 @@ Start with configurable bootstrap/seed peers and direct profile links. Test
 operation with a seed replaced. An “Everyone” feed should mean posts known to
 the selected indexes, not a claim to enumerate the entire P2P network.
 
+### Owned domains and the initial hosted tracker
+
+The user owns `mdt.sh` and `mdtweet.com`. Use them to make joining, sharing, and
+finding content straightforward. The proposed allocation below has not been
+deployed and does not imply DNS, credentials, or hosting were inspected.
+
+| Surface | Proposed address | Responsibility |
+| --- | --- | --- |
+| Public website | `https://mdtweet.com` | Product explanation, downloads, profiles, documentation links |
+| Public post viewer | `https://mdtweet.com/p/<event-id>` | Read a verified public Markdown post, its source, and signature status |
+| Short link | `https://mdt.sh/p/<event-id>` | Redirect/open the same immutable post identity; app links where supported |
+| Provider tracker | `https://tracker.mdt.sh` | Resolve event IDs to recent peer advertisements |
+| Persistent seed | Service endpoint chosen during deployment | Retain configured public records and serve them as a peer |
+
+The tracker maintains a bounded index of:
+
+```text
+event ID → provider endpoint public key, reachable address/relay hints,
+           advertisement version, expiration, last observed status
+```
+
+Providers sign their own advertisements with the endpoint key. Bind each signature
+to the event ID, endpoint, expiry, and tracker/protocol context; enforce replay,
+size, request-rate, and per-provider inventory limits. The tracker verifies the
+advertiser's control of that key. It does not infer the advertiser authored the
+post, and a signed advertisement is still only a claim to hold a reachable copy.
+
+Use batched inventory deltas and expiring leases. A starting experiment can use
+five-minute leases with jittered renewal while a peer is active; tune from observed
+load and energy. A suspended phone's lease expires naturally. Do not require a
+background heartbeat to make cached content readable or to retain author identity.
+
+Readers query by event ID, try a small number of candidate providers with bounded
+timeouts, and verify the document ID, signature, and author authorization after
+fetching. Invalid or stale advertisements cannot create authentic posts. A tracker
+can omit providers, observe requests, or go offline, so cached routes, direct peer
+links, and configurable alternate trackers remain useful. “Known providers” is
+not a guarantee of complete coverage, possession, availability, or popularity.
+
+```mermaid
+sequenceDiagram
+  participant P as Provider peer
+  participant T as tracker.mdt.sh
+  participant R as Reader peer
+  participant W as Public web gateway
+  participant S as Persistent seed
+  P->>T: Signed, expiring offer for event ID
+  R->>T: Find candidate providers
+  T-->>R: Bounded provider list
+  R->>P: Fetch over peer transport
+  P-->>R: Signed Markdown file
+  R->>R: Verify ID, signature, and author authority
+  W->>S: Retrieve available public copy
+  S-->>W: Signed Markdown file
+  W->>W: Verify and render public post page
+```
+
+For reliable public links, arrange retention on a seed before claiming a post is
+available through the hosted viewer. The gateway can cache verified public files
+and serve a raw `.md` download. If the content is missing, show unavailability;
+the tracker alone cannot supply its body. Keep the user's local publication and
+peer sharing independent of gateway retention success.
+
+Initially these services may share a deployment for simplicity. Keep the tracker
+API, replica storage, and web rendering behind separate modules so either can be
+replaced or operated elsewhere. Domains are discovery and distribution addresses;
+neither domain ownership nor a TLS certificate is the author's signing identity.
+Public indexes and gateways apply their own content/retention policies without
+rewriting signed documents. A transport relay is an additional networking role,
+not a substitute for any of these three services.
+
 ### Mobile availability
 
 Phones are intermittent peers. Expo's documented background scheduling is
@@ -374,71 +583,131 @@ A transport send is not a storage receipt, and a receipt is not a guarantee of
 permanent retention. If no copy is reachable, report unavailability. Push delivery
 is a later platform integration, not proof that a P2P socket can stay alive.
 
-## Markdown documents and protocol shape
+## Portable signed Markdown
 
-Use Markdown as the authored body and portable file format. Use a versioned signed
-envelope for authorship and machine-readable references. YAML formatting should
-not determine signature validity.
+### What a signature establishes
 
-Proposed export bundle:
+Each author has a private signing key and a corresponding public verification key.
+Publishing signs the document with the private key. Anyone receiving the file can
+check its contents against the public key without consulting MDT infrastructure.
+Propose Ed25519 through an established implementation, with the standard's test
+vectors, rather than implementing cryptography ourselves. [Ed25519 / RFC 8032][eddsa]
 
-```text
-posts/<event-id>.md          exact UTF-8 Markdown body
-posts/<event-id>.json        signed envelope containing the same body and metadata
-manifest.json               export version, included IDs, completeness information
+A signature proves that the matching private key signed the covered content and
+that it has not changed. It does **not** establish factual truth, a legal identity,
+the actual creation time, or that a key was never compromised. The UI should say
+“Valid signature” and separately describe the evidence linking that key to a person
+or external account. Never show a factual-veracity badge based on a signature.
+
+```mermaid
+flowchart LR
+  D[Markdown and semantic metadata] --> C[Canonical payload]
+  K[Author private key] --> S[Sign locally]
+  C --> S
+  S --> F[Portable Markdown with signature and public key]
+  F --> V[Offline verification]
+  V --> A[Signature valid for this key]
+  V --> R[Changed, malformed, or invalid]
+  A --> I[Evaluate identity-link evidence separately]
 ```
 
-The duplicated body keeps the signed event self-contained and the `.md` directly
-readable. Import must verify the envelope and compare the two bodies exactly.
-Editing an exported `.md` creates a draft; it cannot preserve the old signature.
-An ordinary Markdown import without a sidecar is also an unsigned draft.
+### One readable file carries its proof
 
-Illustrative body:
+Use a `.md` file with a small versioned signing header. The ordinary Markdown body
+remains readable, and the header carries the public key, signature, and metadata
+needed to verify it. This supersedes the earlier sidecar-required proposal: moving
+one signed post file should not lose its proof.
+
+Illustrative format; key values below are placeholders, not valid signatures:
 
 ```markdown
+---
+format: "mdt.event.v1"
+kind: "post"
+body_format: "mdt.markdown.v1"
+author: "ed25519:<author-public-key>"
+signer: "ed25519:<author-public-key>"
+authorization: null
+created_at: 1795737600
+nonce: "<random-id>"
+reply_to: null
+assets: []
+event_id: "sha256:<canonical-payload-hash>"
+signature: "ed25519:<signature>"
+---
 Small thought: **a post can be a document you own**.
 
 Following up on [Alice's idea](mdt://post/<event-id>).
-
-- Write offline
-- Share directly
-- Keep a readable copy
 ```
 
-Proposed event payload, before adding its hash and signature:
+Define the header grammar strictly before publishing a protocol: bounded sizes,
+known fields, fixed types, no duplicate keys or YAML executable/custom tags,
+aliases, or implicit date coercion. Unknown protocol versions fail verification
+instead of falling back to a misleading “valid” badge. Unsigned plain Markdown
+can be read or imported as a draft, clearly distinguished from signed documents.
 
-```json
-{
-  "format": "mdt.event.v1",
-  "kind": "post",
-  "author": "<stable-author-public-key>",
-  "signer": "<authorized-signing-public-key>",
-  "created_at": 1795737600,
-  "nonce": "<random-id>",
-  "reply_to": null,
-  "body_format": "mdt.markdown.v1",
-  "body_markdown": "Small thought: **a post can be a document you own**."
-}
-```
+Proposed signing procedure:
 
-This is an API sketch, not an accepted wire specification. Before interoperability,
-specify exact canonical encoding, integer ranges, unknown-field handling, signature
-algorithm, and test vectors. One candidate is canonical payload bytes prefixed by
-a protocol domain, SHA-256 for event identity, and Ed25519 signing of that hash.
-Include all semantic metadata in the signed payload. Preserve body bytes; do not
-silently normalize whitespace or Unicode while verifying or exporting.
+1. Parse the header into the versioned typed payload, excluding derived `event_id`
+   and `signature`, and attach the exact UTF-8 Markdown body as `body_markdown`.
+2. Canonicalize that payload with JSON Canonicalization Scheme and prepend an
+   MDT-specific protocol/version domain separator. Constrain numeric fields to
+   the protocol's safe integer range and disallow floating-point fields in v1.
+3. Compute the event ID from SHA-256 of those bytes; sign those same bytes with
+   Ed25519. Verification recomputes both and checks the signer is authorized for
+   the claimed author, rather than trusting an `author` string.
+4. Preserve the body exactly, including newline and Unicode sequences. Header
+   key ordering may vary without changing the canonical typed payload. Specify
+   the exact header/body separator and final-newline behavior in test vectors.
 
-For the isolated transport experiment, each installation can be a separate test
-author. The actual onboarding flow uses provider sign-in. Before a usable
-phone-plus-desktop release, define stable author identity,
-device enrollment, revocation, and recovery. Device transport keys must not silently
-become the permanent social identity. A self-asserted author field is not delegation.
-This is a protocol design task, not something the current xNet account hint solves.
+Canonicalization makes the signed data independent of header formatting; it must
+not silently change the authored body. [JCS / RFC 8785][jcs]
 
-Use native key-storage adapters and keep signing secrets out of the UI API. The
-historical Expo README's Secure Enclave wording should not be inherited as a
-guarantee: Expo documents Keychain storage on iOS and Keystore-backed encrypted
-storage on Android. Protected storage is not account recovery. [SecureStore][securestore]
+Cover reply/revision targets, source provenance for imports, body-format version,
+and attachment content hashes in the signed payload. A signature over a remote
+URL alone cannot authenticate whatever that URL serves later. Mermaid/LaTeX source
+is signed; locally derived diagrams and equation renderings are rebuildable views.
+
+An export directory can contain `posts/<event-id>.md`, optional content-addressed
+assets, and a completeness manifest. A single text-only file remains independently
+verifiable. Editing the body invalidates the old signature; an explicit new
+publication or revision receives a new signature and event ID.
+
+### Connect keys to people without confusing the trust boundaries
+
+Friends can compare key fingerprints or scan a profile QR. Provider links use
+stable account IDs and evidence of control, not names or matching avatars. OAuth
+success establishes a link locally for that client; it is not automatically a
+portable proof that every other peer can verify.
+
+Expose separate evidence levels: valid document signature, recognized/pinned
+author key, locally confirmed account link, and independently checked public
+account proof. A Bluesky proof may eventually include a signed repository commit
+and record-inclusion chain bound to the account's DID; fetching a record from a
+PDS alone is a different trust level. X account-link evidence may depend on live
+provider checks or an explicitly trusted attestation service. Do not present those
+as interchangeable offline guarantees. [AT Protocol repository proofs][bsky-proof]
+
+Imported historical posts carry a signed **import claim** with source identifiers
+and dates. The new MDT signature does not prove that the source post originally
+existed at that date. Preserve genuine source evidence where available and label
+its verification status. Cross-post receipts likewise identify destination records;
+they do not turn X or Bluesky into the signing authority for the original MDT file.
+
+For the first crypto fixture, `author == signer`. Before a usable phone-plus-desktop
+release, support explicit device enrollment under a stable author identity, with
+root-signed device certificates, scoped permissions, and a defined revocation and
+recovery model. Include the required delegation proof with a portable file. Keep
+social signing authority distinct from ephemeral transport identity. Revocation
+freshness cannot be guaranteed offline; cached state needs an as-of indicator.
+An author-supplied timestamp alone cannot prove a post predates key compromise.
+
+Use native key-storage adapters and keep signing secrets out of the UI API. Device
+loss needs pairing, encrypted backup, or another explicit recovery mechanism;
+logging into X/Bluesky does not recreate a lost MDT private key. Protected storage
+is not recovery. Expo documents Keychain on iOS and Keystore-backed encrypted
+storage on Android, not a universal Secure Enclave signing guarantee.
+[SecureStore][securestore]
 
 Start with immutable posts and replies. Add author-signed deletion requests before
 inviting public users; these affect cooperating replicas, not copies held by others.
@@ -535,7 +804,7 @@ iroh would require an additional transport agreement. [NIP-10][nostr-10]
 
 Recommendation: borrow established signed-event concepts and explicitly revisit
 Nostr compatibility before freezing MDT's protocol. For this first experiment,
-prioritize xNet's iroh path and Markdown round-trip. Do not promise compatibility
+evaluate upstream iroh directly and prove Markdown round-trip. Do not promise compatibility
 by putting Markdown into an arbitrary short-note event.
 
 ## Implementation checklist
@@ -548,22 +817,27 @@ by putting Markdown into an arbitrary short-note event.
 - [x] Research current primary documentation for GPUI, Expo, Tauri, iroh, and Nostr.
 - [x] Research X/Bluesky sign-in, historical API limits, and archive/repository import paths.
 - [x] Specify initial Markdown, Mermaid, and math scope, with MDX reserved for later exploration.
+- [x] Replace extraction/reuse tasks with a fresh implementation and provisional performance targets.
+- [x] Research X and Bluesky publication and define independent destination delivery.
+- [x] Define portable file signatures, identity evidence, and the owned-domain tracker/gateway roles.
 - [x] Record a recommendation, protocol boundaries, and staged validation work.
 
 ### Gate 0: prove account and history import
 
-- [ ] Adapt xNet's Bluesky OAuth for MDT native callbacks and verify stable account IDs.
+- [ ] Implement MDT Bluesky OAuth using a maintained library and native callbacks; verify stable account IDs.
 - [ ] Register/configure the X native OAuth client and select a budgeted history-access path.
 - [ ] Implement automatic resumable Bluesky post backfill from the resolved PDS.
 - [ ] Implement automatic X timeline import and full-archive backfill where access permits.
-- [ ] Adapt xNet's X archive parser as the missing-history fallback, without executing archive JavaScript.
+- [ ] Implement a focused X archive parser as the missing-history fallback, without executing archive JavaScript.
 - [ ] Preserve provenance, dates, threads, long posts, and attachment references; deduplicate overlapping imports.
 - [ ] Show partial/paused/completed import states and let users continue using the app during import.
 
 ### Gate 1: prove the mobile and transport boundary
 
+- [ ] Establish reference hardware, reproducible datasets, and a release-build performance harness.
 - [ ] Create `crates/mdt-core` and a small Tauri React client with desktop/mobile entry points.
 - [ ] Define the experiment's event format, separate MDT protocol ID, and bounded peer exchange.
+- [ ] Specify canonical signed bytes, embedded proof format, key encoding, and independent signature test vectors.
 - [ ] Save a draft, atomically publish to local storage/outbox, and restart without data loss.
 - [ ] Exchange and verify a post between desktop and a physical phone.
 - [ ] Let a second peer serve that post after the original author closes the app.
@@ -572,13 +846,22 @@ by putting Markdown into an arbitrary short-note event.
 - [ ] Render a post containing prose, code, a Mermaid diagram, and inline/display math on both clients offline.
 - [ ] Decide whether Tauri meets the mobile requirements; record evidence before adopting it.
 
-### Gate 2: compare alternatives only where needed
+### Gate 2: measure and choose clients
 
-- [ ] Build a GPUI composer/feed experiment if desktop interaction needs justify it.
+- [ ] Compare a focused GPUI composer/feed experiment against Tauri using the same core and datasets.
 - [ ] Test Expo native bindings if Tauri mobile fails a specific required workflow.
 - [ ] Pin compatible dependency versions and record per-platform runtime verification.
 
-### Gate 3: make the public MVP usable
+### Gate 3: publish across platforms
+
+- [ ] Add destination controls, remembered selections, write-permission onboarding, and platform previews.
+- [ ] Save the signed post and per-account publication jobs in one transaction.
+- [ ] Implement X create-post and Bluesky create-record adapters with stored receipts and bounded retries.
+- [ ] Reconcile ambiguous provider outcomes and prevent duplicate imports or re-export loops.
+- [ ] Validate destination text/media limits and implement explicit rich-content fallbacks.
+- [ ] Exercise one-provider failure, token expiry, offline queueing, and restart during delivery.
+
+### Gate 4: make the public MVP usable
 
 - [ ] Implement stable authors, explicit device enrollment, revocation, and recovery.
 - [ ] Add profiles, follow/unfollow, chronological feed, replies, and profile QR links.
@@ -587,11 +870,23 @@ by putting Markdown into an arbitrary short-note event.
 - [ ] Support configurable seed/index services and understandable availability states.
 - [ ] Build and verify installable apps on each supported OS before claiming support.
 
+### Gate 5: provide public links and peer discovery
+
+- [ ] Choose hosting and configure the proposed domain/service layout when implementation is ready.
+- [ ] Implement signed expiring provider advertisements, bounded queries, and batched inventory updates.
+- [ ] Add a persistent seed and verified read-only public viewer with raw Markdown download.
+- [ ] Resolve `mdt.sh` share links to `mdtweet.com` post pages and native app links.
+- [ ] Keep local publication, direct peers, and offline file verification functional when the tracker/gateway fails.
+
 ## Validation checklist
 
 These are future implementation checks. None has been run against an MDT app.
 
 - [ ] Modified body, author, reply target, or signature is rejected.
+- [ ] Verify a copied single `.md` offline, with no sidecar, tracker, or account-provider access.
+- [ ] Reject duplicate/ambiguous header keys and unauthorized signers; preserve signature validity across allowed header formatting changes.
+- [ ] Distinguish valid signatures, pinned keys, account-link evidence, revoked/stale authorization, and unsigned imports.
+- [ ] Verify attachment hashes and imported-source claims without overstating original authorship evidence.
 - [ ] Duplicate delivery is idempotent; a crash between saving and sending preserves the outbox.
 - [ ] Invalid signatures, oversized frames, malformed Markdown, and harmful URI schemes fail safely.
 - [ ] Export/import preserves bytes, IDs, signatures, references, and the declared export scope.
@@ -612,15 +907,24 @@ These are future implementation checks. None has been run against an MDT app.
 - [ ] Large diagrams and recursive math macros stay within limits; document settings cannot relax renderer policy.
 - [ ] Literal currency, escaped dollars, and code fences do not accidentally become math during import/rendering.
 - [ ] Diagram and equation layout, source fallback, accessibility, and offline fonts work on physical phones.
+- [ ] Publish one post to all three destinations and show independent receipts/statuses.
+- [ ] Provider failure or ambiguous timeout never repeats a successful destination or silently creates duplicates.
+- [ ] Imported copies of cross-posted records link back to their canonical MDT post without republishing.
+- [ ] Destination previews preserve intent for long text, mentions, links, equations, and diagrams.
+- [ ] Record latency, catch-up, memory, and energy baselines under mixed foreground/background load.
+- [ ] Verify resource bounds and responsiveness with a slow peer, large history, and malformed input.
+- [ ] Expired/replayed advertisements and forged provider keys cannot create trusted provider state.
+- [ ] A dishonest provider's altered document is rejected even when returned by the configured tracker.
+- [ ] A public short link remains readable from a seed after the author goes offline; missing copies show unavailable.
+- [ ] Tracker shutdown affects discovery without invalidating signatures or existing direct routes.
 
 ## Next action
 
-Begin with Bluesky sign-in and history import, then connect that history and a new
-Markdown post to the phone-to-desktop experiment. Build X sign-in/import against
-its actual access configuration, with the archive path available before claiming
-complete history support. This tests onboarding value alongside Tauri's mobile
-editing and peer lifecycle. Keep the domain crate reusable so a later UI choice
-does not force a new data or network protocol.
+Begin with the fresh signed-document core, local outbox, and reproducible
+performance harness, then connect them to the phone-to-desktop experiment.
+Add provider login/history and the independent publishing adapters against their
+actual access configuration. Compare clients on measured workloads, keeping the
+domain crate independent so the UI choice does not force a new network protocol.
 
 ## References
 
@@ -649,11 +953,18 @@ Framework support is documentation evidence; platform suitability remains untest
 [x-timelines]: https://docs.x.com/x-api/posts/timelines/introduction
 [x-search]: https://docs.x.com/x-api/posts/search/introduction
 [x-pricing]: https://docs.x.com/x-api/getting-started/pricing
+[x-create]: https://docs.x.com/x-api/posts/create-post
+[x-count]: https://docs.x.com/fundamentals/counting-characters
 [x-archive]: https://help.x.com/en/managing-your-account/how-to-download-your-x-archive
 [bsky-list]: https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/listRecords.json
 [bsky-repo]: https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/sync/getRepo.json
 [bsky-export]: https://atproto.com/blog/repo-export
 [bsky-oauth]: https://atproto.com/specs/oauth
+[bsky-create]: https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/createRecord.json
+[bsky-permissions]: https://atproto.com/specs/permission
+[bsky-proof]: https://atproto.com/specs/repository
+[eddsa]: https://www.rfc-editor.org/rfc/rfc8032
+[jcs]: https://www.rfc-editor.org/rfc/rfc8785
 [tauri]: https://v2.tauri.app/start/
 [tauri-dev]: https://v2.tauri.app/develop/
 [tauri-plugins]: https://v2.tauri.app/develop/plugins/develop-mobile/
