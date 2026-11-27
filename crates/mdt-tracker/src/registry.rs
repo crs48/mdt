@@ -10,7 +10,6 @@ use std::{
 pub struct Registry(Mutex<Connection>);
 impl Registry {
     pub async fn verify_bluesky(
-        &self,
         http: &mdt_social::http::SafeHttp,
         did: &str,
         author: &str,
@@ -27,7 +26,6 @@ impl Registry {
             alias: None,
             proof: Some(proof),
         };
-        self.bind_verified(&binding)?;
         Ok(binding)
     }
     pub fn open(path: &Path) -> Result<Self> {
@@ -45,6 +43,34 @@ impl Registry {
             CREATE INDEX IF NOT EXISTS documents_author_created ON documents(author,created DESC,id DESC);
             CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED,body,tokenize='unicode61');
             INSERT INTO search(id,body) SELECT id,json_extract(data,'$.body') FROM documents WHERE id NOT IN (SELECT id FROM search);")?;
+        // Migration scans existing rows once. Triggers keep admission checks constant-time.
+        let initialized: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='registry_usage')", [], |r| r.get(0))?;
+        db.execute_batch("BEGIN;
+            CREATE INDEX IF NOT EXISTS presence_expiry ON presence(expires,author);
+            CREATE INDEX IF NOT EXISTS binding_expiry ON bindings(expires);
+            CREATE TABLE IF NOT EXISTS registry_usage(singleton INTEGER PRIMARY KEY CHECK(singleton=1),peers INTEGER NOT NULL,providers INTEGER NOT NULL,bindings INTEGER NOT NULL,documents INTEGER NOT NULL,bytes INTEGER NOT NULL,last_gc INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS provider_usage(author TEXT PRIMARY KEY,entries INTEGER NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS usage_presence_insert AFTER INSERT ON presence BEGIN UPDATE registry_usage SET peers=peers+1; END;
+            CREATE TRIGGER IF NOT EXISTS usage_presence_delete AFTER DELETE ON presence BEGIN UPDATE registry_usage SET peers=peers-1; END;
+            CREATE TRIGGER IF NOT EXISTS usage_provider_insert AFTER INSERT ON providers BEGIN
+                UPDATE registry_usage SET providers=providers+1;
+                INSERT INTO provider_usage VALUES(new.author,1) ON CONFLICT(author) DO UPDATE SET entries=entries+1;
+            END;
+            CREATE TRIGGER IF NOT EXISTS usage_provider_delete AFTER DELETE ON providers BEGIN
+                UPDATE registry_usage SET providers=providers-1;
+                UPDATE provider_usage SET entries=entries-1 WHERE author=old.author;
+                DELETE FROM provider_usage WHERE author=old.author AND entries=0;
+            END;
+            CREATE TRIGGER IF NOT EXISTS usage_binding_insert AFTER INSERT ON bindings BEGIN UPDATE registry_usage SET bindings=bindings+1; END;
+            CREATE TRIGGER IF NOT EXISTS usage_binding_delete AFTER DELETE ON bindings BEGIN UPDATE registry_usage SET bindings=bindings-1; END;
+            CREATE TRIGGER IF NOT EXISTS usage_document_insert AFTER INSERT ON documents BEGIN UPDATE registry_usage SET documents=documents+1,bytes=bytes+new.bytes; END;
+            CREATE TRIGGER IF NOT EXISTS usage_document_delete AFTER DELETE ON documents BEGIN UPDATE registry_usage SET documents=documents-1,bytes=bytes-old.bytes; END;
+            CREATE TRIGGER IF NOT EXISTS usage_document_update AFTER UPDATE OF bytes ON documents BEGIN UPDATE registry_usage SET bytes=bytes+new.bytes-old.bytes; END;")?;
+        if !initialized {
+            db.execute_batch("INSERT INTO registry_usage SELECT 1,(SELECT count(*) FROM presence),(SELECT count(*) FROM providers),(SELECT count(*) FROM bindings),(SELECT count(*) FROM documents),(SELECT coalesce(sum(bytes),0) FROM documents),0;
+                INSERT INTO provider_usage SELECT author,count(*) FROM providers GROUP BY author;")?;
+        }
+        db.execute_batch("COMMIT;")?;
         Ok(Self(Mutex::new(db)))
     }
     fn db(&self) -> Result<MutexGuard<'_, Connection>> {
@@ -68,31 +94,15 @@ impl Registry {
             previous.is_none_or(|issued| issued <= presence.issued_at as i64),
             "Stale presence replay"
         );
-        // Reclaim old inventories; presence keeps the current inventory alive across small announcements.
-        tx.execute(
-            "DELETE FROM providers WHERE author IN (SELECT author FROM presence WHERE expires<?)",
-            [now.saturating_sub(86400) as i64],
-        )?;
-        tx.execute(
-            "DELETE FROM presence WHERE expires<?",
-            [now.saturating_sub(86400) as i64],
-        )?;
-        let peers: i64 = tx.query_row("SELECT count(*) FROM presence", [], |r| r.get(0))?;
-        ensure!(
-            previous.is_some() || peers < 10000,
-            "Tracker peer capacity reached"
-        );
-        let inventories: i64 = tx.query_row("SELECT count(*) FROM providers", [], |r| r.get(0))?;
-        let own: i64 = tx.query_row(
-            "SELECT count(*) FROM providers WHERE author=?",
-            [&presence.author],
-            |r| r.get(0),
-        )?;
-        ensure!(
-            inventories + presence.posts.len() as i64 <= 1_000_000
-                && own + presence.posts.len() as i64 <= 100_000,
-            "Tracker inventory capacity reached"
-        );
+        // Expired records are excluded at read time. Reclamation is indexed, bounded,
+        // and amortized so one announcement cannot trigger a whole-directory sweep.
+        let last_gc: i64 = tx.query_row("SELECT last_gc FROM registry_usage", [], |r| r.get(0))?;
+        if now.saturating_sub(last_gc as u64) >= 60 {
+            let cutoff = now.saturating_sub(86400) as i64;
+            tx.execute("DELETE FROM providers WHERE rowid IN (SELECT r.rowid FROM presence p JOIN providers r ON r.author=p.author WHERE p.expires<? LIMIT 2048)", [cutoff])?;
+            tx.execute("DELETE FROM presence WHERE author IN (SELECT p.author FROM presence p WHERE p.expires<? AND NOT EXISTS(SELECT 1 FROM providers r WHERE r.author=p.author) LIMIT 128)", [cutoff])?;
+            tx.execute("UPDATE registry_usage SET last_gc=?", [now as i64])?;
+        }
         tx.execute("INSERT INTO presence VALUES(?,?,?,?) ON CONFLICT(author) DO UPDATE SET issued=excluded.issued,expires=excluded.expires,data=excluded.data",
             params![presence.author,presence.issued_at as i64,presence.expires_at as i64,serde_json::to_string(announcement)?])?;
         for id in &presence.posts {
@@ -101,10 +111,28 @@ impl Registry {
                 params![id, presence.author],
             )?;
         }
+        let (peers, inventories): (i64, i64) =
+            tx.query_row("SELECT peers,providers FROM registry_usage", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?;
+        let own: i64 = tx
+            .query_row(
+                "SELECT entries FROM provider_usage WHERE author=?",
+                [&presence.author],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        ensure!(peers <= 10000, "Tracker peer capacity reached");
+        ensure!(
+            inventories <= 1_000_000 && own <= 100_000,
+            "Tracker inventory capacity reached"
+        );
         tx.commit()?;
         Ok(())
     }
     /// Only call after a provider OAuth result or authoritative PDS proof was verified.
+    #[cfg(any(feature = "server", test))]
     pub(crate) fn bind_verified(&self, binding: &Binding) -> Result<()> {
         AccountQuery {
             platform: binding.platform.clone(),
@@ -117,11 +145,10 @@ impl Registry {
         );
         let db = self.db()?;
         db.execute(
-            "DELETE FROM bindings WHERE expires<=?",
+            "DELETE FROM bindings WHERE rowid IN (SELECT rowid FROM bindings WHERE expires<=? LIMIT 512)",
             [mdt_core::now() as i64],
         )?;
-        let total: i64 = db.query_row("SELECT count(*) FROM bindings", [], |r| r.get(0))?;
-        ensure!(total < 160_000, "Tracker account capacity reached");
+        let total: i64 = db.query_row("SELECT bindings FROM registry_usage", [], |r| r.get(0))?;
         let count: i64 = db.query_row(
             "SELECT count(*) FROM bindings WHERE platform=? AND account=?",
             params![binding.platform, binding.account],
@@ -132,6 +159,10 @@ impl Registry {
             params![binding.platform, binding.account, binding.author],
             |r| r.get(0),
         )?;
+        ensure!(
+            exists || total < 160_000,
+            "Tracker account capacity reached"
+        );
         ensure!(exists || count < 16, "Account device limit reached");
         db.execute("INSERT INTO bindings VALUES(?,?,?,?,?,?) ON CONFLICT(platform,account,author) DO UPDATE SET alias=excluded.alias,expires=excluded.expires,data=excluded.data",
             params![binding.platform,binding.account,binding.author,binding.alias,binding.expires_at as i64,serde_json::to_string(binding)?])?;
@@ -215,11 +246,10 @@ impl Registry {
         if exists {
             return Ok(());
         }
-        let (count, bytes): (i64, i64) = tx.query_row(
-            "SELECT count(*),coalesce(sum(bytes),0) FROM documents",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+        let (count, bytes): (i64, i64) =
+            tx.query_row("SELECT documents,bytes FROM registry_usage", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?;
         ensure!(
             count < 100_000 && bytes + raw.len() as i64 <= 512 * 1024 * 1024,
             "Public document cache capacity reached"
@@ -322,5 +352,116 @@ impl Registry {
             .optional()?
             .context("Public attachment not found")?;
         Ok(serde_json::from_str(&raw)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mdt_core::Identity;
+    fn fixture(identity: &Identity, now: u64, posts: Vec<String>) -> Announcement {
+        let info = mdt_net::PeerInfo {
+            address: serde_json::from_value(
+                serde_json::json!({"id":identity.public_key(),"addrs":[]}),
+            )
+            .unwrap(),
+            author: identity.public_key(),
+            name: "Fixture".into(),
+            epoch: "0".repeat(32),
+        };
+        Announcement::create(
+            identity,
+            mdt_net::encode_ticket(identity, info).unwrap(),
+            posts,
+            now,
+        )
+        .unwrap()
+    }
+    fn assert_counts(registry: &Registry) {
+        let db = registry.db().unwrap();
+        let observed: (i64, i64, i64, i64, i64) = db
+            .query_row(
+                "SELECT peers,providers,bindings,documents,bytes FROM registry_usage",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        let actual = db.query_row("SELECT (SELECT count(*) FROM presence),(SELECT count(*) FROM providers),(SELECT count(*) FROM bindings),(SELECT count(*) FROM documents),(SELECT coalesce(sum(bytes),0) FROM documents)", [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).unwrap();
+        assert_eq!(observed, actual);
+    }
+    #[test]
+    fn duplicate_refresh_at_capacity_is_allowed_and_overflow_rolls_back() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("tracker.sqlite");
+        let registry = Registry::open(&path).unwrap();
+        let identity = Identity::generate();
+        let now = mdt_core::now();
+        let original = fixture(&identity, now, vec![format!("{:064x}", 1)]);
+        registry.announce(&original, now).unwrap();
+        registry.db().unwrap().execute("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<100000) INSERT OR IGNORE INTO providers SELECT printf('%064x',x),? FROM n", [identity.public_key()]).unwrap();
+        registry.announce(&original, now).unwrap();
+        let overflow = fixture(&identity, now + 1, vec!["f".repeat(64)]);
+        assert!(
+            registry
+                .announce(&overflow, now + 1)
+                .unwrap_err()
+                .to_string()
+                .contains("capacity")
+        );
+        assert!(registry.providers(&"f".repeat(64), now).unwrap().is_empty());
+        assert_eq!(
+            registry
+                .presence(&identity.public_key(), now)
+                .unwrap()
+                .unwrap()
+                .presence
+                .issued_at,
+            now
+        );
+        assert_counts(&registry);
+        drop(registry);
+        assert_counts(&Registry::open(&path).unwrap());
+    }
+    #[test]
+    fn expiry_and_legacy_migration_keep_counts_consistent() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("tracker.sqlite");
+        let registry = Registry::open(&path).unwrap();
+        let old = Identity::generate();
+        let now = mdt_core::now();
+        registry
+            .announce(&fixture(&old, now, vec!["a".repeat(64)]), now)
+            .unwrap();
+        assert!(
+            registry
+                .providers(&"a".repeat(64), now + 901)
+                .unwrap()
+                .is_empty()
+        );
+        let later = now + 86400 + 901;
+        registry
+            .announce(
+                &fixture(&Identity::generate(), later, vec!["b".repeat(64)]),
+                later,
+            )
+            .unwrap();
+        assert_counts(&registry);
+        assert_eq!(
+            registry
+                .db()
+                .unwrap()
+                .query_row("SELECT peers FROM registry_usage", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        // Legacy DB has no counters. Keep contents, rebuild accounting once on open.
+        registry
+            .db()
+            .unwrap()
+            .execute_batch("DROP TABLE registry_usage; DROP TABLE provider_usage;")
+            .unwrap();
+        drop(registry);
+        assert_counts(&Registry::open(&path).unwrap());
     }
 }

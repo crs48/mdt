@@ -24,6 +24,7 @@ pub struct Server {
     pub blobs: mdt_core::BlobStore,
     expensive: Semaphore,
     uploads: Semaphore,
+    database_jobs: Arc<Semaphore>,
     budget: std::sync::Mutex<(u64, u32)>,
 }
 impl Server {
@@ -35,9 +36,29 @@ impl Server {
             blobs: mdt_core::BlobStore::open(root)?,
             expensive: Semaphore::new(4),
             uploads: Semaphore::new(2),
+            database_jobs: Arc::new(Semaphore::new(16)),
             budget: std::sync::Mutex::new((mdt_core::now(), 0)),
         }))
     }
+    // Bound the blocking queue as well as the database lock. Cancellation keeps the
+    // permit with the actual job, so timed-out clients cannot accumulate hidden work.
+    async fn database<T: Send + 'static>(
+        self: &Arc<Self>,
+        f: impl FnOnce(&Registry) -> anyhow::Result<T> + Send + 'static,
+    ) -> anyhow::Result<T> {
+        let permit = self
+            .database_jobs
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| anyhow::anyhow!("Tracker database is busy"))?;
+        let state = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            f(&state.registry)
+        })
+        .await?
+    }
+
     fn write_budget(&self) -> anyhow::Result<()> {
         let now = mdt_core::now();
         let mut budget = self
@@ -102,10 +123,11 @@ async fn announce(
     Json(value): Json<Announcement>,
 ) -> Result<Value> {
     state.write_budget()?;
-    state.registry.announce(&value, mdt_core::now())?;
-    Ok(Json(
-        json!({"accepted":true,"expires_at":value.presence.expires_at}),
-    ))
+    let expires_at = value.presence.expires_at;
+    state
+        .database(move |db| db.announce(&value, mdt_core::now()))
+        .await?;
+    Ok(Json(json!({"accepted":true,"expires_at":expires_at})))
 }
 async fn link_bluesky(
     State(state): State<Arc<Server>>,
@@ -116,10 +138,13 @@ async fn link_bluesky(
         .expensive
         .try_acquire()
         .map_err(|_| anyhow::anyhow!("Tracker verification is busy"))?;
+    let binding = Registry::verify_bluesky(&state.http, &value.did, &value.author).await?;
     Ok(Json(
         state
-            .registry
-            .verify_bluesky(&state.http, &value.did, &value.author)
+            .database(move |db| {
+                db.bind_verified(&binding)?;
+                Ok(binding)
+            })
             .await?,
     ))
 }
@@ -128,35 +153,50 @@ async fn lookup(
     Json(value): Json<Lookup>,
 ) -> Result<Vec<crate::protocol::Match>> {
     Ok(Json(
-        state.registry.lookup(&value.accounts, mdt_core::now())?,
+        state
+            .database(move |db| db.lookup(&value.accounts, mdt_core::now()))
+            .await?,
     ))
 }
 async fn peer(
     State(state): State<Arc<Server>>,
     Path(author): Path<String>,
 ) -> Result<Option<Announcement>> {
-    Ok(Json(state.registry.presence(&author, mdt_core::now())?))
+    Ok(Json(
+        state
+            .database(move |db| db.presence(&author, mdt_core::now()))
+            .await?,
+    ))
 }
 async fn providers(
     State(state): State<Arc<Server>>,
     Path(id): Path<String>,
 ) -> Result<Vec<Announcement>> {
-    Ok(Json(state.registry.providers(&id, mdt_core::now())?))
+    Ok(Json(
+        state
+            .database(move |db| db.providers(&id, mdt_core::now()))
+            .await?,
+    ))
 }
 async fn cache_post(
     State(state): State<Arc<Server>>,
     Json(value): Json<PublicPost>,
 ) -> Result<Value> {
     state.write_budget()?;
-    value.verify(mdt_core::now())?;
-    state.registry.cache_document(&value.post)?;
-    Ok(Json(json!({"stored":true,"id":value.post.id})))
+    let id = state
+        .database(move |db| {
+            value.verify(mdt_core::now())?;
+            db.cache_document(&value.post)?;
+            Ok(value.post.id)
+        })
+        .await?;
+    Ok(Json(json!({"stored":true,"id":id})))
 }
 async fn read_post(
     State(state): State<Arc<Server>>,
     Path(id): Path<String>,
 ) -> Result<mdt_core::Document> {
-    Ok(Json(state.registry.document(&id)?))
+    Ok(Json(state.database(move |db| db.document(&id)).await?))
 }
 
 async fn upload_media(
@@ -169,7 +209,8 @@ async fn upload_media(
         .uploads
         .try_acquire()
         .map_err(|_| anyhow::anyhow!("Tracker upload capacity reached"))?;
-    let attachment = state.registry.media(&hash)?;
+    let media_hash = hash.clone();
+    let attachment = state.database(move |db| db.media(&media_hash)).await?;
     if state.blobs.available(&attachment) {
         return Ok(Json(json!({"stored":true,"hash":hash})));
     }
@@ -204,7 +245,8 @@ async fn read_media(
     State(state): State<Arc<Server>>,
     Path(hash): Path<String>,
 ) -> std::result::Result<Response, Error> {
-    let attachment = state.registry.media(&hash)?;
+    let media_hash = hash.clone();
+    let attachment = state.database(move |db| db.media(&media_hash)).await?;
     state
         .blobs
         .available(&attachment)
@@ -248,5 +290,5 @@ async fn search(
         .expensive
         .try_acquire()
         .context("Tracker busy; retry shortly")?;
-    Ok(Json(state.registry.search(query)?))
+    Ok(Json(state.database(move |db| db.search(query)).await?))
 }
