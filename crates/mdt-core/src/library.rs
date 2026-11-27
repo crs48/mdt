@@ -12,7 +12,9 @@ use std::{
 
 pub const PUBLIC_ROOT: &str = "library/accounts";
 pub const PRIVATE_ROOT: &str = ".mdt/private/imports";
-pub const MAX_SCAN_FILES: usize = 1_000_000;
+// Includes account/date directories, public/private copies, and eight media files
+// per post, so a valid 100k-post store remains rebuildable at its storage limit.
+pub const MAX_SCAN_FILES: usize = 5_000_000;
 
 #[derive(Default, Debug, Serialize, Deserialize)]
 pub struct Report {

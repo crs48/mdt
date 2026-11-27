@@ -311,6 +311,11 @@ impl Store {
             }
         }
         let post = self.import_document(&loaded.post.to_markdown()?)?;
+        let public = self.connection()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM public_log WHERE post_id=?)",
+            [&post.id],
+            |row| row.get::<_, bool>(0),
+        )?;
         let missing_media = post
             .metadata
             .attachments
@@ -320,7 +325,11 @@ impl Store {
             .collect();
         Ok(ImportReport {
             post,
-            availability: "private_local",
+            availability: if public {
+                "public_local"
+            } else {
+                "private_local"
+            },
             missing_media,
             signature_verified: true,
         })

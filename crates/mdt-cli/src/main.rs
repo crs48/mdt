@@ -505,8 +505,14 @@ async fn run(cli: Cli) -> Result<()> {
             account,
             once,
             destinations,
-            ..
-        } => return watch(&root, account, once, destinations).await,
+            publish_outbox,
+        } => {
+            ensure!(
+                publish_outbox,
+                "Pass --publish-outbox to authorize ready-directory publication"
+            );
+            return watch(&root, account, once, destinations).await;
+        }
         Command::Mcp { include_private } => return mdt_vibe::mcp::serve(&root, include_private),
         Command::Query {
             text,

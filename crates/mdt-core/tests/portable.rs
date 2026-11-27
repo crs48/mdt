@@ -148,3 +148,36 @@ fn drafts_bind_account_and_cannot_read_files_outside_their_media_directory() {
         assert!(draft::prepare(&input, store.blobs(), &store.identity().public_key()).is_err());
     }
 }
+
+#[test]
+fn committed_example_verifies_as_markdown_and_bundle() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let document = portable::load(&root.join("portable-post/post.md")).unwrap();
+    let bundle = portable::load(&root.join("portable-post.mdt.zip")).unwrap();
+    assert_eq!(document.post, bundle.post);
+    assert!(document.verify_media().unwrap().is_empty());
+    assert!(bundle.verify_media().unwrap().is_empty());
+}
+
+#[test]
+fn bundle_symlinks_and_oversized_members_are_rejected() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("bad.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    writer
+        .add_symlink(
+            "post.md",
+            "/etc/passwd",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+    writer.finish().unwrap();
+    assert!(portable::load(&path).is_err());
+    zip(&path, &[("post.md", b"tiny")]);
+    let mut bytes = fs::read(&path).unwrap();
+    let central = bytes.windows(4).position(|s| s == b"PK\x01\x02").unwrap();
+    bytes[central + 24..central + 28]
+        .copy_from_slice(&(mdt_core::document::MAX_FILE as u32 + 1).to_le_bytes());
+    fs::write(&path, bytes).unwrap();
+    assert!(portable::load(&path).is_err());
+}

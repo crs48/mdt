@@ -1,0 +1,2 @@
+# Signed Markdown body bytes must survive checkout without newline conversion.
+examples/portable-post/post.md -text

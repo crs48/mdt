@@ -6,6 +6,7 @@ import type { Attachment } from "./types";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
+const emptyAttachments: Attachment[] = [];
 const remarkPlugins = [remarkGfm, remarkMath];
 const rehypePlugins = [
   [rehypeKatex, { trust: false, strict: "error", maxExpand: 500, maxSize: 20 }],
@@ -131,7 +132,7 @@ function Diagram({ source }: { source: string }) {
     <p className="muted">Rendering diagram…</p>
   );
 }
-export const Markdown = memo(function Markdown({ body, attachments = [] }: { body: string; attachments?: Attachment[] }) {
+export const Markdown = memo(function Markdown({ body, attachments = emptyAttachments }: { body: string; attachments?: Attachment[] }) {
   return (
     <div className="markdown">
       <ReactMarkdown
@@ -150,7 +151,7 @@ export const Markdown = memo(function Markdown({ body, attachments = [] }: { bod
               <code className={className}>{children}</code>
             ),
           a: ({ children, href }) =>
-            href && legacyAlias.test(href) ? (
+            attachments.some((a) => href === `media/${a.hash}`) ? null : href && legacyAlias.test(href) ? (
               <LegacyAlias url={href}>{children}</LegacyAlias>
             ) : (
               <a
