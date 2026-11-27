@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 pub const X_CALLBACK: &str = "http://127.0.0.1:34817/oauth/callback";
-const X_SCOPE: &str = "tweet.read users.read offline.access";
+const X_SCOPE: &str = "tweet.read users.read follows.read offline.access";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Account {

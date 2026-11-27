@@ -26,6 +26,12 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
     try:
         ready = json.loads(daemon.stdout.readline())
         assert ready['ok'] and ready['data']['ticket'].startswith('mdt1:')
+        contact = root / 'fixture.vcf'
+        contact.write_text('BEGIN:VCARD\nVERSION:3.0\nUID:fixture-1\nFN:Example Person\nEMAIL:fixture@example.com\nTEL:+15551234567\nEND:VCARD\n')
+        imported = call(root, 'import-contacts', str(contact))['data']
+        assert imported['added'] == 1
+        assert call(root, 'import-contacts', str(contact))['data']['duplicates'] == 1
+        assert call(root, 'contacts-status')['data']['contacts'] == 1
         media = root / 'fixture.txt'
         media.write_text('Shared media fixture')
         first = call(root, 'post', '--stdin', '--literal', '--attach', str(media), '--idempotency-key', 'fixture-1', stdin='An **agent** post')['data']['post']
@@ -52,4 +58,4 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
     finally:
         daemon.send_signal(signal.SIGINT)
         daemon.communicate(timeout=10)
-print('PASS: JSON contract, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, and MCP coexistence.')
+print('PASS: JSON contract, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, and MCP coexistence.')

@@ -26,6 +26,7 @@ import {
 } from "./components/ui";
 import { Notifications, useNotifications } from "./components/notifications";
 import { ConnectedPlatforms } from "./ConnectedPlatforms";
+import { Contacts } from "./Contacts";
 const Vibe = lazy(() => import("./Vibe"));
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
@@ -258,7 +259,7 @@ export function App() {
         </nav>
         <Button
           variant="primary"
-          className="write-button"
+          className={`write-button ${view === "vibe" ? "hide-in-vibe" : ""}`}
           aria-label="Write a post"
           onClick={() => {
             setView("feed");
@@ -746,6 +747,8 @@ export function App() {
               restricted file. Key recovery and multi-device identity are still
               in development.
             </p>
+            <Separator />
+            <Contacts />
             <Separator />
             <ConnectedPlatforms
               onChanged={refresh}

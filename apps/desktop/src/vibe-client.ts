@@ -103,6 +103,8 @@ export async function chat(
     signal.addEventListener("abort", cancel, { once: true });
     try {
       const answer = await invoke<string>("vibe_cli_chat", { id, messages });
+      if (signal.aborted)
+        throw new DOMException("Generation stopped", "AbortError");
       onText(answer);
       return answer;
     } finally {
@@ -172,6 +174,8 @@ export async function chat(
     }
     if (part.type === "error") throw part.error;
   }
+  if (signal.aborted)
+    throw new DOMException("Generation stopped", "AbortError");
   return answer;
 }
 export function extractView(text: string): string | undefined {

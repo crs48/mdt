@@ -7,3 +7,7 @@ pub use service::{Progress, Social, SocialSnapshot};
 pub mod aliases;
 pub mod archive;
 pub mod mentions;
+
+pub mod graph;
+
+pub mod contacts;

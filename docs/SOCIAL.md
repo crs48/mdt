@@ -72,3 +72,14 @@ flowchart TD
 Automated tests cover loopback callback state/cancellation, archive parsing and media, missing-file retry, deduplication, original dates, Unicode facets, private-history behavior, mention rules, and legacy aliases. Native browser consent, actual provider token refresh, and full live account import must still be verified with the user's accounts. X requires the registered Client ID. This checkout has not established those live results.
 
 Project source remains MIT licensed. Jacquard dependencies retain their MPL-2.0 license and are used unmodified; other dependencies retain their respective licenses.
+
+
+## Followers and following
+
+Sign-in now imports relationships after history. Both directions use stable account IDs (Bluesky DIDs or X numeric IDs), with public handles retained for presentation and X aliases for legacy lookup. The local SQLite graph checkpoints each provider page atomically, merges mutual relationships, resumes incomplete imports, and prunes stale relationships only after a complete refresh. Limits are 1,000 pages per direction/run and 200,000 local relationships; hitting a limit is reported as incomplete. Provider errors and partial pages do not advance the saved cursor.
+
+Use the Profile connection controls or `mdt import-connections bluesky` / `mdt import-connections x`; append `--restart` to refresh. `mdt connections bluesky --account DID --limit 50` pages through saved relationships. These imports work through the running app's local agent connection. X requires `follows.read`; existing connections must sign in again to grant it. Only `id`, `name`, and `username` are requested from X. No email or phone data is requested or persisted in this graph.
+
+The Bluesky public `getFollows` and `getFollowers` endpoints were checked live against a public account. Real-account OAuth and X relationship access still require the user's provider configuration. Tracker matching, automatic peer downloads, and join notifications remain pending verified tracker identity bindings. A locally authenticated association is not a portable ownership proof, and a deterministic handle hash must never be accepted as one.
+
+Sources: [Bluesky getFollows lexicon](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/graph/getFollows.json), [X following API and permissions](https://docs.x.com/x-api/users/get-following), [X followers API](https://docs.x.com/x-api/users/get-followers).

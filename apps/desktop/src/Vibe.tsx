@@ -34,6 +34,12 @@ export default function Vibe() {
   const [activity, setActivity] = useState("");
   const [tab, setTab] = useState("chat");
   const controller = useRef<AbortController | null>(null);
+  const chatLog = useRef<HTMLDivElement>(null);
+  const followOutput = useRef(true);
+  useEffect(() => {
+    const log = chatLog.current;
+    if (log && followOutput.current) log.scrollTop = log.scrollHeight;
+  }, [messages]);
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
   const ready = useRef(false);
   useEffect(() => {
@@ -98,6 +104,7 @@ export default function Vibe() {
   }
   async function send() {
     if (!snapshot || !prompt.trim() || busy) return;
+    followOutput.current = true;
     const user: Message = { role: "user", content: prompt.trim() };
     const history = [...messages, user].slice(-30);
     setMessages([...history, { role: "assistant", content: "" }]);
@@ -136,6 +143,7 @@ export default function Vibe() {
         ]);
       setActivity("Finished");
     } catch (e) {
+      setActivity(abort.signal.aborted ? "Stopped" : "Failed");
       setError(abort.signal.aborted ? "Generation stopped." : String(e));
       if (!answer) setMessages(history);
     } finally {
@@ -331,7 +339,18 @@ export default function Vibe() {
           <TabsTab value="view">View{code ? " · Draft" : ""}</TabsTab>
         </TabsList>
         <TabsPanel value="chat" keepMounted>
-          <div className="vibe-chat" aria-label="Conversation" aria-busy={busy}>
+          <div
+            ref={chatLog}
+            onScroll={() => {
+              const log = chatLog.current;
+              if (log)
+                followOutput.current =
+                  log.scrollHeight - log.clientHeight - log.scrollTop < 60;
+            }}
+            className="vibe-chat"
+            aria-label="Conversation"
+            aria-busy={busy}
+          >
             {!messages.length ? (
               <div className="vibe-empty">
                 <h2>Make something with your posts.</h2>

@@ -21,7 +21,16 @@ type Progress = {
   detail: string;
   cursor: string | null;
 };
+type GraphJob = {
+  platform: string;
+  account: string;
+  direction: string;
+  status: string;
+  count: number;
+  detail: string;
+};
 type Snapshot = {
+  connections: GraphJob[];
   busy: boolean;
   x_callback: string;
   settings: {
@@ -89,13 +98,13 @@ export function ConnectedPlatforms({
     }
   }, [data, configured]);
   useEffect(() => {
-    if (!data?.busy) return;
+    if (!busy) return;
     const timer = setInterval(
       () => void load().catch((error) => onError(String(error))),
       2000,
     );
     return () => clearInterval(timer);
-  }, [data?.busy, load, onError]);
+  }, [busy, load, onError]);
 
   async function run(label: string, task: () => Promise<void>) {
     if (busy) return;
@@ -127,7 +136,20 @@ export function ConnectedPlatforms({
     await invoke("connect_social", { platform, handle });
     await load();
     setOperation("Importing your history…");
-    await importHistory(platform);
+    const failures: string[] = [];
+    try {
+      await importHistory(platform);
+    } catch (e) {
+      if (/paused|cancelled/i.test(String(e))) throw e;
+      failures.push(String(e));
+    }
+    setOperation("Importing followers and following…");
+    try {
+      await invoke("import_connections", { platform, restart: false });
+    } catch (e) {
+      failures.push(String(e));
+    }
+    if (failures.length) throw new Error(failures.join("; "));
   }
 
   return (
@@ -135,7 +157,8 @@ export function ConnectedPlatforms({
       <h3>Connected platforms</h3>
       <p>
         Sign in through your browser. MDT then imports your posts and their
-        media into your local history.
+        media into your local history, then imports your followers and
+        following.
       </p>
       <p className="small">
         Imported history stays on this device until you choose to share it. A
@@ -340,6 +363,73 @@ export function ConnectedPlatforms({
           </Button>
         </div>
       </section>
+      <Separator />
+      <h3>Your imported connections</h3>
+      <p className="small">
+        Relationships stay on this device. MDT retains stable Bluesky DIDs and X
+        account IDs so they can be matched to verified MDT identities. Tracker
+        matching and automatic downloads are still in development.
+      </p>
+      {(["bluesky", "x"] as Provider[])
+        .filter((platform) => data?.settings.accounts[platform])
+        .map((platform) => (
+          <div key={platform} className="provider-actions">
+            <Button
+              disabled={busy}
+              onClick={() =>
+                run(`Importing ${platform} connections…`, async () => {
+                  await invoke("import_connections", {
+                    platform,
+                    restart: false,
+                  });
+                })
+              }
+            >
+              Resume {platform === "x" ? "X" : "Bluesky"} connections
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() =>
+                run(`Refreshing ${platform} connections…`, async () => {
+                  await invoke("import_connections", {
+                    platform,
+                    restart: true,
+                  });
+                })
+              }
+            >
+              Refresh connections
+            </Button>
+          </div>
+        ))}
+      {data?.connections
+        .filter(
+          (job) =>
+            data.settings.accounts[job.platform as Provider]?.id ===
+            job.account,
+        )
+        .map((job) => (
+          <div
+            className="import-status"
+            key={`${job.platform}:${job.direction}`}
+          >
+            <strong>
+              {job.platform === "x" ? "X" : "Bluesky"} {job.direction}
+            </strong>{" "}
+            · {job.count} imported{" "}
+            <span className="pill">
+              {job.status === "importing" && !busy ? "paused" : job.status}
+            </span>
+            {job.detail ? <p className="small">{job.detail}</p> : null}
+          </div>
+        ))}
+      <p className="small">
+        X connections require the follows.read permission and API access.
+        Refresh X sign-in if you connected before this permission was added.
+        Provider limits can leave an import incomplete; resume when access is
+        available.
+      </p>
       {busy ? (
         <div className="import-status">
           <p role="status">{operation || "Provider operation in progress…"}</p>

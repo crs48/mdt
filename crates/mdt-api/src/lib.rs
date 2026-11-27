@@ -27,6 +27,15 @@ use tokio::{
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Status,
+    ContactsStatus,
+    ImportContacts {
+        vcard: String,
+    },
+    ImportConnections {
+        platform: String,
+        #[serde(default)]
+        restart: bool,
+    },
     /// Signed public post. Publishing makes it available to peers; it is not a delivery receipt.
     Post {
         body: String,
@@ -107,6 +116,21 @@ impl Host {
     }
     pub async fn call(&self, request: Request) -> Result<Value> {
         match request {
+            Request::ContactsStatus => Ok(serde_json::to_value(
+                mdt_social::contacts::Contacts::open(self.store.root())?.summary()?,
+            )?),
+            Request::ImportContacts { vcard } => {
+                let root = self.store.root().to_path_buf();
+                tokio::task::spawn_blocking(move || {
+                    Ok(serde_json::to_value(
+                        mdt_social::contacts::Contacts::open(&root)?.import(&vcard)?,
+                    )?)
+                })
+                .await?
+            }
+            Request::ImportConnections { platform, restart } => Ok(serde_json::to_value(
+                self.social.import_connections(&platform, restart).await?,
+            )?),
             Request::Status => Ok(
                 json!({"author":self.store.identity().public_key(),"name":self.store.name()?,"profile":self.store.root(),"library":Catalog::open(self.store.root())?.stats(false)?,"scope":"public posts stored on this device","local_only":self.local_only}),
             ),

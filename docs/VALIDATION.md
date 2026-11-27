@@ -74,3 +74,12 @@ The local archive and UI fixtures are synthetic. No real account sign-in or glob
 - Native preview isolation check: an attempted `snapshot` invocation returned “Views cannot use native app commands”; a fetch to an external HTTPS origin was blocked. The preview retained scoped catalog access.
 - The small local model printed a `set_view` request as text on one generation. The UI now recovers only HTML drafts from that exact fenced JSON shape, without executing printed tools. Model output quality remains model-dependent.
 - Claude/Codex CLI flags were checked against installed help. Real cloud generation through those adapters has not been validated. Native contact permissions, private contact discovery, tracker identity proofs, and real-account OAuth still require further work.
+
+## Relationships and local contacts (2026-11-27)
+
+- Graph tests cover checkpoints, resumable pages, mutual relationships, refresh pruning only at completion, provider partial errors, and exclusion of extra private provider fields.
+- Contact tests cover vCard 3.0 parsing, escaped names, local deduplication/update, size/version boundaries, atomic rejection, and count-only summaries. The real CLI integration also imports and deduplicates a vCard while the daemon is running.
+- Native Profile imported a synthetic vCard through the file picker and displayed one contact and one public social handle. No actual address book was accessed.
+- Public Bluesky following and follower endpoints were checked with `limit=1`, confirming both response shapes and pagination. This is not an end-to-end OAuth test or proof of complete account imports.
+- Native Vibe cancellation now visibly reports “Stopped / Generation stopped” with an active Stop control. The 390px mobile layout keeps the chat composer and Send button accessible, with all five navigation tabs and no overlapping post button. Desktop layout was restored after the check.
+- Workspace Clippy with `-D warnings`, TypeScript checking, native debug bundling, graph/contact tests, and the CLI integration script passed. Public tracker matching, private friend notifications, real provider account validation, crossposting, and mobile device builds remain unvalidated or unimplemented as described in their feature docs.

@@ -929,8 +929,12 @@
       display: block;
       margin: 5px 0 0;
     }
+    .write-button.hide-in-vibe {
+      display: none;
+    }
     .vibe-chat {
-      max-height: 50vh;
+      min-height: 140px;
+      max-height: max(180px, calc(100dvh - 480px));
     }
   }
 }

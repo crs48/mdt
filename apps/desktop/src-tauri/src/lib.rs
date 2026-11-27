@@ -140,6 +140,41 @@ async fn import_history(
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
+async fn contacts_status(
+    state: State<'_, AppState>,
+) -> CommandResult<mdt_social::contacts::Summary> {
+    let root = state.store.root().to_path_buf();
+    blocking(move || mdt_social::contacts::Contacts::open(&root)?.summary()).await
+}
+#[tauri::command]
+async fn import_contacts(
+    state: State<'_, AppState>,
+    path: PathBuf,
+) -> CommandResult<mdt_social::contacts::Imported> {
+    let root = state.store.root().to_path_buf();
+    blocking(move || {
+        use std::io::Read;
+        let mut raw = String::new();
+        std::fs::File::open(path)?
+            .take(10 * 1024 * 1024 + 1)
+            .read_to_string(&mut raw)?;
+        mdt_social::contacts::Contacts::open(&root)?.import(&raw)
+    })
+    .await
+}
+#[tauri::command]
+async fn import_connections(
+    state: State<'_, AppState>,
+    platform: String,
+    restart: bool,
+) -> CommandResult<Vec<mdt_social::graph::Job>> {
+    state
+        .social
+        .import_connections(&platform, restart)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
 async fn import_x_archive(state: State<'_, AppState>, path: PathBuf) -> CommandResult<Progress> {
     state
         .social
@@ -483,6 +518,9 @@ pub fn run() {
                     configure_x,
                     connect_social,
                     import_history,
+                    import_connections,
+                    import_contacts,
+                    contacts_status,
                     import_x_archive,
                     disconnect_social,
                     cancel_social,

@@ -37,6 +37,7 @@ pub struct Settings {
 }
 #[derive(Serialize)]
 pub struct SocialSnapshot {
+    pub connections: Vec<crate::graph::Job>,
     pub settings: Settings,
     pub busy: bool,
     pub x_callback: &'static str,
@@ -114,6 +115,7 @@ impl Social {
             }
         }
         Ok(SocialSnapshot {
+            connections: crate::graph::Graph::open(self.store.root())?.jobs()?,
             settings,
             busy,
             x_callback: auth::X_CALLBACK,
@@ -368,6 +370,61 @@ impl Social {
         }
         self.report(&progress)?;
         Ok(progress)
+    }
+    pub async fn import_connections(
+        &self,
+        platform: &str,
+        restart: bool,
+    ) -> Result<Vec<crate::graph::Job>> {
+        let guard = self.start()?;
+        let account = self
+            .snapshot()?
+            .settings
+            .accounts
+            .get(platform)
+            .context("Connect this account first")?
+            .clone();
+        let mut graph = crate::graph::Graph::open(self.store.root())?;
+        for direction in ["following", "followers"] {
+            let mut job = graph.start(platform, &account.id, direction, restart)?;
+            if job.status == "complete" {
+                continue;
+            }
+            let result = tokio::select! {
+                _=guard.1.cancelled()=>Err(anyhow::anyhow!("Connection import paused. Resume to continue.")),
+                result=async {
+                    let mut seen=std::collections::HashSet::new();
+                    for _ in 0..1000 {
+                        if let Some(cursor)=&job.cursor {ensure!(seen.insert(cursor.clone()),"Provider repeated its relationship cursor");}
+                        let response:Value=if platform=="bluesky" {
+                            let method=if direction=="following"{"getFollows"}else{"getFollowers"};
+                            let mut url=Url::parse(&format!("https://public.api.bsky.app/xrpc/app.bsky.graph.{method}"))?;
+                            url.query_pairs_mut().extend_pairs([("actor",account.id.as_str()),("limit","100")]);
+                            if let Some(cursor)=&job.cursor {url.query_pairs_mut().append_pair("cursor",cursor);}
+                            self.http.json(url.as_str()).await?
+                        } else {
+                            let session=self.x_session().await?;
+                            ensure!(session.account.id==account.id,"Connected X account and credential do not match");
+                            let mut url=Url::parse(&format!("https://api.x.com/2/users/{}/{direction}",account.id))?;
+                            url.query_pairs_mut().extend_pairs([("max_results","1000"),("user.fields","id,name,username")]);
+                            if let Some(cursor)=&job.cursor {url.query_pairs_mut().append_pair("pagination_token",cursor);}
+                            decode(self.http.0.get(url).bearer_auth(&session.access_token).send().await?).await?
+                        };
+                        let (people,next)=crate::graph::parse_page(platform,direction,&response)?;
+                        graph.apply(&mut job,&people,next)?;
+                        if job.status=="complete" {return Ok(());}
+                    }
+                    anyhow::bail!("Connection import reached its page budget. Resume to continue.")
+                }=>result,
+            };
+            if let Err(error) = result {
+                job.status = "paused".into();
+                job.detail = error.to_string();
+                graph.save(&job)?;
+                return Err(error);
+            }
+        }
+        graph.jobs()
     }
     async fn import_pages(&self, account: &Account, progress: &mut Progress) -> Result<()> {
         let bluesky = if account.platform == "bluesky" {

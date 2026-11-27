@@ -106,6 +106,28 @@ enum Command {
     ImportXArchive { file: PathBuf },
     /// Inspect connected provider accounts and import progress.
     Accounts,
+    /// Import a UTF-8 vCard export into the private local address book (up to 512 KiB through CLI).
+    ImportContacts { file: PathBuf },
+    /// Count local contacts without printing private identifiers.
+    ContactsStatus,
+    /// Import followers and following, resuming incomplete pages.
+    ImportConnections {
+        #[arg(value_enum)]
+        provider: Provider,
+        #[arg(long)]
+        restart: bool,
+    },
+    /// Query locally imported relationships by stable provider account ID.
+    Connections {
+        #[arg(value_enum)]
+        provider: Provider,
+        #[arg(long)]
+        account: String,
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long,default_value_t=50,value_parser=clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+    },
     /// Compute a deterministic legacy X handle lookup key.
     XAlias { username: String },
     /// Resolve an imported X reference against verified local account links.
@@ -303,6 +325,45 @@ async fn run(cli: Cli) -> Result<()> {
             return request(&root, req, false, running).await;
         }
         Command::Status => return request(&root, Request::Status, false, false).await,
+        Command::ContactsStatus => {
+            return request(&root, Request::ContactsStatus, false, false).await;
+        }
+        Command::ImportContacts { file } => {
+            return request(
+                &root,
+                Request::ImportContacts {
+                    vcard: read_input(&file, 512 * 1024)?,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::ImportConnections { provider, restart } => {
+            return request(
+                &root,
+                Request::ImportConnections {
+                    platform: provider.key().into(),
+                    restart,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::Connections {
+            provider,
+            account,
+            cursor,
+            limit,
+        } => {
+            return data(mdt_social::graph::Graph::open(&root)?.page(
+                provider.key(),
+                &account,
+                cursor.as_deref(),
+                limit as usize,
+            )?);
+        }
         Command::Post {
             file,
             stdin,
@@ -404,7 +465,17 @@ async fn run(cli: Cli) -> Result<()> {
                     if no_import {
                         data(account)?;
                     } else {
-                        data(social.import_history(provider.key(), false).await?)?;
+                        let history = social.import_history(provider.key(), false).await;
+                        if history
+                            .as_ref()
+                            .is_err_and(|e| e.to_string().contains("paused"))
+                        {
+                            return Err(history.unwrap_err());
+                        }
+                        let connections = social.import_connections(provider.key(), false).await;
+                        data(
+                            json!({"account":account,"history":history?,"connections":connections?}),
+                        )?;
                     }
                 }
                 Command::ImportHistory { provider, restart } => {

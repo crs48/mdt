@@ -41,8 +41,11 @@ Discoverability is a separate user choice from importing contacts. A person must
 
 - [x] Establish a hard boundary: no private identifiers or ordinary hashes in the public tracker design.
 - [x] Separate public social identity discovery from private contact matching.
-- [ ] Native contacts permission and local vCard import.
+- [x] Local vCard 3.0/4.0 import, bounded parsing, deduplication, and separate private storage.
+- [ ] Native address-book permission and live synchronization.
 - [ ] Audited private discovery protocol and service, with verified opt-in enrollment.
 - [ ] Local match persistence, deduplicated join notifications, and background refresh.
+
+The Profile tab imports a selected `.vcf` file up to 10 MiB / 10,000 contacts. The CLI offers `import-contacts FILE` (512 KiB input limit) and `contacts-status`, including through the running app. Summaries contain counts, not private identifiers. Email/phone strings are preserved locally; discovery normalization and identifier verification are deliberately not guessed.
 
 Private discovery is not implemented yet. Do not ship a SHA-256 directory as a temporary substitute, or label a mock matching service as privacy preserving.

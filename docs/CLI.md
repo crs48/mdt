@@ -2,6 +2,8 @@
 
 MDT's CLI is a noninteractive interface for signed Markdown posts and peer replication. Every ordinary command writes one JSON object to stdout. Progress goes to stderr. Help/version are text; `mcp` uses JSON-RPC and `serve` emits a ready record before waiting for shutdown.
 
+Install with `cargo install --path crates/mdt-cli` from the repository root. During development, the built binary is `target/debug/mdt`.
+
 ```sh
 mdt init --name 'Alice'
 mdt schema
@@ -68,4 +70,8 @@ MCP exposes `search_posts`, `read_post`, and `library_stats`. Append `--include-
 
 The desktop and daemon bind an ephemeral loopback TCP port and store a random 256-bit capability in a restricted file inside the private profile directory. Messages are length-prefixed JSON, not HTTP; browser pages cannot use this endpoint as a web API. The server bounds frame size, concurrency, and request lifetime. A capability grants posting authority for that local profile; do not copy `agent-endpoint.json` into model context or a public repository. External requests cannot choose a different profile.
 
-Read queries can run concurrently. Other provider-login/archive commands still require exclusive profile access; close the desktop app to run those through the CLI. Automatic tracker discovery, network-wide search, and crossposting are separate work, not implied by these commands.
+Read queries can run concurrently. Other provider-login/archive commands still require exclusive profile access; close the desktop app to run those through the CLI. Follower/following imports also work through the live app: `mdt import-connections bluesky` (or `x`) resumes, and `--restart` refreshes. Read them with `mdt connections bluesky --account DID --limit 50`.
+
+`mdt import-contacts contacts.vcf` imports a selected address book locally (512 KiB CLI input limit), and `mdt contacts-status` returns counts without private identifiers. Contact data is excluded from MCP, posts, and tracker payloads.
+
+Automatic tracker discovery, network-wide search, private contact matching/notifications, and crossposting are separate work, not implied by these commands.
