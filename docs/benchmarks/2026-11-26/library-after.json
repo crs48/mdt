@@ -1,0 +1,11 @@
+{
+  "batch_ingest_ms": 19717,
+  "batch_size": 32,
+  "body_bytes_approx": 80,
+  "media": false,
+  "posts": 1000,
+  "publish_ms": 45779,
+  "query_100_ms": 7,
+  "rebuild_ms": 638,
+  "reopen_ms": 1
+}

@@ -69,3 +69,11 @@ Initial bounds: 10,000 peers, 1,000,000 provider rows, 16 device keys per provid
 ## Verification
 
 Real loopback HTTP and Iroh tests cover signed discovery, expiry, forged inventory, private-identifier rejection, unauthorized publication, media tampering, paginated search, targeted public-only fetching, automatic following/media sync and restart-safe notices. `node scripts/check-web-signatures.mjs` checks browser verification against a Rust CLI document containing Unicode and rejects altered bodies/signatures. Live PDS OAuth validation and internet relay behavior are separate checks.
+
+## Capacity work and current scale boundary
+
+Registry admission now uses transactional counters rather than scanning complete tables per announcement. Expiry has indexed, bounded reclamation: at most 2,048 provider rows and 128 empty expired peer records per sweep, at most once per minute on announcements, after the existing 24-hour inventory grace period. Expired presence is excluded immediately from lookup results even before reclamation. Backlogs can therefore temporarily consume capacity; a production deployment needs scheduled maintenance and observability. Identity binding reclamation is bounded to 512 expired rows per verified bind.
+
+Repeated inventory announcements only count new rows toward capacity. Migrations initialize counters once from existing data; triggers maintain them thereafter. HTTP database jobs use a 16-slot blocking-work admission queue so SQLite locks and signature checks do not stall Tokio's networking threads. Automatic client ticks are jittered between 45 and 75 seconds.
+
+The 10,000-peer/1,000,000-provider limits and 120-write/minute HTTP protection remain. The latter permits only 120 once-per-minute peer heartbeats in isolation; identity/cache writes also consume it. A fast registry benchmark does not override that limit or demonstrate HTTP fleet capacity. Sharded independent operators, authenticated admission, per-client fairness, signed inventory deltas/removals, replica placement and distributed routing remain design work; see [the scale exploration](explorations/0002_[_]_SCALING_MDT_TO_BILLIONS_OF_PEERS.md).

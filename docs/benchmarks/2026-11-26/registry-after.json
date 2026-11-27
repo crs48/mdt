@@ -1,0 +1,35 @@
+{
+  "fixture": "synthetic signed records; no sockets or HTTP; SQLite FULL",
+  "insert_all": {
+    "p50_ms": 0.522542,
+    "p95_ms": 7.776958,
+    "p99_ms": 11.882292,
+    "samples": 10000
+  },
+  "insert_first_100": {
+    "p50_ms": 0.788875,
+    "p95_ms": 15.446583,
+    "p99_ms": 18.703999999999997,
+    "samples": 100
+  },
+  "insert_last_100": {
+    "p50_ms": 0.496625,
+    "p95_ms": 0.740375,
+    "p99_ms": 9.552542,
+    "samples": 100
+  },
+  "lookup": {
+    "p50_ms": 0.013917,
+    "p95_ms": 0.018000000000000002,
+    "p99_ms": 0.026417000000000003,
+    "samples": 1000
+  },
+  "peers": 10000,
+  "providers": 320000,
+  "refresh": {
+    "p50_ms": 0.27829200000000004,
+    "p95_ms": 0.300417,
+    "p99_ms": 0.34270900000000004,
+    "samples": 1000
+  }
+}

@@ -1,0 +1,14 @@
+# Local scaling measurements — 2026-11-26
+
+Environment: Apple M1 Max, macOS 26.7, Rust 1.97.1, release builds, local APFS. Tests use disposable profiles. No public tracker or relay received synthetic load. Single descriptive runs; some builds/tests ran concurrently, so storage tail latency and small differences are not controlled regression thresholds. No RSS, energy, WAN, physical-phone or hardware power-loss measurements were made.
+
+- Registry baseline: registry implementation at `999b46e` (harness added while author-sync work was in progress). After: registry changes committed as `56f368e`. Both run the same 10,000-peer/32-post-per-peer signed fixtures, excluding fixture signing time but including signature verification, SQL locks and FULL commits. There are no sockets, HTTP, authentication/admission checks or public PDS calls in this benchmark. The fixture stays within existing capacity limits.
+- Library baseline: existing file-backed implementation at `999b46e`; after includes transaction-local file-install deduplication and avoiding an unchanged head rewrite. Source uses 1,000 small posts and no media; after additionally measures a second replica's 32-post transaction batches and reopen. Individual publish differences are too small/noisy to establish a reliable speedup.
+- Idle baseline: after author indexing but before cursor no-op suppression; after only advances a peer cursor when it increases. Same 100 empty verified pages after an existing cursor. The test suite also checks unchanged journal state and reopen without replacing the head.
+- Loopback: 33 real Iroh endpoints, one seed with 64 own and 64 unrelated public posts, 32 replicas, four simultaneous downloads, approximately 1 KiB bodies, durable files and index writes, no media. Timing excludes fixture and endpoint creation and includes full replica persistence. This is an end-to-end local durability test, not raw network bandwidth or a 10,000-node test. The subsequent duplicate retry returns zero new posts.
+- Capacity/placement outputs: analytical assumptions and a fixed-size sampled model, **not measured deployment capacity**. Three copies and a six-copy sensitivity scenario are recorded separately. Zero sampled failures in a case does not establish perfect reliability.
+
+Commands are in [PERFORMANCE.md](../../PERFORMANCE.md). The raw JSON is retained here for review; it contains only synthetic aggregate metrics.
+
+
+Validation: core/API/network/tracker tests (including server HTTP), hostile-author response rejection, scoped migration/rebuild, quota refresh/expiry, power/byte-budget behavior, actual CLI/daemon configuration and file workflows, model accounting checks, workspace Clippy with warnings denied, iOS simulator compilation, and the debug macOS app build passed. The mobile check is compilation only.

@@ -43,3 +43,16 @@ flowchart LR
 - [ ] Specify and implement a future format for YAML, delegated account keys, signed revisions and stronger provider evidence.
 
 See [FILES.md](FILES.md), the [implementation plan](plans/portable-files/README.md), and the signed sample under `examples/portable-post/`.
+
+
+## Bounded network scaling
+
+- [x] Scope peer replication to selected authors and index author cursors; support explicit offline replica retrieval.
+- [x] Make tracker capacity accounting incremental and bound expiry/database work.
+- [x] Add power-aware upload policies and shared node budgets exposed through CLI/RPC.
+- [x] Avoid durable writes for idle sync; retain file/journal durability for changes.
+- [x] Record signed 10,000-peer registry fixtures, 33 real loopback endpoints and a separate billion-account capacity model.
+- [ ] Implement independent discovery providers, custody/repair and distributed routing.
+- [ ] Validate physical mobile power/network/lifecycle behavior and multi-host load at scale.
+
+See [PERFORMANCE.md](PERFORMANCE.md) and the [scale exploration](explorations/0002_[_]_SCALING_MDT_TO_BILLIONS_OF_PEERS.md). The model is not a live billion-peer validation.

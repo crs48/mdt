@@ -1,0 +1,139 @@
+{
+  "model_version": 1,
+  "assumptions": {
+    "devices_per_account": 1.2,
+    "online_fraction": 0.1,
+    "powered_fraction_of_online": 0.15,
+    "custodian_availability": 0.9,
+    "daily_active_fraction": 0.2,
+    "posts_per_active_day": 1,
+    "views_per_active_day": 100,
+    "markdown_bytes": 1024,
+    "media_post_fraction": 0.25,
+    "media_bytes": 2097152,
+    "copies": 3,
+    "retention_days": 90,
+    "proposed_heartbeat_seconds": 300,
+    "routing_record_bytes": 1536,
+    "directory_copies": 3,
+    "assumed_future_shard_writes_per_second": 2000,
+    "shard_utilization": 0.5,
+    "relayed_traffic_fraction": 0.2
+  },
+  "capacity": [
+    {
+      "accounts": 1000000,
+      "concurrent_online_devices": 120000,
+      "online_powered_seeders": 18000,
+      "assumed_custodian_pool": 20000,
+      "current_60s_heartbeat_requests_per_second": 2000.0,
+      "current_120_writes_per_minute_trackers_minimum_heartbeat_only": 1000,
+      "proposed_presence_writes_per_second_including_directory_copies": 1200.0,
+      "proposed_directory_shards_at_assumed_capacity": 2,
+      "presence_storage_bytes_including_directory_copies": 552960000.0,
+      "new_posts_per_day": 200000.0,
+      "retained_post_and_media_bytes_all_copies": 28366848000000.0,
+      "retained_bytes_per_custodian_mean": 1418342400.0,
+      "view_delivery_bytes_per_day": 10506240000000.0,
+      "view_delivery_bytes_per_online_seeder_per_day_mean": 583680000.0,
+      "relay_egress_bytes_per_second": 24320000.0,
+      "metadata": "Arithmetic only. Excludes social graph, inventory indexes, transport overhead, repair, subscriber copies and unbounded archive history. Future shard capacity is an assumption, not measured MDT capacity."
+    },
+    {
+      "accounts": 10000000,
+      "concurrent_online_devices": 1200000,
+      "online_powered_seeders": 180000,
+      "assumed_custodian_pool": 200000,
+      "current_60s_heartbeat_requests_per_second": 20000.0,
+      "current_120_writes_per_minute_trackers_minimum_heartbeat_only": 10000,
+      "proposed_presence_writes_per_second_including_directory_copies": 12000.0,
+      "proposed_directory_shards_at_assumed_capacity": 12,
+      "presence_storage_bytes_including_directory_copies": 5529600000.0,
+      "new_posts_per_day": 2000000.0,
+      "retained_post_and_media_bytes_all_copies": 283668480000000.0,
+      "retained_bytes_per_custodian_mean": 1418342400.0,
+      "view_delivery_bytes_per_day": 105062400000000.0,
+      "view_delivery_bytes_per_online_seeder_per_day_mean": 583680000.0,
+      "relay_egress_bytes_per_second": 243200000.0,
+      "metadata": "Arithmetic only. Excludes social graph, inventory indexes, transport overhead, repair, subscriber copies and unbounded archive history. Future shard capacity is an assumption, not measured MDT capacity."
+    },
+    {
+      "accounts": 100000000,
+      "concurrent_online_devices": 12000000,
+      "online_powered_seeders": 1800000,
+      "assumed_custodian_pool": 2000000,
+      "current_60s_heartbeat_requests_per_second": 200000.0,
+      "current_120_writes_per_minute_trackers_minimum_heartbeat_only": 100000,
+      "proposed_presence_writes_per_second_including_directory_copies": 120000.0,
+      "proposed_directory_shards_at_assumed_capacity": 120,
+      "presence_storage_bytes_including_directory_copies": 55296000000.0,
+      "new_posts_per_day": 20000000.0,
+      "retained_post_and_media_bytes_all_copies": 2836684800000000.0,
+      "retained_bytes_per_custodian_mean": 1418342400.0,
+      "view_delivery_bytes_per_day": 1050624000000000.0,
+      "view_delivery_bytes_per_online_seeder_per_day_mean": 583680000.0,
+      "relay_egress_bytes_per_second": 2432000000.0,
+      "metadata": "Arithmetic only. Excludes social graph, inventory indexes, transport overhead, repair, subscriber copies and unbounded archive history. Future shard capacity is an assumption, not measured MDT capacity."
+    },
+    {
+      "accounts": 1000000000,
+      "concurrent_online_devices": 120000000,
+      "online_powered_seeders": 18000000,
+      "assumed_custodian_pool": 20000000,
+      "current_60s_heartbeat_requests_per_second": 2000000.0,
+      "current_120_writes_per_minute_trackers_minimum_heartbeat_only": 1000000,
+      "proposed_presence_writes_per_second_including_directory_copies": 1200000.0,
+      "proposed_directory_shards_at_assumed_capacity": 1200,
+      "presence_storage_bytes_including_directory_copies": 552960000000.0,
+      "new_posts_per_day": 200000000.0,
+      "retained_post_and_media_bytes_all_copies": 2.8366848e+16,
+      "retained_bytes_per_custodian_mean": 1418342400.0,
+      "view_delivery_bytes_per_day": 1.050624e+16,
+      "view_delivery_bytes_per_online_seeder_per_day_mean": 583680000.0,
+      "relay_egress_bytes_per_second": 24320000000.0,
+      "metadata": "Arithmetic only. Excludes social graph, inventory indexes, transport overhead, repair, subscriber copies and unbounded archive history. Future shard capacity is an assumption, not measured MDT capacity."
+    }
+  ],
+  "sample": {
+    "kind": "sampled placement and request allocation, not packet/event simulation",
+    "seed": 20261126,
+    "peers": 10000,
+    "domains": 20,
+    "failed_domains": 1,
+    "per_peer_independent_online_probability": 0.9,
+    "copies": 3,
+    "availability": {
+      "colocated_copies": {
+        "sampled_objects": 100000,
+        "unavailable_before_region_failure": 118,
+        "unavailable_after_region_failure": 5076,
+        "unavailable_fraction_after_region_failure": 0.05076
+      },
+      "diverse_copies": {
+        "sampled_objects": 100000,
+        "unavailable_before_region_failure": 123,
+        "unavailable_after_region_failure": 257,
+        "unavailable_fraction_after_region_failure": 0.00257
+      }
+    },
+    "load_without_extra_caches": {
+      "requests": 200000,
+      "unavailable_requests": 834,
+      "peak_peer_requests": 41487,
+      "p99_peer_requests": 202,
+      "peers_over_500_requests_in_sample_window": 44,
+      "requests_exceeding_500_per_peer_capacity": 94462,
+      "served_requests": 199166
+    },
+    "load_with_64_extra_caches_for_top_100_objects": {
+      "requests": 200000,
+      "unavailable_requests": 189,
+      "peak_peer_requests": 881,
+      "p99_peer_requests": 312,
+      "peers_over_500_requests_in_sample_window": 54,
+      "requests_exceeding_500_per_peer_capacity": 15364,
+      "served_requests": 199811
+    },
+    "limitations": "Omits routing, bandwidth, queues, repair time, correlated household churn, malicious nodes and real mobile energy. Equal peer capacity; extra hot copies assumed already present. Availability snapshot is not a durability SLA."
+  }
+}

@@ -56,7 +56,7 @@ Pipe that object to `mdt rpc -`. Attachment paths in JSON must be absolute. CLI 
 - `mdt export ID post.md` / `mdt import post.md`: signed document plus adjacent `media/` directory. `.mdt.zip` bundles are also supported; old `post.media/` exports remain readable. Export reports missing media rather than claiming a complete bundle.
 - `mdt verify post.md`: cryptographic signature and present-media verification without opening a profile; also accepts `.mdt` and `.mdt.zip`.
 
-A post result says `availability: public_local` and `delivered: false`. This is deliberate: a signature and local save do not prove another peer downloaded the post. Keep the desktop app or `mdt serve` running so others can pull your public posts. `mdt ticket` returns its current connection ticket. `mdt sync TICKET` pulls public posts and media from that peer; repeat when `caught_up` is false or media remains pending. Network tests can use isolated profiles and `serve --local-only` / `sync --local-only` to disable public relays.
+A post result says `availability: public_local` and `delivered: false`. This is deliberate: a signature and local save do not prove another peer downloaded the post. Keep the desktop app or `mdt serve` running so others can pull your public posts. `mdt ticket` returns its current connection ticket. `mdt sync TICKET` pulls that peer author’s public posts and media; repeat when `caught_up` is false or media remains pending. Network tests can use isolated profiles and `serve --local-only` / `sync --local-only` to disable public relays.
 
 ## MCP
 
@@ -109,3 +109,29 @@ mdt watch --publish-outbox --account AUTHOR_KEY --once
 The generated draft carries its account and stable request ID. Local attachment links beneath `media/` are hashed and rewritten before signing. Publishing, ingesting, exporting, rebuilding and watching can use the running app's local bridge. A watcher requires completed `outbox/<request-id>/post.md` directories with a `.ready` marker; it never watches drafts or the signed library for automatic publication. Add explicit `--to` flags for crossposting. `watch --once` reports individual results in `processed`; inspect each `ok` even when the batch request succeeds.
 
 The corresponding RPC methods are `library_info`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. Plain Markdown, the exact JSON-front-matter draft format and existing signed v1 files have distinct lifecycles: publish drafts, ingest signed files.
+
+## Selective replication and seeding
+
+`mdt sync TICKET` now retrieves only the ticket owner's public posts and their media. To retrieve a particular author from a custodian, use `mdt sync TICKET --author AUTHOR_KEY`. Results include `author`; cursors are scoped to endpoint, epoch and author. A peer returning unrelated authors is rejected. Older peers must be upgraded to support scoped requests; the client does not silently switch to copying their whole libraries.
+
+```sh
+mdt seeding                                    # JSON: configuration, power, limits, remaining budget
+mdt seeding --mode auto --network unmetered      # larger budget while externally powered
+mdt seeding --mode light                        # small transfers and two inbound sessions
+mdt seeding --mode off                          # stop serving; explicit downloads remain possible
+mdt seeding --mode full --network unmetered      # explicit provisioning of a dedicated seeder
+```
+
+The RPC method is `{"method":"seeding","mode":"auto","network":"unmetered"}`; omitted fields retain their existing values. Defaults are `auto` and `unknown`. Network classification is a user declaration, **not automatic detection of Wi-Fi/cellular transitions**. `full` explicitly overrides power detection, but still requires `unmetered` for the larger budget. `auto` uses external-power detection on macOS and Linux; other systems currently report unknown and use light limits. Mobile charging/background integration remains future work.
+
+| Serving limit | Light / unknown / battery | Powered auto / explicit full |
+| --- | ---: | ---: |
+| Concurrent inbound sessions admitted | 2 | 16 |
+| Bytes per session | 8 MiB | 128 MiB |
+| Shared burst allowance | 8 MiB | 256 MiB |
+| Shared refill per minute | 1 MiB | 64 MiB |
+| Shared requests per minute (and initial burst) | 60 | 600 |
+
+Budgets count application payload, not transport overhead. They are shared across peers and reconnects for the node's lifetime; restart grants a new initial burst. Configuration changes never refill depleted budgets. Files larger than the remaining allowance are deferred; choose another powered replica or retry later. Existing connections have a 120-second lifetime and 512-request maximum. Lower connection limits apply to new admissions; long media uploads recheck policy every 64 KiB. The power source is polled every 30 seconds, so changes are not instantaneous. `off` stops uploads; it does not close Iroh's relay/control connection or suspend the application. None of these settings promise permanent retention or availability.
+
+See [performance measurements](PERFORMANCE.md) and the [network topology exploration](explorations/0002_[_]_SCALING_MDT_TO_BILLIONS_OF_PEERS.md) for measured capacity and the remaining distributed-system work.

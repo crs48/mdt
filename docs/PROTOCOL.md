@@ -82,13 +82,14 @@ prefixed by `MDT peer ticket v1` and NUL. The ticket signature binds the endpoin
 to that author key, not to a verified human or platform account.
 
 The peer opens a bidirectional QUIC stream, writes a JSON request, and finishes
-its send half. Requests are `{"request":"pull","after":0}` or
-`{"request":"blob","hash":"…"}`. Pull replies are JSON
+its send half. Requests include `{"request":"pull_author","author":"…","after":0}`,
+`{"request":"get","id":"…"}` and `{"request":"blob","hash":"…"}`.
+Legacy `pull` is still served for older clients. Pull replies are JSON
 `{posts,next,more}`; blob replies are original bytes terminated by stream FIN.
 Only blobs referenced by public, unblocked posts may be served.
 
 Each database has an append-only public log and stable numeric cursor. A cursor
-is scoped to the remote endpoint and database epoch. A whole post batch is
+is scoped to the remote endpoint, database epoch and selected author. A whole post batch is
 verified before the insert/cursor transaction commits. Repeated delivery is
 idempotent by content ID. Accepted public posts may be re-offered by that replica.
 Local imports stay out of the public log until explicitly shared.
@@ -103,16 +104,24 @@ Local imports stay out of the public log until explicitly shared.
 | Peer ticket / request | 16 KiB / 1 KiB |
 | Response | 600 KiB maximum; pages target 512 KiB and 32 posts |
 | Work per sync | 256 post pages, 100 missing file candidates, 128 MiB media |
-| Incoming connections | 16, maximum 120 seconds each |
+| Incoming connections | 2 light / 16 full, maximum 120 seconds each; off refuses new sessions |
 | Network operation timeout | 20 seconds; 90 seconds for one media stream |
 | Feed page | 50 posts, keyset pagination |
 
 Quota exhaustion stops acceptance with an error. Automatic retention/eviction,
-resumable byte-range media transfers, continuous background sync, provider lookup,
-abuse-resistant public discovery, deletion events, and account adapters remain
-future work. Public iroh relay/discovery services are used in normal mode;
+resumable byte-range media transfers, native mobile background lifecycle,
+abuse-resistant distributed discovery, deletion events, and delegated account identity remain
+future work. Bounded tracker discovery, provider lookup and social account adapters are implemented separately. Public iroh relay/discovery services are used in normal mode;
 `--local-only` binds loopback without external discovery or relays.
 
 ## Durable portable storage
 
 Signed v1 files are now retained automatically in account/date/content-ID directories. The app, CLI, imports and peer downloads use the same file store. A private checksummed transaction journal preserves local visibility, publication requests and delivery state; the core SQLite index can be rebuilt from these files without re-signing documents. See [FILES.md](FILES.md) for the implemented layout, recovery rules, bounded bundles and explicit draft/outbox lifecycle. The later identity/YAML proposal does not change this v1 wire protocol.
+
+## Scoped replication and serving budgets
+
+The `mdt/posts/1` request set includes `{"request":"pull_author","author":"<64 hex public key>","after":0}`. Responses retain the existing `SyncPage` shape, with global sequence values filtered through an `(author, seq)` index. A receiver checks that **every** returned post has the requested author before verifying/committing the page. Cursor keys include the requested author, transport endpoint and epoch. Gaps in a global sequence are normal; an empty terminal page leaves the cursor unchanged.
+
+Legacy `pull` is still served within local budgets. Current clients always send `pull_author` and require updated servers; unsupported requests fail rather than falling back to a broad replica dump. Normal sync requests the ticket owner's author key; explicit replica retrieval supplies the original author's key. Media repair during sync is limited to that author. Targeted `get`/`blob` remain available for content-addressed retrieval.
+
+Uploads share node-wide request and byte token buckets, plus per-session byte limits. Exhaustion terminates the request/connection in this protocol version; there is no structured busy/retry-after wire reply yet. Previously committed pages survive, and the next sync resumes from the saved cursor. Media larger than the serving budget remains pending; media transfer still restarts whole files. See [seeding controls](CLI.md#selective-replication-and-seeding).
