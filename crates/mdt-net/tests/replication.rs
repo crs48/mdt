@@ -3,6 +3,39 @@ use mdt_net::{Node, decode_ticket};
 use std::sync::Arc;
 
 #[tokio::test]
+async fn withdrawal_replicates_without_erasing_replicas_or_serving_withdrawn_content() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let c = tempfile::tempdir().unwrap();
+    let author = Arc::new(Store::open(a.path()).unwrap());
+    let reader = Arc::new(Store::open(b.path()).unwrap());
+    let newcomer = Arc::new(Store::open(c.path()).unwrap());
+    let original = author
+        .publish("Replicated before withdrawal".into(), None)
+        .unwrap();
+    let source_node = Node::start(author.clone(), true).await.unwrap();
+    let reader_node = Node::start(reader.clone(), true).await.unwrap();
+    let ticket = source_node.ticket().unwrap();
+    assert_eq!(reader_node.sync(&ticket).await.unwrap().received, 1);
+    let (withdrawal, _) = author.withdraw(&original.id, String::new()).unwrap();
+    assert_eq!(reader_node.sync(&ticket).await.unwrap().received, 1);
+    assert!(reader.is_withdrawn(&original.id).unwrap());
+    assert_eq!(reader.get(&original.id).unwrap(), Some(original.clone()));
+    assert!(reader.feed(None, false, None).unwrap().posts.is_empty());
+    assert!(reader_node.fetch(&ticket, &original.id).await.is_err());
+    let new_node = Node::start(newcomer.clone(), true).await.unwrap();
+    assert_eq!(new_node.sync(&ticket).await.unwrap().received, 1);
+    assert_eq!(newcomer.get(&withdrawal.id).unwrap(), Some(withdrawal));
+    assert!(newcomer.get(&original.id).unwrap().is_none());
+    // An old peer later sending the body cannot undo the withdrawal.
+    newcomer.receive_public(&original).unwrap();
+    assert!(newcomer.feed(None, false, None).unwrap().posts.is_empty());
+    new_node.close().await;
+    reader_node.close().await;
+    source_node.close().await;
+}
+
+#[tokio::test]
 async fn peers_resolve_revisions_received_before_their_original_and_preserve_history() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();

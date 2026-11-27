@@ -17,6 +17,7 @@ export type Post = {
     reply_to: string | null;
     attachments: Attachment[];
     revision?: { root: string; parents: string[] };
+    withdrawal?: { root: string; scope: "post" };
     source: {
       platform: string;
       account: string;

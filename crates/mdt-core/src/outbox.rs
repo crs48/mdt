@@ -97,6 +97,12 @@ impl Store {
             "Delivery result exceeds limit"
         );
         self.write(|db| {
+        if matches!(status, "failed" | "uncertain") && db.query_row("SELECT EXISTS(SELECT 1 FROM social_outbox WHERE post_id=? AND platform=? AND status='cancelled')", params![id,platform], |r| r.get::<_, bool>(0))? {
+            return Ok(());
+        }
+        if matches!(status, "preparing" | "sending") {
+            ensure!(!crate::withdrawals::contains(db, id)?, "Withdrawn content cannot be crossposted");
+        }
         let changed = db.execute("UPDATE social_outbox SET status=?,detail=?,url=?,attempts=attempts+CASE WHEN ?='preparing' THEN 1 ELSE 0 END WHERE post_id=? AND platform=? AND status!='sent'",
             params![status,detail,url,status,id,platform])?;
         ensure!(changed == 1, "Delivery already completed or not found");

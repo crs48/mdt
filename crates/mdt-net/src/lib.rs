@@ -447,6 +447,10 @@ impl Node {
                 serde_json::from_slice::<Option<_>>(&bytes)?.context("Post not found on peer")?;
             ensure!(post.id == id, "Peer returned a different post");
             self.store.receive_public(&post)?;
+            ensure!(
+                !self.store.document_withdrawn(&post)?,
+                "Post is withdrawn; retained content is available only through local archival reads"
+            );
             let mut media_received = 0;
             for attachment in &post.metadata.attachments {
                 if !self.store.blobs().available(attachment)

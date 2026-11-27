@@ -11,6 +11,14 @@ pub const MAX_IMPORT_BODY: usize = 256 * 1024;
 pub const MAX_FILE: usize = 300 * 1024;
 const DOMAIN: &[u8] = b"MDT signed post v1\0";
 const DOMAIN_V2: &[u8] = b"MDT signed post v2\0";
+const WITHDRAWAL_DOMAIN: &[u8] = b"MDT signed withdrawal v1\0";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Withdrawal {
+    pub root: String,
+    pub scope: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -56,6 +64,8 @@ pub struct Metadata {
     pub attachments: Vec<Attachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<Revision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawal: Option<Withdrawal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -145,6 +155,7 @@ impl Document {
                 source,
                 attachments,
                 revision: None,
+                withdrawal: None,
             },
             body,
             id: String::new(),
@@ -160,9 +171,35 @@ impl Document {
     fn validate_payload(&self) -> Result<()> {
         let m = &self.metadata;
         ensure!(
-            matches!(m.format.as_str(), "mdt.post.v1" | "mdt.post.v2"),
+            matches!(
+                m.format.as_str(),
+                "mdt.post.v1" | "mdt.post.v2" | "mdt.withdrawal.v1"
+            ),
             "Unsupported document format"
         );
+        ensure!(
+            (m.format == "mdt.withdrawal.v1") == m.withdrawal.is_some(),
+            "Withdrawal metadata requires mdt.withdrawal.v1"
+        );
+        if let Some(withdrawal) = &m.withdrawal {
+            ensure!(
+                valid_id(&withdrawal.root)
+                    && withdrawal.root != self.id
+                    && withdrawal.scope == "post",
+                "Invalid withdrawal target or scope"
+            );
+            ensure!(
+                m.revision.is_none()
+                    && m.source.is_none()
+                    && m.reply_to.is_none()
+                    && m.attachments.is_empty(),
+                "Withdrawal records cannot contain post content references"
+            );
+            ensure!(
+                self.body.len() <= 4096,
+                "Withdrawal explanation exceeds 4 KiB"
+            );
+        }
         if let Some(revision) = &m.revision {
             ensure!(m.format == "mdt.post.v2", "Revisions require mdt.post.v2");
             ensure!(
@@ -202,7 +239,7 @@ impl Document {
             MAX_BODY
         };
         ensure!(
-            (!self.body.trim().is_empty() || !m.attachments.is_empty())
+            (m.withdrawal.is_some() || !self.body.trim().is_empty() || !m.attachments.is_empty())
                 && self.body.len() <= limit
                 && !self.body.contains('\0'),
             "Post is empty or exceeds the body limit"
@@ -246,6 +283,7 @@ impl Document {
         let mut bytes = match self.metadata.format.as_str() {
             "mdt.post.v1" => DOMAIN,
             "mdt.post.v2" => DOMAIN_V2,
+            "mdt.withdrawal.v1" => WITHDRAWAL_DOMAIN,
             _ => anyhow::bail!("Unsupported document format"),
         }
         .to_vec();
@@ -262,10 +300,39 @@ impl Document {
     }
 
     pub fn root_id(&self) -> &str {
+        if let Some(withdrawal) = &self.metadata.withdrawal {
+            return &withdrawal.root;
+        }
         self.metadata
             .revision
             .as_ref()
             .map_or(&self.id, |r| &r.root)
+    }
+
+    pub fn is_withdrawal(&self) -> bool {
+        self.metadata.withdrawal.is_some()
+    }
+
+    /// A signed instruction scoped to this key and root, never to another author's records.
+    pub fn create_withdrawal(
+        identity: &Identity,
+        name: &str,
+        root: &str,
+        reason: String,
+    ) -> Result<Self> {
+        let mut record = Self::create(identity, name, "Withdrawn".into(), None, None)?;
+        record.metadata.format = "mdt.withdrawal.v1".into();
+        record.metadata.withdrawal = Some(Withdrawal {
+            root: root.into(),
+            scope: "post".into(),
+        });
+        record.body = reason;
+        record.validate_payload()?;
+        let bytes = record.signing_bytes()?;
+        record.id = hex::encode(Sha256::digest(&bytes));
+        record.signature = identity.sign(&bytes);
+        record.verify()?;
+        Ok(record)
     }
 
     /// The store validates ancestry and authorization against the retained files.
@@ -280,6 +347,7 @@ impl Document {
         original.verify()?;
         ensure!(
             original.metadata.revision.is_none()
+                && !original.is_withdrawal()
                 && original.metadata.author == identity.public_key(),
             "Only the original author can revise this post"
         );

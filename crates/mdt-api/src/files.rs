@@ -59,7 +59,7 @@ impl Host {
             let replayed = if let Some(key) = &key { store.published_request(key,&fingerprint)?.is_some() } else { false };
             let post = store.revise(parents,body,attachments,key.as_deref().map(|key|(key,fingerprint.as_str())))?;
             let public = mdt_core::catalog::Catalog::open(store.root())?.document(&post.id,false)?.is_some();
-            Ok(json!({"path":store.post_path(&post.id)?,"post":post,"replayed":replayed,"availability":if public {"public_local"} else {"private_local"},"delivered":false,"crossposted":false,"deliveries":[],"unresolved_mentions":[]}))
+            Ok(json!({"path":store.post_path(&post.id)?,"availability":if store.is_withdrawn(&post.id)? {"withdrawn_local"} else if public {"public_local"} else {"private_local"},"post":post,"replayed":replayed,"delivered":false,"crossposted":false,"deliveries":[],"unresolved_mentions":[]}))
         }).await?
     }
 

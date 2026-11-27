@@ -60,6 +60,12 @@ pub enum Request {
         keep_media: bool,
         idempotency_key: Option<String>,
     },
+    /// Suppress a whole post and its revisions; retain local content and media.
+    Withdraw {
+        id: String,
+        #[serde(default)]
+        reason: String,
+    },
     IndexRebuild,
     FilePath {
         id: String,
@@ -300,8 +306,15 @@ impl Host {
                 self.revise(parents, body, attachments, keep_media, idempotency_key)
                     .await
             }
+            Request::Withdraw { id, reason } => {
+                let store = self.store.clone();
+                tokio::task::spawn_blocking(move || {
+                    let (record, replayed) = store.withdraw(&id, reason)?;
+                    Ok(json!({"path":store.post_path(&record.id)?,"withdrawal":record,"replayed":replayed,"content_retained":true,"public_suppressed":true,"delivered":false,"crossposted":false}))
+                }).await?
+            }
             Request::LibraryInfo => Ok(
-                json!({"format":"mdt.library.v2","document_format":"mdt.post.v2","readable_formats":["mdt.post.v1","mdt.post.v2"],"front_matter":"toml","profile":self.store.root(),"content_files":self.store.root().join("library"),"contains_private_imports":true,"placement":"signed_metadata","legacy_private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
+                json!({"format":"mdt.library.v2","document_format":"mdt.post.v2","readable_formats":["mdt.post.v1","mdt.post.v2","mdt.withdrawal.v1"],"front_matter":"toml","profile":self.store.root(),"content_files":self.store.root().join("library"),"contains_private_imports":true,"placement":"signed_metadata","legacy_private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
             ),
             Request::IndexRebuild => {
                 let store = self.store.clone();
@@ -397,9 +410,23 @@ impl Host {
                     cursor: cursor.map(|c| serde_json::from_str(&c)).transpose()?,
                     limit,
                 };
-                Ok(serde_json::to_value(
-                    self.discovery.client()?.search(query).await?,
-                )?)
+                let mut page = self.discovery.client()?.search(query).await?;
+                let store = self.store.clone();
+                tokio::task::spawn_blocking(move || {
+                    page.posts = page
+                        .posts
+                        .into_iter()
+                        .map(|post| {
+                            Ok((!post.is_withdrawal() && !store.document_withdrawn(&post)?)
+                                .then_some(post))
+                        })
+                        .collect::<Result<Vec<_>>>()?
+                        .into_iter()
+                        .flatten()
+                        .collect();
+                    Ok(serde_json::to_value(page)?)
+                })
+                .await?
             }
             Request::Fetch { id } => self.fetch(&id).await,
             Request::NetworkStatus => Ok(serde_json::to_value(self.discovery.snapshot()?)?),
@@ -564,6 +591,10 @@ impl Host {
 
     pub async fn fetch(&self, id: &str) -> Result<Value> {
         ensure!(mdt_core::document::valid_id(id), "Invalid post ID");
+        ensure!(
+            !self.store.is_withdrawn(id)?,
+            "Post is withdrawn; use an explicit local archival read"
+        );
         let client = self.discovery.client()?;
         let mut source = "local";
         let mut post = Catalog::open(self.store.root())?.document(id, false)?;
@@ -597,6 +628,10 @@ impl Host {
                 post
             }
         };
+        ensure!(
+            !self.store.document_withdrawn(&post)?,
+            "Post is withdrawn; use an explicit local archival read"
+        );
         let mut pending = Vec::new();
         for attachment in &post.metadata.attachments {
             if !self.store.blobs().available(attachment)
@@ -626,7 +661,7 @@ impl Host {
             && let Some(post) = self.store.published_request(key, &fingerprint)?
         {
             return Ok(
-                json!({"post":post,"replayed":true,"unresolved_mentions":[],"availability":"public_local","delivered":false}),
+                json!({"availability":if self.store.is_withdrawn(&post.id)? {"withdrawn_local"} else {"public_local"},"post":post,"replayed":true,"unresolved_mentions":[],"delivered":false}),
             );
         }
         let (body, unresolved) = if resolve_mentions {

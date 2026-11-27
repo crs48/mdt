@@ -111,6 +111,7 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .route("/v1/posts/{id}",get(read_post))
         .route("/v1/media/{hash}",get(read_media).put(upload_media).layer(DefaultBodyLimit::disable()))
         .route("/v1/{*path}",get(||async {(StatusCode::NOT_FOUND,Json(json!({"error":{"message":"Unknown API route"}})))}))
+        .route_layer(SetResponseHeaderLayer::overriding(axum::http::header::CACHE_CONTROL,HeaderValue::from_static("no-store")))
         .fallback_service(ServeDir::new(web).not_found_service(tower_http::services::ServeFile::new(index)))
         .layer(DefaultBodyLimit::max(600*1024))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
@@ -277,7 +278,7 @@ async fn read_media(
     );
     headers.insert(
         axum::http::header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=31536000, immutable"),
+        HeaderValue::from_static("no-store"),
     );
     Ok(response)
 }

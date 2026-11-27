@@ -119,6 +119,19 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
         assert call(reconstructed, 'history', final['id'], '--include-private')['data']['heads'] == [final['id']]
         assert call(reconstructed, 'library', 'organize')['data']['original_files_retained']
         assert call(reconstructed, 'read', final['id'], '--include-private')['data'] == final
+        withdrawn = call(root, 'withdraw', original, '--reason', 'Retain history, remove public indexing')['data']
+        assert withdrawn['content_retained'] and not withdrawn['delivered']
+        assert call(root, 'withdraw', final['id'], '--reason', 'Retain history, remove public indexing')['data']['replayed']
+        call(root, 'read', final['id'], expected=1)
+        assert call(root, 'read', final['id'], '--include-private')['data'] == final
+        history = call(root, 'history', original, '--include-private')['data']
+        assert history['withdrawn'] and not history['heads']
+        assert history['withdrawals'] == [withdrawn['withdrawal']['id']]
+        assert all(item['id'] != final['id'] for item in call(root, 'query', '--include-private')['data']['posts'])
+        call(root, 'revise', final['id'], '-', stdin='Accidental resurrection', expected=1)
+        visible_export = root / 'after-withdrawal'
+        assert call(root, 'library', 'export', str(visible_export), '--flat')['data']['documents'] == 4
+        assert not (visible_export / f'{original}.mdt').exists()
     finally:
         daemon.send_signal(signal.SIGINT)
         daemon.communicate(timeout=10)
@@ -126,10 +139,10 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
     for database in ('mdt.sqlite', 'social-graph.sqlite', 'private-contacts.sqlite', 'discovery.sqlite'):
         for suffix in ('', '-wal', '-shm'):
             (root / (database + suffix)).unlink(missing_ok=True)
-    assert call(root, 'status')['data']['library']['posts'] == 8
-    assert call(root, 'history', original)['data']['heads'] == [final['id']]
+    assert call(root, 'status')['data']['library']['posts'] == 9
+    assert call(root, 'history', original, '--include-private')['data']['withdrawn']
     assert call(root, 'read', first['id'])['data'] == first
     assert call(root, 'contacts-status')['data']['contacts'] == 1
     assert call(root, 'import-contacts', str(contact))['data']['duplicates'] == 1
     assert len(call(root, 'index', 'rebuild')['data']['rebuilt_indexes']) == 4
-print('PASS: JSON contract, running-daemon posting, attachments, idempotency, pagination, signed reads, private contacts, MCP, TOML drafts/settings, bundles, watched publication, signed edits/branches/merges, revision drafts, arbitrary flat filenames, metadata-derived organization, private imports, and recovery after deleting all local SQLite indexes.')
+print('PASS: JSON contract, running-daemon posting, attachments, idempotency, pagination, signed reads, private contacts, MCP, TOML drafts/settings, bundles, watched publication, signed edits/branches/merges, revision drafts, arbitrary flat filenames, metadata-derived organization, private imports, retained withdrawals with public suppression, and recovery after deleting all local SQLite indexes.')

@@ -74,6 +74,7 @@ impl Catalog {
             WHERE (created,id)<(?1,?2) AND (?3 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id))
             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
             AND (?4 IS NULL OR p.author=?4)
+            AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
             AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=p.id AND n.status='verified')
             AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=p.id AND n.status='verified' AND (?3 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=n.id)))
             AND (?5='' OR json_extract(data,'$.body') LIKE '%'||?5||'%' ESCAPE '\\')
@@ -112,7 +113,7 @@ impl Catalog {
     }
     pub fn read(&self, id: &str, include_private: bool) -> Result<Option<Entry>> {
         ensure!(crate::document::valid_id(id), "Invalid post ID");
-        let raw = self.0.query_row("SELECT data, EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id) FROM posts p WHERE p.id=?1
+        let raw = self.0.query_row("SELECT data, EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id) FROM posts p WHERE p.id=?1 AND (?2 OR NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id))
             AND (?2 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id))
             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)", params![id,include_private], |r| Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?))).optional()?;
         raw.map(|(raw, public)| {
@@ -131,7 +132,7 @@ impl Catalog {
     }
     pub fn document(&self, id: &str, include_private: bool) -> Result<Option<Document>> {
         ensure!(crate::document::valid_id(id), "Invalid post ID");
-        let raw:Option<String>=self.0.query_row("SELECT data FROM posts p WHERE p.id=?1 AND (?2 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)",params![id,include_private],|r|r.get(0)).optional()?;
+        let raw:Option<String>=self.0.query_row("SELECT data FROM posts p WHERE p.id=?1 AND (?2 OR NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)) AND (?2 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)",params![id,include_private],|r|r.get(0)).optional()?;
         raw.map(|raw| {
             crate::library::indexed_document(&self.1, &self.0, &serde_json::from_str(&raw)?, id)
         })

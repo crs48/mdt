@@ -22,7 +22,7 @@ function PublicPost({ id }: { id: string }) {
       .then(async (response) => {
         if (!response.ok)
           throw new Error(
-            "This post is not cached here yet. Open MDT to find a peer that has it.",
+            "This post is unavailable here. It may be withdrawn or not cached.",
           );
         const post = (await response.json()) as Post;
         if (post.id !== id)
@@ -49,6 +49,13 @@ function PublicPost({ id }: { id: string }) {
           </p>
         </div>
       </div>
+      {post.metadata.withdrawal ? (
+        <p>
+          This is a signed withdrawal notice for records by this signing key
+          under post {post.metadata.withdrawal.root}. It requests removal from
+          public discovery and serving; copies may still be retained.
+        </p>
+      ) : null}
       <Suspense fallback={<pre className="plain-fallback">{post.body}</pre>}>
         <Markdown body={post.body} attachments={post.metadata.attachments} />
       </Suspense>
@@ -75,7 +82,15 @@ function PublicPost({ id }: { id: string }) {
         </figure>
       ))}
       <p className="small">Author signature verified in your browser.</p>
-      {post.metadata.revision ? <p className="small">This signed version references <a href={`/p/${post.metadata.revision.root}`}>an earlier original post</a>. The signature alone does not verify the full revision history.</p> : null}
+      {post.metadata.revision ? (
+        <p className="small">
+          This signed version references{" "}
+          <a href={`/p/${post.metadata.revision.root}`}>
+            an earlier original post
+          </a>
+          . The signature alone does not verify the full revision history.
+        </p>
+      ) : null}
       <details>
         <summary>Signed document</summary>
         <p className="small">

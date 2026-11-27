@@ -12,7 +12,12 @@ pub fn initialize(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS revision_edges(child TEXT NOT NULL,parent TEXT NOT NULL,PRIMARY KEY(child,parent));
         CREATE INDEX IF NOT EXISTS revision_parents ON revision_edges(parent,child);
         CREATE TABLE IF NOT EXISTS revision_dependencies(child TEXT NOT NULL,parent TEXT NOT NULL,PRIMARY KEY(child,parent));
-        CREATE INDEX IF NOT EXISTS revision_dependents ON revision_dependencies(parent,child);")?;
+        CREATE INDEX IF NOT EXISTS revision_dependents ON revision_dependencies(parent,child);
+        CREATE INDEX IF NOT EXISTS withdrawal_roots ON revision_nodes(root,author,id) WHERE status='withdrawal';
+        CREATE VIEW IF NOT EXISTS withdrawn_posts AS
+            SELECT n.id AS post_id,w.id AS withdrawal_id FROM revision_nodes n
+            JOIN revision_nodes w ON w.root=n.root AND w.author=n.author
+            WHERE w.status='withdrawal' AND n.status<>'withdrawal';")?;
     let raw = db
         .prepare("SELECT data FROM posts WHERE id NOT IN (SELECT id FROM revision_nodes)")?
         .query_map([], |r| r.get::<_, String>(0))?
@@ -31,13 +36,19 @@ fn cached(db: &Connection, id: &str) -> Result<Option<Document>> {
 }
 
 fn classify(db: &Connection, post: &Document) -> Result<(&'static str, &'static str)> {
+    if post.is_withdrawal() {
+        return Ok(("withdrawal", ""));
+    }
     let Some(revision) = &post.metadata.revision else {
         return Ok(("verified", ""));
     };
     let Some(root) = cached(db, &revision.root)? else {
         return Ok(("pending", "Original post is missing"));
     };
-    if root.metadata.revision.is_some() || root.metadata.author != post.metadata.author {
+    if root.is_withdrawal()
+        || root.metadata.revision.is_some()
+        || root.metadata.author != post.metadata.author
+    {
         return Ok((
             "invalid",
             "Original post has a different author or is itself a revision",
@@ -64,7 +75,10 @@ fn classify(db: &Connection, post: &Document) -> Result<(&'static str, &'static 
             pending = true;
             continue;
         };
-        if parent_root != revision.root || author != post.metadata.author || status == "invalid" {
+        if parent_root != revision.root
+            || author != post.metadata.author
+            || matches!(status.as_str(), "invalid" | "withdrawal")
+        {
             return Ok((
                 "invalid",
                 "Parent ancestry does not belong to this author and original post",
@@ -145,6 +159,9 @@ pub struct History {
     pub heads_truncated: bool,
     pub versions: Vec<Version>,
     pub next: Option<String>,
+    pub withdrawn: bool,
+    pub withdrawals: Vec<String>,
+    pub withdrawals_truncated: bool,
 }
 
 pub(crate) fn history(
@@ -159,10 +176,17 @@ pub(crate) fn history(
     );
     let root = post.root_id();
     let author = &post.metadata.author;
+    let mut withdrawals = db.prepare("SELECT id FROM revision_nodes WHERE root=?1 AND author=?2 AND status='withdrawal' AND (?3 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=id)) ORDER BY id LIMIT 101")?
+        .query_map(params![root, author, include_private], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let withdrawals_truncated = withdrawals.len() > 100;
+    withdrawals.truncate(100);
+    let withdrawn = crate::withdrawals::root_withdrawn(db, author, root)?;
     let mut heads = db
         .prepare(
             "SELECT n.id FROM revision_nodes n
         WHERE n.root=?1 AND n.author=?2 AND n.status='verified'
+        AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=n.id)
         AND (?3 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=n.id))
         AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes child ON child.id=e.child
             WHERE e.parent=n.id AND child.status='verified'
@@ -176,7 +200,7 @@ pub(crate) fn history(
     let heads_truncated = heads.len() > 100;
     heads.truncate(100);
     let rows = db.prepare("SELECT p.data,n.status,n.reason,EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)
-        FROM revision_nodes n JOIN posts p ON p.id=n.id WHERE n.root=?1 AND n.author=?2 AND n.id>?3
+        FROM revision_nodes n JOIN posts p ON p.id=n.id WHERE n.root=?1 AND n.author=?2 AND n.id>?3 AND n.status<>'withdrawal'
         AND (?4 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)) ORDER BY n.id LIMIT 51")?
         .query_map(params![root,author,after.unwrap_or(""),include_private], |r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,bool>(3)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -208,6 +232,9 @@ pub(crate) fn history(
         heads_truncated,
         versions,
         next,
+        withdrawn,
+        withdrawals,
+        withdrawals_truncated,
     })
 }
 
@@ -256,6 +283,10 @@ impl Store {
         }
         let mut db = self.connection()?;
         let tx = db.transaction()?;
+        ensure!(
+            !crate::withdrawals::root_withdrawn(&tx, &original.metadata.author, &original.id)?,
+            "This post has been withdrawn; publish a new original instead"
+        );
         // Recheck idempotency under the writer lock.
         if let Some((key, fingerprint)) = request
             && let Some(post) = Self::request_in(self.root(), &tx, key, fingerprint)?

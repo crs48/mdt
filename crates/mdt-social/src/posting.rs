@@ -243,6 +243,10 @@ impl Social {
             delivery.status != "uncertain" || platform == "bluesky" || retry_uncertain,
             "X may have accepted this post. Check your X timeline before explicitly retrying an uncertain delivery."
         );
+        ensure!(
+            !self.store.is_withdrawn(id)?,
+            "Withdrawn content cannot be crossposted"
+        );
         let post = self.store.get(id)?.context("Post not found")?;
         ensure!(
             post.metadata.author == self.store.identity().public_key(),

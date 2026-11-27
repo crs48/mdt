@@ -21,6 +21,8 @@ type History = {
   heads_truncated: boolean;
   versions: Version[];
   next: string | null;
+  withdrawn: boolean;
+  withdrawals: string[];
 };
 const request = <T,>(value: object) =>
   invoke<T>("network_request", { request: value });
@@ -43,6 +45,8 @@ export function Revisions({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [reason, setReason] = useState("");
   const pending = useRef(false);
   const retry = useRef({ content: "", key: "" });
   async function run(work: () => Promise<void>) {
@@ -174,12 +178,19 @@ export function Revisions({
                   />
                 </Suspense>
               ) : null}
-              {author === post.metadata.author ? (
+              {history.withdrawn ? (
+                <p className="small">
+                  Withdrawn. Content is retained locally and excluded from
+                  public discovery and serving.
+                </p>
+              ) : null}
+              {author === post.metadata.author && !history.withdrawn ? (
                 <>
                   {!editing ? (
                     <Button
                       disabled={
                         busy ||
+                        withdrawing ||
                         history.versions.some(
                           (version) =>
                             version.id === selected.id &&
@@ -250,6 +261,65 @@ export function Revisions({
                       </Button>
                     </>
                   )}
+                  {!editing && !withdrawing ? (
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => setWithdrawing(true)}
+                    >
+                      Withdraw post
+                    </Button>
+                  ) : null}
+                  {withdrawing ? (
+                    <>
+                      <p className="small">
+                        Withdraw this post and all its versions from public
+                        feeds, search and serving. Local files stay available
+                        for your records. This cannot be undone for this post.
+                        Other platforms and existing copies are unaffected.
+                      </p>
+                      <label
+                        htmlFor={`withdrawal-${post.id}`}
+                        className="small"
+                      >
+                        Public explanation (optional)
+                      </label>
+                      <Textarea
+                        id={`withdrawal-${post.id}`}
+                        value={reason}
+                        onValueChange={setReason}
+                        disabled={busy}
+                        aria-label="Withdrawal explanation"
+                      />
+                      <Button
+                        variant="primary"
+                        disabled={
+                          busy || new TextEncoder().encode(reason).length > 4096
+                        }
+                        onClick={() =>
+                          void run(async () => {
+                            await request({
+                              method: "withdraw",
+                              id: post.id,
+                              reason,
+                            });
+                            setWithdrawing(false);
+                            await load();
+                            await onSaved();
+                          })
+                        }
+                      >
+                        Confirm withdrawal
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => setWithdrawing(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </>

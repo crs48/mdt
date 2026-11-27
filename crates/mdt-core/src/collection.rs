@@ -100,7 +100,7 @@ impl Store {
         let parent = destination.parent().context("Destination has no parent")?;
         fs::create_dir_all(parent)?;
         let stage = tempfile::tempdir_in(parent)?;
-        let ids = self.connection()?.prepare("SELECT p.id FROM posts p WHERE (?1 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) ORDER BY p.id")?
+        let ids = self.connection()?.prepare("SELECT p.id FROM posts p WHERE (?1 OR NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)) AND (?1 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) ORDER BY p.id")?
             .query_map([include_private],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut missing_media = 0;
         for id in &ids {

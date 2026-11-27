@@ -278,6 +278,9 @@ impl Store {
                 )?;
             }
             crate::revisions::index(db, post)?;
+            if post.is_withdrawal() {
+                db.execute("UPDATE social_outbox SET status='cancelled',detail='Withdrawn from MDT; retained locally.' WHERE post_id IN (SELECT post_id FROM withdrawn_posts WHERE withdrawal_id=?) AND status IN ('queued','failed','preparing')", [&post.id])?;
+            }
         }
         if public {
             db.execute(
@@ -463,6 +466,10 @@ impl Store {
         );
         let mut db = self.connection()?;
         let tx = db.transaction()?;
+        ensure!(
+            !crate::withdrawals::contains(&tx, id)?,
+            "Withdrawn content cannot be shared again"
+        );
         if let Some(revision) = &post.metadata.revision {
             let valid: bool = tx.query_row(
                 "SELECT status='verified' FROM revision_nodes WHERE id=?",
@@ -524,6 +531,7 @@ impl Store {
             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
             AND (?3=0 OR author IN (SELECT author FROM follows) OR author=?4)
             AND (?5 IS NULL OR author=?5)
+            AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
             AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=p.id AND n.status='verified')
             AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=p.id AND n.status='verified')
             ORDER BY created DESC,id DESC LIMIT 51",
@@ -599,7 +607,7 @@ impl Store {
 
     pub fn public_attachment(&self, hash: &str) -> Result<Option<crate::Attachment>> {
         let db = self.connection()?;
-        let raw:Option<(String,String)>=db.query_row("SELECT p.id,p.data FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE a.hash=? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 1",[hash],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+        let raw:Option<(String,String)>=db.query_row("SELECT p.id,p.data FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE a.hash=? AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 1",[hash],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
         raw.map(|(id, raw)| {
             let post = crate::library::indexed_document(
                 self.root(),
@@ -629,10 +637,10 @@ impl Store {
         let db = self.connection()?;
         let sql = match author {
             Some(_) => {
-                "SELECT DISTINCT a.manifest FROM public_author_log l JOIN attachments a ON a.post_id=l.post_id WHERE l.author=? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author)"
+                "SELECT DISTINCT a.manifest FROM public_author_log l JOIN attachments a ON a.post_id=l.post_id WHERE l.author=? AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=l.post_id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author)"
             }
             None => {
-                "SELECT DISTINCT a.manifest FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)"
+                "SELECT DISTINCT a.manifest FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)"
             }
         };
         let mut query = db.prepare(sql)?;
@@ -665,10 +673,10 @@ impl Store {
         let db = self.connection()?;
         let sql = match author {
             Some(_) => {
-                "SELECT l.seq,p.data,p.id FROM public_author_log l JOIN posts p ON p.id=l.post_id WHERE l.author=?2 AND l.seq>?1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author) ORDER BY l.seq LIMIT 33"
+                "SELECT l.seq,p.data,p.id FROM public_author_log l JOIN posts p ON p.id=l.post_id WHERE l.author=?2 AND l.seq>?1 AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author) ORDER BY l.seq LIMIT 33"
             }
             None => {
-                "SELECT l.seq,p.data,p.id FROM public_log l JOIN posts p ON p.id=l.post_id WHERE l.seq>?1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) AND ?2 IS NULL ORDER BY l.seq LIMIT 33"
+                "SELECT l.seq,p.data,p.id FROM public_log l JOIN posts p ON p.id=l.post_id WHERE l.seq>?1 AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) AND ?2 IS NULL ORDER BY l.seq LIMIT 33"
             }
         };
         let mut query = db.prepare_cached(sql)?;

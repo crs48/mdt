@@ -10,6 +10,133 @@ fn host(root: &std::path::Path) -> Arc<Host> {
 }
 
 #[tokio::test]
+async fn a_stale_remote_search_cannot_override_a_locally_known_withdrawal() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let root = tempfile::tempdir().unwrap();
+    let app = host(root.path());
+    let original = app.store.publish("Original".into(), None).unwrap();
+    let offline = mdt_core::Document::create_revision(
+        app.store.identity(),
+        "Author",
+        "Unseen offline edit".into(),
+        &original,
+        vec![original.id.clone()],
+        vec![],
+    )
+    .unwrap();
+    let active = app
+        .store
+        .publish("Another active post".into(), None)
+        .unwrap();
+    let (withdrawal, _) = app.store.withdraw(&original.id, String::new()).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    app.discovery
+        .configure(mdt_tracker::local::Config {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+            enabled: true,
+            cache_posts: false,
+            sync_connections: false,
+        })
+        .unwrap();
+    let response = serde_json::json!({"posts":[original, offline, withdrawal, active],"next":null})
+        .to_string();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = Vec::new();
+        loop {
+            let mut buffer = [0; 4096];
+            let read = stream.read(&mut buffer).await.unwrap();
+            assert!(read > 0 && request.len() < 16 * 1024);
+            request.extend_from_slice(&buffer[..read]);
+            if let Some(boundary) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                let header = String::from_utf8_lossy(&request[..boundary]).to_ascii_lowercase();
+                let length: usize = header
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .unwrap()
+                    .trim()
+                    .parse()
+                    .unwrap();
+                if request.len() >= boundary + 4 + length {
+                    break;
+                }
+            }
+        }
+        stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).as_bytes()).await.unwrap();
+    });
+    let page = app
+        .call(Request::NetworkQuery {
+            text: String::new(),
+            author: None,
+            cursor: None,
+            limit: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(page["posts"].as_array().unwrap().len(), 1);
+    assert_eq!(page["posts"][0]["id"], active.id);
+    assert!(app.call(Request::Fetch { id: original.id }).await.is_err());
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn withdrawal_bridge_retains_local_archives_and_is_idempotent() {
+    let root = tempfile::tempdir().unwrap();
+    let app = host(root.path());
+    let _server = mdt_api::listen(app.clone()).await.unwrap();
+    let original = app
+        .store
+        .publish("Retained for verification".into(), None)
+        .unwrap();
+    let request = || Request::Withdraw {
+        id: original.id.clone(),
+        reason: String::new(),
+    };
+    let first = mdt_api::remote(root.path(), &request())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first["ok"], true, "{first}");
+    assert_eq!(first["data"]["content_retained"], true);
+    assert_eq!(first["data"]["delivered"], false);
+    assert_eq!(app.call(request()).await.unwrap()["replayed"], true);
+    assert!(
+        app.call(Request::ReadVersion {
+            id: original.id.clone(),
+            include_private: false
+        })
+        .await
+        .is_err()
+    );
+    assert_eq!(
+        app.call(Request::ReadVersion {
+            id: original.id.clone(),
+            include_private: true
+        })
+        .await
+        .unwrap()["body"],
+        original.body
+    );
+    assert!(
+        app.call(Request::Share {
+            id: original.id.clone()
+        })
+        .await
+        .is_err()
+    );
+    let history = app
+        .call(Request::History {
+            id: original.id,
+            include_private: true,
+            after: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(history["withdrawn"], true);
+    assert_eq!(history["withdrawals"][0], first["data"]["withdrawal"]["id"]);
+}
+
+#[tokio::test]
 async fn revision_drafts_and_flat_collections_work_through_the_agent_bridge() {
     let root = tempfile::tempdir().unwrap();
     let app = host(root.path());

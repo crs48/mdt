@@ -15,6 +15,10 @@ try {
   const revision=JSON.parse(execFileSync('target/debug/mdt',['--profile',profile,'revise',post.id,'-','--idempotency-key','web-revision'],{input:'A new signed version 🌎',encoding:'utf8'})).data.post;
   await verify(revision);
   await assert.rejects(verify({...revision,metadata:{...revision.metadata,revision:{...revision.metadata.revision,root:'f'.repeat(64)}}}));
+  const withdrawal=JSON.parse(execFileSync('target/debug/mdt',['--profile',profile,'withdraw',post.id,'--reason','Withdrawn 🌎'],{encoding:'utf8'})).data.withdrawal;
+  await verify(withdrawal);
+  assert.equal(withdrawal.metadata.format,'mdt.withdrawal.v1');
+  await assert.rejects(verify({...withdrawal,metadata:{...withdrawal.metadata,withdrawal:{...withdrawal.metadata.withdrawal,root:'f'.repeat(64)}}}));
   const legacyText=readFileSync('crates/mdt-core/tests/fixtures/legacy-post.md','utf8');
   const boundary=legacyText.indexOf('\n---\n',4);
   const header=JSON.parse(legacyText.slice(4,boundary));
@@ -22,5 +26,5 @@ try {
   await assert.rejects(verify({...post,body:post.body+' changed'}));
   const signature=(post.signature.startsWith('00')?'01':'00')+post.signature.slice(2);
   await assert.rejects(verify({...post,signature}));
-  process.stdout.write('Rust → browser signatures: v1 legacy file, v2 Unicode post and revision verified; content, ancestry and signature tampering rejected.\n');
+  process.stdout.write('Rust → browser signatures: v1 legacy file, v2 Unicode post, revision and withdrawal verified; content, ancestry and signature tampering rejected.\n');
 } finally {rmSync(profile,{recursive:true,force:true});}

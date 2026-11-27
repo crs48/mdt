@@ -139,7 +139,97 @@ async fn signed_discovery_public_cache_and_media_work_over_http() {
             .unwrap()
             .is_empty()
     );
+    let (withdrawal, _) = store
+        .withdraw(&post.id, "Removed from public indexing".into())
+        .unwrap();
+    client
+        .cache_post(&PublicPost::create(store.identity(), withdrawal.clone()).unwrap())
+        .await
+        .unwrap();
+    assert!(client.read_post(&post.id).await.is_err());
+    assert_eq!(client.read_post(&withdrawal.id).await.unwrap(), withdrawal);
+    assert!(client.providers(&post.id).await.unwrap().is_empty());
+    assert!(
+        state
+            .registry
+            .search(Default::default())
+            .unwrap()
+            .posts
+            .is_empty()
+    );
+    let response = raw
+        .get(format!("{origin}/v1/media/{}", media.hash))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 404);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert!(state.blobs.available(&media));
     server.abort();
+}
+
+#[test]
+fn tracker_withdrawal_retains_bodies_but_removes_fts_and_respects_shared_media() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("profile")).unwrap();
+    let media_path = root.path().join("media.txt");
+    std::fs::write(&media_path, "Shared retained bytes").unwrap();
+    let media = store.blobs().import(&media_path).unwrap();
+    let original = store
+        .publish_with_attachments("Original unique phrase".into(), None, vec![media.clone()])
+        .unwrap();
+    let revision = store
+        .revise(
+            vec![original.id.clone()],
+            "Revised unique phrase".into(),
+            vec![media.clone()],
+            None,
+        )
+        .unwrap();
+    let other = store
+        .publish_with_attachments("Still public".into(), None, vec![media.clone()])
+        .unwrap();
+    let (withdrawal, _) = store.withdraw(&original.id, String::new()).unwrap();
+    let path = root.path().join("tracker.sqlite");
+    let registry = mdt_tracker::registry::Registry::open(&path).unwrap();
+    registry.cache_document(&original).unwrap();
+    registry.cache_document(&withdrawal).unwrap();
+    registry.cache_document(&revision).unwrap();
+    assert!(registry.document(&original.id).is_err());
+    assert!(registry.document(&revision.id).is_err());
+    assert!(registry.media(&media.hash).is_err());
+    registry.cache_document(&other).unwrap();
+    assert!(registry.media(&media.hash).is_ok());
+    assert_eq!(
+        registry.search(Default::default()).unwrap().posts,
+        vec![other]
+    );
+    drop(registry);
+    // A reopened tracker must not rebuild removed full-text entries from retained bodies.
+    let registry = mdt_tracker::registry::Registry::open(&path).unwrap();
+    assert!(
+        registry
+            .search(mdt_core::catalog::Query {
+                text: "unique phrase".into(),
+                ..Default::default()
+            })
+            .unwrap()
+            .posts
+            .is_empty()
+    );
+    let cache = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        cache
+            .query_row("SELECT count(*) FROM documents", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        4
+    );
+    assert_eq!(
+        cache
+            .query_row("SELECT count(*) FROM search", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
 }
 
 #[tokio::test]

@@ -17,13 +17,31 @@ function fromHex(value: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(value.match(/../g)!, (value) => parseInt(value, 16));
 }
 export async function verify(post: Post) {
+  const withdrawal = post.metadata.withdrawal;
+  const isWithdrawal = post.metadata.format === "mdt.withdrawal.v1";
   const version =
     post.metadata.format === "mdt.post.v1"
       ? 1
       : post.metadata.format === "mdt.post.v2"
         ? 2
-        : undefined;
+        : isWithdrawal
+          ? 1
+          : undefined;
   if (!version) throw new Error("Unsupported MDT document format");
+  if (
+    isWithdrawal !== (withdrawal !== undefined) ||
+    withdrawal === null ||
+    (withdrawal &&
+      (withdrawal.scope !== "post" ||
+        !/^[0-9a-f]{64}$/.test(withdrawal.root) ||
+        withdrawal.root === post.id ||
+        post.metadata.revision ||
+        post.metadata.source ||
+        post.metadata.reply_to ||
+        post.metadata.attachments.length ||
+        new TextEncoder().encode(post.body).length > 4096))
+  )
+    throw new Error("Invalid signed withdrawal metadata");
   const revision = post.metadata.revision;
   if (
     revision &&
@@ -42,7 +60,7 @@ export async function verify(post: Post) {
   )
     throw new Error("Invalid signed revision metadata");
   const payload = new TextEncoder().encode(
-    `MDT signed post v${version}\0${canonical({ metadata: post.metadata, body: post.body })}`,
+    `MDT signed ${isWithdrawal ? "withdrawal" : "post"} v${version}\0${canonical({ metadata: post.metadata, body: post.body })}`,
   );
   const digest = await crypto.subtle.digest("SHA-256", payload);
   const id = Array.from(new Uint8Array(digest), (byte) =>

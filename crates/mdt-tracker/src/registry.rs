@@ -42,9 +42,19 @@ impl Registry {
             CREATE INDEX IF NOT EXISTS documents_created ON documents(created DESC,id DESC);
             CREATE TABLE IF NOT EXISTS media(hash TEXT PRIMARY KEY,manifest TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS documents_author_created ON documents(author,created DESC,id DESC);
-            CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED,body,tokenize='unicode61');
-            INSERT INTO search(id,body) SELECT id,json_extract(data,'$.body') FROM documents WHERE id NOT IN (SELECT id FROM search);")?;
+            CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED,body,tokenize='unicode61');")?;
         mdt_core::revisions::initialize(&db)?;
+        db.execute_batch("DELETE FROM search WHERE id IN (SELECT post_id FROM withdrawn_posts) OR id IN (SELECT id FROM revision_nodes WHERE status='withdrawal');
+            INSERT INTO search(id,body) SELECT d.id,json_extract(d.data,'$.body') FROM documents d JOIN revision_nodes n ON n.id=d.id
+                WHERE n.status<>'withdrawal' AND d.id NOT IN (SELECT id FROM search) AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id);")?;
+        let media_indexed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='document_media')", [], |r| r.get(0))?;
+        if !media_indexed {
+            db.execute_batch("BEGIN;
+                CREATE TABLE document_media(post_id TEXT NOT NULL,hash TEXT NOT NULL,PRIMARY KEY(post_id,hash));
+                CREATE INDEX document_media_hash ON document_media(hash,post_id);
+                INSERT INTO document_media SELECT d.id,json_extract(a.value,'$.hash') FROM documents d,json_each(d.data,'$.metadata.attachments') a;
+                COMMIT;")?;
+        }
         // Migration scans existing rows once. Triggers keep admission checks constant-time.
         let initialized: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='registry_usage')", [], |r| r.get(0))?;
         db.execute_batch("BEGIN;
@@ -185,6 +195,9 @@ impl Registry {
     pub fn providers(&self, id: &str, now: u64) -> Result<Vec<Announcement>> {
         ensure!(valid_id(id), "Invalid post ID");
         let db = self.db()?;
+        if mdt_core::withdrawals::contains(&db, id)? {
+            return Ok(vec![]);
+        }
         let rows=db.prepare("SELECT p.data FROM providers r JOIN presence p ON p.author=r.author WHERE r.post_id=? AND p.expires>? ORDER BY p.issued DESC LIMIT 20")?
             .query_map(params![id,now as i64],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         rows.into_iter()
@@ -266,12 +279,20 @@ impl Registry {
                 raw.len() as i64
             ],
         )?;
-        tx.execute(
-            "INSERT INTO search(id,body) VALUES(?,?)",
-            params![post.id, post.body],
-        )?;
         mdt_core::revisions::index(&tx, post)?;
+        if post.is_withdrawal() {
+            tx.execute("DELETE FROM search WHERE id IN (SELECT post_id FROM withdrawn_posts WHERE withdrawal_id=?)", [&post.id])?;
+        } else if !mdt_core::withdrawals::contains(&tx, &post.id)? {
+            tx.execute(
+                "INSERT INTO search(id,body) VALUES(?,?)",
+                params![post.id, post.body],
+            )?;
+        }
         for attachment in &post.metadata.attachments {
+            tx.execute(
+                "INSERT OR IGNORE INTO document_media VALUES(?,?)",
+                params![post.id, attachment.hash],
+            )?;
             tx.execute(
                 "INSERT OR IGNORE INTO media VALUES(?,?)",
                 params![attachment.hash, serde_json::to_string(attachment)?],
@@ -284,7 +305,7 @@ impl Registry {
         ensure!(valid_id(id), "Invalid post ID");
         let raw: String = self
             .db()?
-            .query_row("SELECT data FROM documents WHERE id=?", [id], |r| r.get(0))
+            .query_row("SELECT data FROM documents d WHERE id=? AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id)", [id], |r| r.get(0))
             .optional()?
             .context("Post not found")?;
         Ok(serde_json::from_str(&raw)?)
@@ -312,6 +333,7 @@ impl Registry {
         let sql = format!(
             "SELECT d.data FROM documents d WHERE (d.created,d.id)<(?1,?2) AND (?3 IS NULL OR d.author=?3) AND {predicate}
             AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=d.id AND n.status='verified')
+            AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id)
             AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=d.id AND n.status='verified')
             ORDER BY d.created DESC,d.id DESC LIMIT ?5"
         );
@@ -352,7 +374,7 @@ impl Registry {
         ensure!(valid_id(hash), "Invalid media hash");
         let raw: String = self
             .db()?
-            .query_row("SELECT manifest FROM media WHERE hash=?", [hash], |r| {
+            .query_row("SELECT manifest FROM media m WHERE hash=? AND EXISTS(SELECT 1 FROM document_media a WHERE a.hash=m.hash AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=a.post_id))", [hash], |r| {
                 r.get(0)
             })
             .optional()?

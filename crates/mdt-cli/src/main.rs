@@ -97,6 +97,13 @@ enum Command {
         #[arg(long)]
         idempotency_key: Option<String>,
     },
+    /// Withdraw a whole post from public discovery and serving; retain local files.
+    Withdraw {
+        id: String,
+        /// Optional public explanation (up to 4 KiB).
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
     /// Read signed revision history, including conflicts and missing ancestors.
     History {
         id: String,
@@ -508,6 +515,9 @@ async fn run(cli: Cli) -> Result<()> {
             command: Some(LibraryCommand::Organize),
         } => return request(&root, Request::OrganizeLibrary, false, false).await,
         Command::Library { .. } => return request(&root, Request::LibraryInfo, false, false).await,
+        Command::Withdraw { id, reason } => {
+            return request(&root, Request::Withdraw { id, reason }, false, false).await;
+        }
         Command::History {
             id,
             include_private,
