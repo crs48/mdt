@@ -1,0 +1,215 @@
+{
+  "results": [
+    {
+      "label": "nsh",
+      "run": 0,
+      "ready_ms": 455.9129999252036,
+      "rss_mib": 128.265625,
+      "processes": [
+        {
+          "command": "MDTNSHBench",
+          "rss_mib": 128.265625
+        }
+      ],
+      "footprint_mib": 41.43841552734375
+    },
+    {
+      "label": "tauri",
+      "run": 0,
+      "ready_ms": 685.8312499243766,
+      "rss_mib": 253.90625,
+      "processes": [
+        {
+          "command": "mdt-tauri-bench",
+          "rss_mib": 109.109375
+        },
+        {
+          "command": "com.apple.WebKit.GPU",
+          "rss_mib": 33.140625
+        },
+        {
+          "command": "com.apple.WebKit.Networking",
+          "rss_mib": 15.890625
+        },
+        {
+          "command": "com.apple.WebKit.WebContent",
+          "rss_mib": 95.765625
+        }
+      ],
+      "footprint_mib": 178.31554412841797
+    },
+    {
+      "label": "tauri",
+      "run": 1,
+      "ready_ms": 633.4902499802411,
+      "rss_mib": 243.046875,
+      "processes": [
+        {
+          "command": "mdt-tauri-bench",
+          "rss_mib": 100.03125
+        },
+        {
+          "command": "com.apple.WebKit.GPU",
+          "rss_mib": 32.53125
+        },
+        {
+          "command": "com.apple.WebKit.Networking",
+          "rss_mib": 15.21875
+        },
+        {
+          "command": "com.apple.WebKit.WebContent",
+          "rss_mib": 95.265625
+        }
+      ],
+      "footprint_mib": 123.56554412841797
+    },
+    {
+      "label": "nsh",
+      "run": 1,
+      "ready_ms": 433.49204200785607,
+      "rss_mib": 128.28125,
+      "processes": [
+        {
+          "command": "MDTNSHBench",
+          "rss_mib": 128.28125
+        }
+      ],
+      "footprint_mib": 41.469688415527344
+    },
+    {
+      "label": "nsh",
+      "run": 2,
+      "ready_ms": 363.9564999612048,
+      "rss_mib": 127.90625,
+      "processes": [
+        {
+          "command": "MDTNSHBench",
+          "rss_mib": 127.90625
+        }
+      ],
+      "footprint_mib": 41.063438415527344
+    },
+    {
+      "label": "tauri",
+      "run": 2,
+      "ready_ms": 670.9928750060499,
+      "rss_mib": 243.125,
+      "processes": [
+        {
+          "command": "mdt-tauri-bench",
+          "rss_mib": 99.9375
+        },
+        {
+          "command": "com.apple.WebKit.GPU",
+          "rss_mib": 32.40625
+        },
+        {
+          "command": "com.apple.WebKit.Networking",
+          "rss_mib": 15.5
+        },
+        {
+          "command": "com.apple.WebKit.WebContent",
+          "rss_mib": 95.28125
+        }
+      ],
+      "footprint_mib": 123.95614624023438
+    },
+    {
+      "label": "tauri",
+      "run": 3,
+      "ready_ms": 668.747500050813,
+      "rss_mib": 243.328125,
+      "processes": [
+        {
+          "command": "mdt-tauri-bench",
+          "rss_mib": 99.90625
+        },
+        {
+          "command": "com.apple.WebKit.GPU",
+          "rss_mib": 32.703125
+        },
+        {
+          "command": "com.apple.WebKit.Networking",
+          "rss_mib": 15.15625
+        },
+        {
+          "command": "com.apple.WebKit.WebContent",
+          "rss_mib": 95.5625
+        }
+      ],
+      "footprint_mib": 123.42489624023438
+    },
+    {
+      "label": "nsh",
+      "run": 3,
+      "ready_ms": 348.3469160273671,
+      "rss_mib": 128.234375,
+      "processes": [
+        {
+          "command": "MDTNSHBench",
+          "rss_mib": 128.234375
+        }
+      ],
+      "footprint_mib": 41.454063415527344
+    },
+    {
+      "label": "nsh",
+      "run": 4,
+      "ready_ms": 368.21183399297297,
+      "rss_mib": 128.53125,
+      "processes": [
+        {
+          "command": "MDTNSHBench",
+          "rss_mib": 128.53125
+        }
+      ],
+      "footprint_mib": 41.672813415527344
+    },
+    {
+      "label": "tauri",
+      "run": 4,
+      "ready_ms": 629.7339589800686,
+      "rss_mib": 242.8125,
+      "processes": [
+        {
+          "command": "mdt-tauri-bench",
+          "rss_mib": 99.78125
+        },
+        {
+          "command": "com.apple.WebKit.GPU",
+          "rss_mib": 32.390625
+        },
+        {
+          "command": "com.apple.WebKit.Networking",
+          "rss_mib": 15.09375
+        },
+        {
+          "command": "com.apple.WebKit.WebContent",
+          "rss_mib": 95.546875
+        }
+      ],
+      "footprint_mib": 123.50297546386719
+    }
+  ],
+  "summary": {
+    "nsh": {
+      "median_ready_ms": 368.21183399297297,
+      "median_rss_mib": 128.265625,
+      "median_footprint_mib": 41.454063415527344
+    },
+    "tauri": {
+      "median_ready_ms": 668.747500050813,
+      "median_rss_mib": 243.125,
+      "median_footprint_mib": 123.56554412841797
+    }
+  },
+  "environment": {
+    "date": "2026-11-26",
+    "os": "macOS 26.7",
+    "hardware": "Apple M1 Max, 64 GiB",
+    "nsh": "0.7.1 (f78eace)",
+    "tauri": "2.12.7",
+    "rust": "1.97.1",
+    "note": "Warm launches; UI-only fixture; two-callback readiness proxy; RSS includes new WebKit helpers; five alternating runs."
+  }
+}
