@@ -4,9 +4,9 @@ Use a bounded, versioned private journal of changes to the core tables. Capture 
 
 Existing profiles migrate under the existing exclusive profile lock. Retain the old database until all documents and state have durable representations. A migration marker is written last. Recovery replays journal entries beyond the index cursor. A rebuild verifies all retained files and applies private state into a temporary database; invalid/missing documents are reported and never publicly served. Preserve publication sequence numbers and the sync epoch when replay is exact; use a new epoch when rebuilding changes the public sequence.
 
-- [ ] Canonical account/date/content-ID directories; signed bytes unchanged.
-- [ ] Safe bounded IO, symlink rejection, atomic/fsynced installs.
-- [ ] Journal capture, checksums, sequencing and crash replay.
-- [ ] Legacy migration and rebuild with explicit reports.
-- [ ] Durable settings/follows/blocks/import keys/publication keys/delivery receipts.
-- [ ] Media hydration and digest validation during rebuild.
+- [x] Canonical account/date/content-ID directories; signed bytes unchanged.
+- [x] Safe bounded IO, symlink rejection, atomic/fsynced installs.
+- [x] Journal capture, checksums, sequencing and crash replay.
+- [x] Legacy migration and rebuild with explicit reports.
+- [x] Durable settings/follows/blocks/import keys/publication keys/delivery receipts.
+- [x] Media hydration and digest validation during rebuild.

@@ -67,8 +67,8 @@ Receiving text does not require every blob to be reachable: the UI shows missing
 media, and subsequent peer syncs retry it. Sync never substitutes different bytes
 under the same hash. Completed replicas offer both text and media to later peers.
 
-Native export writes `name.md` plus `name.media/<sha256>` for each locally
-available attachment. Keep the folder beside the file when moving it. The single
+Native export writes `name.md` plus `media/<sha256>` for each locally
+available attachment, or a single `.mdt.zip` bundle. Legacy `name.media/` imports remain supported. Keep the folder beside the file when moving it. The single
 `.md` verifies text and attachment **references** offline; verifying attachment
 contents requires the corresponding files. The prototype reports missing files
 in the feed; it does not promise full media retention forever.
@@ -112,3 +112,7 @@ resumable byte-range media transfers, continuous background sync, provider looku
 abuse-resistant public discovery, deletion events, and account adapters remain
 future work. Public iroh relay/discovery services are used in normal mode;
 `--local-only` binds loopback without external discovery or relays.
+
+## Durable portable storage
+
+Signed v1 files are now retained automatically in account/date/content-ID directories. The app, CLI, imports and peer downloads use the same file store. A private checksummed transaction journal preserves local visibility, publication requests and delivery state; the core SQLite index can be rebuilt from these files without re-signing documents. See [FILES.md](FILES.md) for the implemented layout, recovery rules, bounded bundles and explicit draft/outbox lifecycle. The later identity/YAML proposal does not change this v1 wire protocol.

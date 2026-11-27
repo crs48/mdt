@@ -39,20 +39,20 @@ flowchart LR
 
 - [x] Inspect existing store, signing, media, outbox, CLI and app integration.
 - [x] Research SQLite durability and ZIP/file commit APIs.
-- [ ] Install immutable files and durable journal; migrate existing profiles.
-- [ ] Rebuild core index and preserve visibility, idempotency and delivery uncertainty.
-- [ ] Implement bounded bundle ingest/export and explicit draft publication.
-- [ ] Add optional outbox watcher and machine-readable commands.
-- [ ] Integrate shared export/import into desktop and document recovery.
+- [x] Install immutable files and durable journal; migrate existing profiles.
+- [x] Rebuild core index and preserve visibility, idempotency and delivery uncertainty.
+- [x] Implement bounded bundle ingest/export and explicit draft publication.
+- [x] Add optional outbox watcher and machine-readable commands.
+- [x] Integrate shared export/import into desktop and document recovery.
 
 ## Validation checklist
 
-- [ ] Existing protocol fixtures and tests remain valid.
-- [ ] File/database interruption recovery and fresh-profile reconstruction agree.
-- [ ] Damaged documents/media/journal and unsafe paths are rejected or reported.
-- [ ] Private imports and ambiguous delivery results survive rebuild safely.
-- [ ] CLI round trip, agent schema, repeated watcher requests and peer media work.
-- [ ] Workspace tests, clippy, web checks and iOS core compile pass.
+- [x] Existing protocol fixtures and tests remain valid.
+- [x] File/database interruption recovery and fresh-profile reconstruction agree.
+- [x] Damaged documents/media/journal and unsafe paths are rejected or reported.
+- [x] Private imports and ambiguous delivery results survive rebuild safely.
+- [x] CLI round trip, agent schema, repeated watcher requests and peer media work.
+- [x] Workspace tests, clippy, web checks and iOS core compile pass.
 
 ## References
 
@@ -60,3 +60,9 @@ flowchart LR
 - [tempfile persistence](https://docs.rs/tempfile/latest/tempfile/struct.NamedTempFile.html)
 - [ZIP reader](https://docs.rs/zip/latest/zip/read/struct.ZipArchive.html)
 - [JCS](https://www.rfc-editor.org/rfc/rfc8785.html)
+
+## Implemented scope and measured limits
+
+The v1 rollout is implemented and covered by core/API/network/import tests, the actual CLI/daemon integration script, browser signature interoperability, desktop build and iOS simulator-target compilation. General YAML and delegated identity remain intentionally outside this rollout. `index refresh` performs the same full scan as rebuild; there is no incremental library watcher. The opt-in publishing watcher consumes only ready outbox requests. Actual mobile runtime validation and 10k/100k library benchmarks remain follow-up work.
+
+An isolated optimized 1k short-text-post benchmark measured 47.4 seconds for individually durable publication, 0.76 seconds for reconstruction and 7 ms for 100 first-page queries. Bulk write flush costs remain material; these results do not establish mobile or network throughput.

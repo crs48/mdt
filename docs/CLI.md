@@ -1,6 +1,6 @@
 # MDT for agents
 
-MDT's CLI is a noninteractive interface for signed Markdown posts and peer replication. Every ordinary command writes one JSON object to stdout. Progress goes to stderr. Help/version are text; `mcp` uses JSON-RPC and `serve` emits a ready record before waiting for shutdown.
+MDT's CLI is a noninteractive interface for signed Markdown posts and peer replication. Every ordinary command writes one JSON object to stdout. Progress goes to stderr. Help/version are text; `mcp` uses JSON-RPC, `serve` emits a ready record before waiting for shutdown, and continuous `watch` emits JSON records as requests are processed.
 
 Install with `cargo install --path crates/mdt-cli` from the repository root. During development, the built binary is `target/debug/mdt`.
 
@@ -53,8 +53,8 @@ Pipe that object to `mdt rpc -`. Attachment paths in JSON must be absolute. CLI 
 - `mdt post - --reply-to ID --attach ./image.png --idempotency-key KEY`: stdin Markdown, signed attachments, optional reply. `--stdin` also works. `--literal` skips Bluesky mention resolution.
 - `mdt share ID`: explicitly make one of your imported posts public.
 - `mdt follow KEY --name NAME` / `--unfollow`: update your local follow list.
-- `mdt export ID post.md` / `mdt import post.md`: signed document plus adjacent `post.media/` directory. Export reports missing media rather than claiming a complete bundle.
-- `mdt verify post.md`: cryptographic signature verification without opening a profile.
+- `mdt export ID post.md` / `mdt import post.md`: signed document plus adjacent `media/` directory. `.mdt.zip` bundles are also supported; old `post.media/` exports remain readable. Export reports missing media rather than claiming a complete bundle.
+- `mdt verify post.md`: cryptographic signature and present-media verification without opening a profile; also accepts `.mdt` and `.mdt.zip`.
 
 A post result says `availability: public_local` and `delivered: false`. This is deliberate: a signature and local save do not prove another peer downloaded the post. Keep the desktop app or `mdt serve` running so others can pull your public posts. `mdt ticket` returns its current connection ticket. `mdt sync TICKET` pulls public posts and media from that peer; repeat when `caught_up` is false or media remains pending. Network tests can use isolated profiles and `serve --local-only` / `sync --local-only` to disable public relays.
 
@@ -89,3 +89,23 @@ mdt deliver POST_ID bluesky
 ## Public network discovery
 
 See [tracker commands and trust model](TRACKER.md#agent-commands) for `tracker`, `discover`, `network-status`, `lookup`, `network-query`, and `fetch`. Local `query` continues to search the device library.
+
+## Portable files and watched publishing
+
+See [portable files and recovery](FILES.md) for the format, folder layout and backup boundary.
+
+```sh
+mdt library
+mdt draft new
+mdt draft validate /absolute/path/to/draft.md
+mdt publish /absolute/path/to/draft.md --literal
+mdt path POST_ID
+mdt export POST_ID /absolute/path/to/post.mdt.zip
+mdt ingest /absolute/path/to/post.mdt.zip
+mdt index rebuild
+mdt watch --publish-outbox --account AUTHOR_KEY --once
+```
+
+The generated draft carries its account and stable request ID. Local attachment links beneath `media/` are hashed and rewritten before signing. Publishing, ingesting, exporting, rebuilding and watching can use the running app's local bridge. A watcher requires completed `outbox/<request-id>/post.md` directories with a `.ready` marker; it never watches drafts or the signed library for automatic publication. Add explicit `--to` flags for crossposting. `watch --once` reports individual results in `processed`; inspect each `ok` even when the batch request succeeds.
+
+The corresponding RPC methods are `library_info`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. Plain Markdown, the exact JSON-front-matter draft format and existing signed v1 files have distinct lifecycles: publish drafts, ingest signed files.

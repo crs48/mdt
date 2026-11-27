@@ -29,3 +29,17 @@ flowchart LR
   Core <--> Tracker[Public identity and provider index]
   Private[Private local contacts] --> Discovery[Separate opt-in private discovery]
 ```
+
+## Portable file storage
+
+- [x] Preserve v1 signed document bytes and migrate existing SQLite profiles into immutable account/date/ID directories.
+- [x] Persist private transaction records and recover files/index after interrupted writes.
+- [x] Rebuild the core index from files and private state, preserving visibility, idempotency, follows/blocks and delivery uncertainty.
+- [x] Ingest/export adjacent media and bounded standard ZIP bundles through the CLI and desktop.
+- [x] Add unsigned drafts, canonical media links, explicit publication, and account-bound ready-outbox processing.
+- [x] Verify actual CLI/daemon round trips, lost/corrupt index recovery, bundle validation, and Rust/browser signatures.
+- [x] Build the desktop app and compile the shared Rust app for the iOS simulator.
+- [ ] Validate the full file workflow on physical iOS/Android devices and run larger library benchmarks.
+- [ ] Specify and implement a future format for YAML, delegated account keys, signed revisions and stronger provider evidence.
+
+See [FILES.md](FILES.md), the [implementation plan](plans/portable-files/README.md), and the signed sample under `examples/portable-post/`.

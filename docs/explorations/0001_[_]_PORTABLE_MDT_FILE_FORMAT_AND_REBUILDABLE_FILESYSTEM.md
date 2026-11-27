@@ -2,6 +2,8 @@
 
 **Status: design proposal, November 27, 2026.** This document proposes the next format and storage architecture. It does not change the implemented `mdt.post.v1` protocol. The examples below are illustrative, with deliberately incomplete IDs/signatures; they are not valid signed posts.
 
+**Implementation update:** The v1 filesystem, private journal, rebuild, bundles, drafts and opt-in publishing queue are now implemented. See [the maintained file documentation](../FILES.md) and [rollout plan](../plans/portable-files/README.md). The v2 envelope, YAML and delegated identity sections below remain proposals.
+
 ## Problem and recommendation
 
 An MDT post should survive the app, its database, its tracker, and the company maintaining any of them. A person or agent should be able to open a Markdown file, understand its content and provenance, verify its signature, and import it without finding a separate database row.
@@ -420,10 +422,10 @@ Start with existing body/media limits. Evaluate a bounded larger metadata header
 - [ ] Freeze identity genesis, delegation and revocation rules separately from convenience UUIDs.
 - [ ] Define exact schemas, version domains, extensions and size/depth limits.
 - [ ] Produce genuine signed interoperability fixtures and media bundles.
-- [ ] Implement the v1 file mirror and deterministic rebuild tool.
-- [ ] Implement durable local intent/preferences/receipts and crash recovery.
+- [x] Implement the v1 file mirror and deterministic rebuild tool.
+- [x] Implement durable local intent/preferences/receipts and crash recovery.
 - [ ] Implement dual-format verification and migration parity checks.
-- [ ] Add the explicit publish-outbox watcher and agent command schemas.
+- [x] Add the explicit publish-outbox watcher and agent command schemas.
 - [ ] Validate desktop/mobile filesystem behavior and document recovery workflows.
 
 ## Validation checklist
@@ -450,4 +452,4 @@ Start with existing body/media limits. Evaluate a bounded larger metadata header
 - [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785.html): JSON canonicalization.
 - [AT Protocol handles](https://atproto.com/specs/handle) and [DIDs](https://atproto.com/specs/did): mutable names versus stable social identity.
 
-The next concrete implementation should be the v1 file mirror and rebuild parity test. That establishes the filesystem architecture without prematurely changing the deployed signing protocol.
+The v1 file store and rebuild parity tests are implemented. A future wire-format revision should build on those results without changing the signatures or IDs of retained v1 documents.

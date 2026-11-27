@@ -46,7 +46,7 @@ phone builds, file pickers, lifecycle behavior, and iOS/Android distribution hav
   size/hash verification, local rendering, file saving, and replica availability.
 - Bounded iroh peer exchange with separate transport keys, durable cursors, and
   idempotent replication. Manual sync and bounded background discovery download signed posts and media.
-- Native export/import of signed `.md` plus a neighboring `.media` folder. Imported
+- Native export/import of signed `.md`/`.mdt` plus adjacent `media/`, or `.mdt.zip` bundles. Imported
   files stay local; they do not become public automatically.
 - Browser sign-in adapters for Bluesky and X, automatic resumable history import,
   and an X archive ZIP importer that includes media. Live account verification
@@ -146,7 +146,7 @@ archive ZIP for older posts. See [provider setup and limits](docs/SOCIAL.md) and
 
 The tracker and public viewer run at **mdt.sh** and **mdtweet.com**. See [tracker setup, agent commands and trust model](docs/TRACKER.md).
 
-The [portable file and directory proposal](docs/explorations/0001_%5B_%5D_PORTABLE_MDT_FILE_FORMAT_AND_REBUILDABLE_FILESYSTEM.md) explores making Markdown files the durable store with a rebuildable database. It is a proposal; the current application still uses SQLite as its primary store.
+The [portable file proposal](docs/explorations/0001_%5B_%5D_PORTABLE_MDT_FILE_FORMAT_AND_REBUILDABLE_FILESYSTEM.md) now has an implemented v1 storage and tooling layer. Signed files plus a private journal back the rebuildable core SQLite index; the proposed next-version identity and YAML changes remain separate work. See [implemented file workflows](docs/FILES.md).
 
 - [Implemented protocol and limits](docs/PROTOCOL.md)
 - [Measured core baseline](docs/PERFORMANCE.md)
@@ -158,3 +158,7 @@ The [portable file and directory proposal](docs/explorations/0001_%5B_%5D_PORTAB
 The CLI now defaults to versioned JSON, accepts Markdown or typed JSON requests on stdin, supports paginated search and signed document reads, and uses persistent idempotency keys for reliable posting retries. It can post through the running desktop app or `mdt serve`, and offers scoped read-only MCP tools. See [the agent CLI guide](docs/CLI.md).
 
 The **Vibe** tab connects to local OpenAI-compatible model servers and includes optional installed Codex/Claude CLI adapters. It can query synced MDT data and draft HTML views with an isolated, read-only preview. See [Vibe](docs/VIBE.md). Private contact matching is a separate design; the public tracker must never contain phone numbers, emails, or their ordinary hashes. See [contact discovery](docs/CONTACT_DISCOVERY.md).
+
+### Portable files
+
+Retained posts now live as signed Markdown plus adjacent media. The core SQLite index can be rebuilt from the files and private journal. Existing v1 signatures remain valid. Use `mdt draft new`, `mdt publish FILE`, `mdt export ID post.mdt.zip`, `mdt ingest FILE`, and `mdt index rebuild`; an opt-in ready-directory watcher supports agents. See [file format, storage and recovery](docs/FILES.md).
