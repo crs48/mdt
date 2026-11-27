@@ -1,0 +1,25 @@
+{
+  "environment": "Docker Desktop, Linux arm64 containers on macOS; fresh empty tracker indexes",
+  "image_id": "sha256:694a027fb6a7fc5744d6486532a07213a1db3d96b8770e3960ff0a6575ec66d0",
+  "scope": "Single idle samples, not sustained workload or cloud cost measurements",
+  "results": [
+    {
+      "tier": "personal",
+      "ready": true,
+      "non_root": true,
+      "admission": true,
+      "sigterm_seconds": 0.23,
+      "idle_memory": "13.11MiB / 512MiB",
+      "idle_cpu": "0.00%"
+    },
+    {
+      "tier": "community",
+      "ready": true,
+      "non_root": true,
+      "admission": true,
+      "sigterm_seconds": 0.61,
+      "idle_memory": "6.629MiB / 15.6GiB",
+      "idle_cpu": "0.00%"
+    }
+  ]
+}

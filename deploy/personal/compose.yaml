@@ -1,0 +1,23 @@
+name: mdt-personal
+services:
+  tracker:
+    image: ${MDT_IMAGE:-mdt-tracker:local}
+    build:
+      context: ../..
+    restart: unless-stopped
+    ports: ["127.0.0.1:${MDT_PORT:-8787}:8787"]
+    environment:
+      MDT_TRACKER_CONFIG: /etc/mdt/tracker.toml
+      MDT_WRITE_TOKEN: ${MDT_WRITE_TOKEN:-}
+    volumes:
+      - data:/data/mdt
+      - ./tracker.toml:/etc/mdt/tracker.toml:ro
+    stop_grace_period: 120s
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://localhost:8787/ready]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+volumes:
+  data:

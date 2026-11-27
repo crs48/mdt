@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mdt
+version: 0.1.0
+appVersion: 0.1.0
+description: Portable MDT shared tracker (PostgreSQL + private S3 archive)
+type: application

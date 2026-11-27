@@ -1,0 +1,3 @@
+name: mdt-hosting
+runtime: nodejs
+description: Portable MDT on an existing Kubernetes cluster or AWS VPC

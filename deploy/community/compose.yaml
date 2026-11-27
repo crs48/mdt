@@ -1,0 +1,65 @@
+name: mdt-community
+x-tracker: &tracker
+  image: ${MDT_IMAGE:-mdt-tracker:local}
+  build:
+    context: ../..
+  restart: unless-stopped
+  user: "10001:10001"
+  read_only: true
+  tmpfs: ["/data/mdt:uid=10001,gid=10001,mode=0700", "/tmp:mode=1777"]
+  environment: &tracker-env
+    MDT_DATABASE_URL: postgresql://mdt:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres/mdt?sslmode=disable
+    MDT_S3_ENDPOINT: http://objects:8333
+    MDT_S3_BUCKET: mdt
+    MDT_S3_REGION: us-east-1
+    MDT_S3_ALLOW_HTTP: "true"
+    AWS_ACCESS_KEY_ID: mdt
+    AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
+    MDT_WRITES_PER_MINUTE: "1200"
+    MDT_WRITE_TOKEN: ${MDT_WRITE_TOKEN:-}
+  depends_on:
+    postgres: {condition: service_healthy}
+    objects: {condition: service_started}
+  stop_grace_period: 120s
+  healthcheck:
+    test: [CMD, curl, --fail, --silent, http://localhost:8787/ready]
+    interval: 30s
+    timeout: 5s
+services:
+  api-a:
+    <<: *tracker
+  api-b:
+    <<: *tracker
+  gateway:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:${MDT_PORT:-8787}:8787"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    depends_on: [api-a, api-b]
+  postgres:
+    image: postgres:17.7-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mdt
+      POSTGRES_DB: mdt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U mdt -d mdt"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  objects:
+    # Portable Apache-2.0 S3 service. This reference has one storage node.
+    image: chrislusf/seaweedfs:4.55
+    command: mini -dir=/data -ip=objects -ip.bind=0.0.0.0
+    restart: unless-stopped
+    environment:
+      AWS_ACCESS_KEY_ID: mdt
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
+      S3_BUCKET: mdt
+    volumes: ["objects:/data"]
+
+volumes:
+  postgres:
+  objects:

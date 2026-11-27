@@ -1,0 +1,32 @@
+image:
+  repository: ""
+  tag: ""
+  digest: ""
+replicas: 2
+existingSecret: ""
+# Secret keys: MDT_DATABASE_URL, MDT_S3_BUCKET, MDT_S3_REGION;
+# optional MDT_S3_ENDPOINT, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY.
+env:
+  MDT_WRITES_PER_MINUTE: "1200"
+serviceAccount:
+  annotations: {}
+service:
+  type: ClusterIP
+  annotations: {}
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {cpu: "2", memory: 1Gi}
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPU: 70
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecret: ""
+  annotations: {}
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []

@@ -204,6 +204,31 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
         .unwrap();
     assert_eq!(response.status(), 200);
     assert_eq!(response.text().await.unwrap(), "Portable shared media");
+    let stranger = Identity::generate();
+    let unrelated = Document::create_withdrawal(
+        &stranger,
+        "Stranger",
+        &post.id,
+        "Cannot withdraw somebody else's post".into(),
+    )
+    .unwrap();
+    assert_eq!(
+        http.post(format!("{}/v1/posts", urls[0]))
+            .json(&PublicPost::create(&stranger, unrelated).unwrap())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert_eq!(
+        http.get(format!("{}/v1/posts/{}", urls[1], post.id))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
     let (withdrawal, _) = store.withdraw(&post.id, String::new()).unwrap();
     assert_eq!(
         http.post(format!("{}/v1/posts", urls[1]))
@@ -284,7 +309,7 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
                 accepted += 1;
             }
         }
-        assert!(accepted < 120); // earlier HTTP writes already consumed this minute
+        assert!(accepted <= 120); // never a separate 120-write allowance per replica
         for replica in &replicas {
             if let Backend::Postgres(db) = &replica.registry {
                 assert!(db.write_budget().is_err());
@@ -356,4 +381,13 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     })
     .await
     .unwrap();
+}
+
+#[test]
+fn a_local_tracker_directory_has_one_writer() {
+    let root = tempfile::tempdir().unwrap();
+    let first = Server::open(root.path()).unwrap();
+    assert!(Server::open(root.path()).is_err());
+    drop(first);
+    assert!(Server::open(root.path()).is_ok());
 }

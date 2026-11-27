@@ -1,0 +1,15 @@
+config:
+  aws:region: us-west-2
+  mdt-hosting:target: aws
+  mdt-hosting:image: ghcr.io/YOUR-ORG/mdt-tracker@sha256:YOUR-DIGEST
+  # Replace with a currently supported EKS version before previewing.
+  mdt-hosting:kubernetesVersion: CHOOSE-SUPPORTED-VERSION
+  mdt-hosting:namespace: mdt
+  mdt-hosting:replicas: 2
+  mdt-hosting:minNodes: 2
+  mdt-hosting:maxNodes: 6
+  # Optional reuse instead of creating a VPC:
+  # mdt-hosting:vpcId: vpc-YOUR-ID
+  # mdt-hosting:privateSubnetIds: [subnet-A, subnet-B]
+  # Private API by default. Optional restricted public administration:
+  # mdt-hosting:publicAccessCidrs: [YOUR-EGRESS-IP/32]

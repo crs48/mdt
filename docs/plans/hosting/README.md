@@ -54,9 +54,11 @@ No billion-peer claim follows from adding replicas. Regional partitioning, multi
 - [x] SQLite and PostgreSQL agree on revisions, withdrawals, presence and media gates.
 - [x] Two replicas observe each other's writes and withdrawal suppression.
 - [x] Rebuild from private archive preserves public authorization and withdrawals.
-- [ ] Validate Compose, Helm, Pulumi and Railway definitions.
-- [ ] Run relevant Rust tests, strict lint and integration smoke checks.
-- [ ] Record live deployment and performance work that still needs operator infrastructure.
+- [x] Validate Compose/Helm rendering, Pulumi mock resources and Railway authoring definitions locally.
+- [x] Run relevant Rust tests, strict lint and integration smoke checks.
+- [x] Record live deployment and performance work that still needs operator infrastructure.
+- [ ] Run a linked Railway plan/deployment and AWS preview/provisioning/failover acceptance tests.
+- [ ] Measure loaded throughput and recovery at large scale on actual operator infrastructure.
 
 ## References
 
@@ -65,3 +67,7 @@ No billion-peer claim follows from adding replicas. Regional partitioning, multi
 - [Pulumi EKS](https://www.pulumi.com/registry/packages/eks/api-docs/cluster/)
 - [Pulumi state backends](https://www.pulumi.com/docs/iac/concepts/state-and-backends/)
 - [Kubernetes probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/)
+
+## Implemented result
+
+See the [operator guide](../../HOSTING.md) and [validation record](../../benchmarks/hosting-2026-11-27/README.md). All three distribution paths are implemented. PostgreSQL uses one serialized write boundary, synchronous archive-to-index commits and explicit offline replay; distributed outbox workers, partitioning and billion-peer claims remain future work.

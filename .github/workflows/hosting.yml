@@ -1,0 +1,45 @@
+name: Hosting
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  shared-storage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev libssl-dev pkg-config
+      - run: cargo test --locked -p mdt-tracker --features server
+      - run: cargo clippy --locked -p mdt-tracker --all-targets --all-features -- -D warnings
+      - run: scripts/check-hosting.sh
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: deploy/pulumi/package-lock.json
+      - uses: azure/setup-helm@v4.3.1
+      - run: npm ci --prefix deploy/pulumi
+      - run: npm --prefix deploy/pulumi run check && npm --prefix deploy/pulumi test
+      - run: python3 scripts/check-hosting-packages.py
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: mdt-tracker:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: docker run --rm --user 10001:10001 --read-only --tmpfs /data/mdt:uid=10001,gid=10001 --tmpfs /tmp mdt-tracker:ci check-config
+      - run: MDT_IMAGE=mdt-tracker:ci python3 scripts/check-hosting-containers.py

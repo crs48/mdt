@@ -1,0 +1,6 @@
+config:
+  mdt-hosting:target: existing
+  mdt-hosting:image: ghcr.io/YOUR-ORG/mdt-tracker@sha256:YOUR-DIGEST
+  mdt-hosting:namespace: mdt
+  mdt-hosting:existingSecret: mdt-storage
+  mdt-hosting:replicas: 2

@@ -54,17 +54,19 @@ mdt fetch POST_ID
 
 ## Run a tracker
 
+For Compose, Railway, shared PostgreSQL/S3 and Kubernetes/Pulumi deployments, use the [three-tier hosting guide](HOSTING.md).
+
 ```sh
 pnpm install --frozen-lockfile
 pnpm build:web
 cargo run --release -p mdt-tracker --features server
 ```
 
-Defaults: `127.0.0.1:8787`, `.local/tracker`, `dist-web`. Configure `HOST`, `PORT`, `MDT_TRACKER_DATA`, `MDT_WEB_DIR`. Use HTTPS for remote clients; only explicit numeric loopback origins accept HTTP. The container builds the public frontend and Rust service and runs the service without root privileges. Mount `/data` persistently. Keep one writer replica per volume.
+Defaults: `127.0.0.1:8787`, `.local/tracker`, `dist-web`. Configure `HOST`, `PORT`, `MDT_TRACKER_DATA`, `MDT_WEB_DIR`. Use HTTPS for remote clients; only explicit numeric loopback origins accept HTTP. The container builds the public frontend and Rust service and runs the service without root privileges. Mount `/data` persistently. Keep one writer replica per SQLite volume. Shared deployments use PostgreSQL and a private S3 archive.
 
-API routes: `/health`, `/v1/info`, `/v1/announce`, `/v1/accounts/bluesky`, `/v1/lookup`, `/v1/peers/AUTHOR`, `/v1/providers/POST_ID`, `/v1/search`, `/v1/posts/POST_ID`, and `/v1/media/HASH`. Only explicit author publication authorizations can write `/v1/posts`.
+API routes: `/health`, `/ready`, `/metrics`, `/v1/info`, `/v1/announce`, `/v1/accounts/bluesky`, `/v1/lookup`, `/v1/peers/AUTHOR`, `/v1/providers/POST_ID`, `/v1/search`, `/v1/posts/POST_ID`, and `/v1/media/HASH`. Only explicit author publication authorizations can write `/v1/posts`.
 
-Initial bounds: 10,000 peers, 1,000,000 provider rows, 16 device keys per provider account, 100,000 cached documents / 512 MiB document JSON, 512 MiB media, 120 writes per minute for the server, four expensive lookups and two concurrent uploads. Search returns at most 50 documents / 512 KiB per page. FTS indexes consume additional disk space. These are prototype operating limits, not measured production capacity.
+Default configurable bounds: 10,000 peers, 1,000,000 provider rows, 16 device keys per provider account, 100,000 cached documents / 512 MiB document JSON, 512 MiB local media, 120 writes per minute for the deployment, four expensive lookups and two concurrent uploads. Search returns at most 50 documents / 512 KiB per page. FTS indexes consume additional disk space. These are prototype operating limits, not measured production capacity.
 
 ## Verification
 
@@ -76,4 +78,6 @@ Registry admission now uses transactional counters rather than scanning complete
 
 Repeated inventory announcements only count new rows toward capacity. Migrations initialize counters once from existing data; triggers maintain them thereafter. HTTP database jobs use a 16-slot blocking-work admission queue so SQLite locks and signature checks do not stall Tokio's networking threads. Automatic client ticks are jittered between 45 and 75 seconds.
 
-The 10,000-peer/1,000,000-provider limits and 120-write/minute HTTP protection remain. The latter permits only 120 once-per-minute peer heartbeats in isolation; identity/cache writes also consume it. A fast registry benchmark does not override that limit or demonstrate HTTP fleet capacity. Sharded independent operators, authenticated admission, per-client fairness, signed inventory deltas/removals, replica placement and distributed routing remain design work; see [the scale exploration](explorations/0002_[_]_SCALING_MDT_TO_BILLIONS_OF_PEERS.md).
+The 10,000-peer/1,000,000-provider limits and 120-write/minute HTTP protection remain the defaults, configurable through tracker TOML. PostgreSQL replicas share the admission budget. The latter permits only 120 once-per-minute peer heartbeats in isolation; identity/cache writes also consume it. A fast registry benchmark does not override that limit or demonstrate HTTP fleet capacity. Optional bearer-token admission is available. Sharded independent operators, per-client fairness, signed inventory deltas/removals, replica placement and distributed routing remain design work; see [the scale exploration](explorations/0002_[_]_SCALING_MDT_TO_BILLIONS_OF_PEERS.md).
+
+The shared backend has real PostgreSQL/S3 two-replica and recovery tests. It serializes writes on one PostgreSQL primary to preserve capacity and ancestry invariants. Replica count does not imply distributed write scaling. See [hosting recovery and validation limits](HOSTING.md#upgrade-and-validation-status).

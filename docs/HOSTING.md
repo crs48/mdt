@@ -1,0 +1,193 @@
+# Hosting MDT
+
+MDT ships three hosting tiers with the same signed file format and HTTP protocol. Containers, SQL and S3 are standard interfaces. Railway and Pulumi are deployment adapters; neither is required by the network.
+
+| Tier | Deployment | Durable data | Availability and scaling |
+| --- | --- | --- | --- |
+| Personal | One container on a small Linux host, or one Railway service | Local MDT archive, receipts and media; SQLite projection | One process, bounded quotas, downtime during replacement; roughly $5–10/month is a workload target, not a measured bill |
+| Community | Railway IaC or Compose: two API replicas, PostgreSQL, private S3 storage | Same MDT files and receipts in S3; shared PostgreSQL projection | Independent API replicas; database and object-store availability remain deployment limits |
+| Cluster | Helm, with Pulumi for an existing cluster or an AWS VPC | Private S3, shared PostgreSQL; AWS adapter adds versioning and RDS backups | Rolling API upgrades, optional pod autoscaling, private workers, managed database; regional, not globally sharded |
+
+```mermaid
+flowchart TB
+  People[Phones / desktops / agents] --> HTTP[Tracker HTTP API]
+  HTTP --> Directory[Expiring presence and public profile bindings]
+  HTTP --> Verify[Verify signature and public authorization]
+  Verify --> Records[Private MDT files and publication receipts]
+  Records --> Index[SQLite or PostgreSQL projection]
+  Index --> Gate[Withdrawal gate]
+  Gate --> Public[Search / posts / media]
+  Records --> Replay[Offline verified replay]
+  Replay --> Index
+```
+
+The tracker is a directory and optional content custodian. It is not an Iroh transport relay and does not enumerate the whole P2P network. A larger deployment does not remove protocol or configured capacity bounds. The repository's existing 10,000-peer synthetic benchmark is not a million-peer production result.
+
+## 1. Personal deployment
+
+From the repository root, with Docker Compose installed:
+
+```sh
+docker compose -f deploy/personal/compose.yaml up -d --build
+curl --fail http://127.0.0.1:8787/ready
+```
+
+This builds the current checkout. A tiny production host should instead run a prebuilt image: set `MDT_IMAGE` to a published image digest and omit `--build`. The release workflow can publish Linux amd64/arm64 images to `ghcr.io/<owner>/<repository>-tracker`; no image has been published by this implementation task.
+
+The listener is bound to host loopback. Put Caddy, an existing ingress, or another TLS proxy in front of it. Route the entire origin and permit uploads up to 50 MiB. Preserve `Cache-Control: no-store` on `/v1/*`; do not cache content or media beyond withdrawal checks. The web client is bundled. HTTP alone is appropriate only for local testing; MDT clients require HTTPS for public trackers.
+
+Edit [`deploy/personal/tracker.toml`](../deploy/personal/tracker.toml) to change capacity. To run only the directory, set both `content = false` and `media = false`. Compose uses a named volume, a 512 MiB memory cap and a 120-second termination grace period. A fresh Linux arm64 container on Docker Desktop used about 13 MiB in one idle sample; this is not a loaded-workload measurement. Actual hosting charges and small-host load tests remain outstanding. [Validation record](benchmarks/hosting-2026-11-27/README.md)
+
+For Railway, use the IaC instructions below with `MDT_HOSTING_TIER=personal`. It declares one replica and a 4 GiB volume. Volume-backed deployment upgrades can have downtime. [Railway volume restrictions](https://docs.railway.com/volumes/reference)
+
+## 2. Community deployment
+
+The portable reference runs PostgreSQL, an Apache-2.0 SeaweedFS S3 service, two stateless APIs and a Caddy gateway. The reference has **one database and one object-store node**; it demonstrates shared application state, not infrastructure HA. [SeaweedFS quick start](https://github.com/seaweedfs/seaweedfs#quick-start)
+
+```sh
+cp deploy/community/.env.example deploy/community/.env
+# Replace both passwords with random URL-safe values, e.g. openssl rand -hex 32.
+docker compose --env-file deploy/community/.env -f deploy/community/compose.yaml up -d --build
+curl --fail http://127.0.0.1:8787/ready
+```
+
+The same gateway port is used by both examples; stop one before running the other. PostgreSQL and object storage have no published host ports. API scratch data is disposable. Replace SeaweedFS with any tested private S3-compatible service by setting the endpoint/credentials; keep SQL and the archive paired when moving deployments.
+
+### Railway
+
+Install the pinned deployment dependencies, link the intended Railway project/environment, then preview the desired resources:
+
+```sh
+npm ci --prefix deploy/pulumi
+railway link
+export MDT_HOSTING_TIER=community
+export MDT_IMAGE=ghcr.io/YOUR-ORG/mdt-tracker@sha256:YOUR-DIGEST
+railway config plan --file deploy/pulumi/railway/railway.ts
+# After reviewing the resource plan:
+railway config apply --file deploy/pulumi/railway/railway.ts
+```
+
+Use `personal` instead of `community` for the single-instance template. Generate a public domain for the `mdt` service in Railway and route it to port 8787. Secrets come from service/bucket references. The community template uses PostgreSQL's private service address with explicitly disabled PostgreSQL TLS; for external databases use certificate-verified TLS. The bucket template enables virtual-hosted addressing, matching newly created Railway buckets. Legacy buckets may require path style instead. [IaC reference](https://docs.railway.com/infrastructure-as-code/reference), [bucket endpoints and variables](https://docs.railway.com/storage-buckets)
+
+Changing from personal to community in one IaC definition can propose removing the personal volume. **Migrate and verify a separate deployment before removing the old volume.** Preserve an existing service's variable values and naming when importing IaC. The legacy root `railway.json` is superseded by this definition; old deployed services with a Config File setting need the documented Railway migration before applying IaC. [Migration](https://docs.railway.com/infrastructure-as-code)
+
+## 3. Kubernetes and Pulumi
+
+The [Helm chart](../deploy/helm/mdt) works on any compatible Kubernetes cluster with an existing PostgreSQL database and private S3 bucket. It uses non-root pods, read-only root filesystems, disposable scratch volumes, separate startup/readiness/liveness probes, rolling updates, a disruption budget and optional HPA/Ingress. There are no application PVCs or shared SQLite files.
+
+Create an `mdt` namespace and a Secret named `mdt-storage` through your secret manager. Its required keys are `MDT_DATABASE_URL`, `MDT_S3_BUCKET` and `MDT_S3_REGION`. For non-AWS endpoints, also set `MDT_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. You may instead use workload identity. Credentials stay out of Helm values and source control.
+
+```sh
+helm upgrade --install mdt deploy/helm/mdt --namespace mdt \
+  --set image.repository=ghcr.io/YOUR-ORG/mdt-tracker \
+  --set image.digest=sha256:YOUR-DIGEST \
+  --set existingSecret=mdt-storage
+```
+
+Ingress is opt-in; select your installed ingress controller and TLS Secret. Default ClusterIP is also appropriate behind a private gateway. Optional HPA requires the metrics API and only scales pods; node autoscaling and database scaling are separate operator responsibilities. Namespace network policy, WAF/rate limits and observability backends remain operator choices.
+
+### Existing cluster through Pulumi
+
+```sh
+cd deploy/pulumi
+npm ci
+pulumi login file://$PWD/.state
+pulumi stack init personal-cluster
+pulumi config set target existing
+pulumi config set image ghcr.io/YOUR-ORG/mdt-tracker@sha256:YOUR-DIGEST
+pulumi config set existingSecret mdt-storage
+pulumi preview
+# After reviewing the preview:
+pulumi up
+```
+
+The existing-cluster adapter uses `KUBECONFIG`/the current Kubernetes context and the existing namespace containing the Secret. Pulumi Cloud is optional; a local backend is useful for experiments. Back up/encrypt your state and use a coordinated backend for team operations. [Pulumi backends](https://www.pulumi.com/docs/iac/concepts/state-and-backends/)
+
+### AWS VPC adapter
+
+Set `target=aws`, select `aws:region`, supply the image and explicitly choose a currently supported EKS `kubernetesVersion`. Optional `vpcId` plus `privateSubnetIds` reuse a VPC; otherwise the program creates a two-AZ VPC with public/private subnets and one NAT gateway per AZ.
+
+It provisions EKS private workers, a two-node managed node group, private Multi-AZ PostgreSQL 17 with encryption and seven-day backups, a private versioned/encrypted S3 archive, and a scoped IAM role for the MDT service account. The database and bucket are protected from accidental Pulumi deletion; RDS also has deletion protection. No bucket DeleteObject permission or public content URL is granted to the app. PostgreSQL verifies certificates against the bundled official RDS CA roots. [EKS component](https://www.pulumi.com/registry/packages/eks/api-docs/cluster/), [RDS trust store](https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem)
+
+The Kubernetes API is private by default, so run Pulumi with network access to the VPC. Alternatively, explicitly set `publicAccessCidrs` to your administration egress CIDR(s) to enable restricted public API access. Existing private subnets must have the outbound access required for image pulls, EKS, PostgreSQL, S3 and public Bluesky proof verification. This adapter costs materially more than personal hosting; inspect the preview and provider pricing before provisioning.
+
+The AWS adapter does not install a public load balancer/ingress controller, node autoscaler or cross-region database. Supply ingress through your cluster platform or use private access. The adapter has TypeScript validation; real EKS provisioning, IRSA, RDS failover and VPC routing require a cloud acceptance test.
+
+## Runtime configuration
+
+`mdt-tracker [serve|check-config|replay]` is the standalone server. `serve` is the default. `check-config` validates TOML and reports non-secret backend selection/quotas as JSON; it does not test credentials or connectivity. `replay` reports reconstructed records as JSON.
+
+| Variable | Purpose |
+| --- | --- |
+| `MDT_TRACKER_CONFIG` | Optional strict TOML file; unknown fields fail startup |
+| `HOST`, `PORT`, `MDT_TRACKER_DATA`, `MDT_WEB_DIR` | Override listener and local directories |
+| `MDT_DATABASE_URL` | PostgreSQL URL; absent selects SQLite |
+| `MDT_PG_TLS`, `MDT_PG_CA` | Optional `require`/`disable` override and PEM CA bundle; certificate validation is never disabled |
+| `MDT_S3_BUCKET`, `MDT_S3_REGION`, `MDT_S3_ENDPOINT` | Select/configure shared object archive |
+| `MDT_S3_VIRTUAL_HOSTED` | `true` for virtual-hosted style; the base endpoint is automatically prefixed with the bucket |
+| `MDT_S3_ALLOW_HTTP` | Explicit `true` for trusted local test/private-network HTTP endpoints |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Standard S3 credentials; workload/instance identity also supported by the S3 client |
+| `MDT_CONTENT`, `MDT_MEDIA` | Enable content/media custody; directory-only requires both `false` |
+| `MDT_WRITES_PER_MINUTE` | Shared PostgreSQL admission budget, or one-process SQLite budget |
+| `MDT_WRITE_TOKEN` | Optional bearer token required for announcements, bindings, content and media writes |
+| `MDT_TRACKER_TOKEN` | Corresponding environment variable for MDT CLI/client writes |
+
+Default quotas remain 10,000 peers, 1,000,000 provider rows, 100,000 rows per provider, 160,000 bindings, 100,000 documents and 512 MiB serialized document data. The default write budget is 120/minute; community templates use 1,200/minute. Keep quotas identical across replicas. Change the `[limits]` TOML table to raise capacity deliberately. Native protocol limits remain separate.
+
+Local media has a 512 MiB BlobStore cap; archived local copies add disk overhead. S3 media does not have an aggregate byte quota in this release; signed per-file/per-post limits, document quotas, upload concurrency and admission still apply. Operators should disable media custody where inappropriate and set storage/egress spending alerts. Read buffering is bounded to four S3 media responses of up to 50 MiB each, held until response bodies are released; uploads are separately bounded. Use a gateway to limit slow or abusive clients.
+
+`/health` reports process liveness. `/ready` checks database/recovery state and bounded archive access, returning 503 while draining or unavailable. Archive readiness checks read/list access; successful writes are the evidence for write permission. `/metrics` exposes Prometheus request/error counters and available database-job slots. Deployment probes use `/ready`, while Kubernetes liveness uses `/health` to avoid restart storms during database outages. SIGTERM stops readiness and drains HTTP plus accepted background record commits. The platform can force termination after its grace period; replay repairs completed receipts missing their projection.
+
+## Records, backup and recovery
+
+```text
+archive/
+  records/<author-key>/<root-id>/<record-id>.mdt
+  receipts/<record-id>.json
+  media/<media-hash>
+```
+
+The `.mdt` bytes remain portable signed Markdown. A receipt contains the author's original public-cache authorization and the acceptance time. These JSON receipts are tracker custody records, not the MDT document format. Verify receipts at their recorded acceptance time during recovery; new HTTP uploads still require fresh author authorization. A bare MDT file in the archive never authorizes public publication. The archive must be private, including retained withdrawals and media. Object keys derive from signed metadata.
+
+Records are written before receipts; receipts are written before the index transaction and HTTP success. Files without receipts are uncommitted. A crash or rejected projection can leave a valid receipt without a SQL row; the acceptance may be completed by offline replay. Retrying the original upload is idempotent. There is no atomic distributed transaction between S3 and SQL and no background outbox worker in this release.
+
+For a personal backup, stop the tracker and copy the **entire** data volume to a separate backup destination, then start it again. Include archive, blobs and SQLite (plus WAL if copying an unclean stop). Backups contain retained withdrawn content and should remain private. A stopped-volume tar example:
+
+```sh
+docker compose -f deploy/personal/compose.yaml stop tracker
+docker compose -f deploy/personal/compose.yaml run --rm --no-deps --user 0 \
+  --entrypoint tar tracker -C /data/mdt -czf - . > mdt-backup.tar.gz
+docker compose -f deploy/personal/compose.yaml start tracker
+```
+
+For community/cluster deployments, back up the private object archive independently of PostgreSQL snapshots. S3 versioning helps with accidental overwrites but is not an independent backup. PostgreSQL snapshots also preserve expiring presence/bindings; archive replay only restores authorized content, revisions and withdrawals. Peer presence and externally verified bindings reannounce/reverify after cache loss.
+
+To rebuild:
+
+1. Stop **all API replicas** and ingestion into this archive. Back up the old database and archive.
+2. Restore files/receipts/media to a private archive. Use a new, empty dedicated SQLite path or PostgreSQL database. Do not merge unrelated trackers by reusing a database.
+3. Run `mdt-tracker replay` with the same archive configuration and new database. Personal Compose can run `docker compose -f deploy/personal/compose.yaml run --rm --no-deps tracker replay` after replacing only its SQLite cache. Kubernetes can use a one-off Job with the same image and Secret while the Deployment is scaled to zero.
+4. Require successful replay and verify known withdrawn records are absent from search/public reads before resuming clients. Inspect `/ready` and smoke-test a public post plus media.
+
+A nonempty archive with an empty projection refuses normal startup. Interrupted/invalid replay leaves a recovery marker and, for PostgreSQL, a shared maintenance latch. A session advisory lock prevents simultaneous PostgreSQL replays; a filesystem lock prevents two processes from using one local data directory. Fix the reported data problem and rerun replay. Do not simply remove the recovery marker to bypass verification.
+
+**Legacy tracker caches:** older versions stored documents in SQL without retained public authorization receipts. New uploads are archived; old cached rows cannot be fully reconstructed from the new archive until authors reauthorize/resubmit them. Keep a full legacy database/blob backup during migration. MDT client libraries already have their independent portable journals; do not confuse client-profile recovery with tracker recovery or invent author publication signatures for old cache rows.
+
+## Upgrade and validation status
+
+Use digest-pinned images. Back up first, upgrade a staging copy, verify readiness and withdrawal behavior, then roll the APIs. SQLite upgrades replace the single writer. PostgreSQL initializes its versioned projection schema under a migration lock. Roll back only to a release compatible with that schema/storage configuration; old SQLite-only tracker images cannot run the shared tier.
+
+Local validation covers the SQLite backend, real PostgreSQL and S3 operations, two HTTP replicas, out-of-order revisions, media transfer, shared write budget, expiring presence, withdrawal gates, maintenance readiness and archive reconstruction after deleting the disposable database. Compose/Helm rendering, Pulumi mocked existing-cluster and AWS resources, Railway definitions, strict Rust checks and container validation are separate checks. Run:
+
+```sh
+cargo test -p mdt-tracker --features server
+scripts/check-hosting.sh
+npm ci --prefix deploy/pulumi
+npm --prefix deploy/pulumi run check
+npm --prefix deploy/pulumi test
+python3 scripts/check-hosting-packages.py
+# After building mdt-tracker:local:
+python3 scripts/check-hosting-containers.py
+```
+
+Railway's live plan requires a linked project; this checkout is not linked. No cloud resources were provisioned, no image was pushed, and no live AWS/Railway availability or price claim follows from local tests. Million/billion-peer routing, regional partitions, multi-tracker clients, large-volume recovery benchmarks and real cloud failover remain the next scaling work.

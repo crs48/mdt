@@ -1,0 +1,7 @@
+:8787 {
+  reverse_proxy api-a:8787 api-b:8787 {
+    health_uri /ready
+    health_interval 10s
+    health_timeout 3s
+  }
+}

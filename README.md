@@ -144,7 +144,7 @@ remain local. X timeline access stops at its provider limit; use the complete
 archive ZIP for older posts. See [provider setup and limits](docs/SOCIAL.md) and
 [identity and alias semantics](docs/IDENTITY.md). Crossposting adapters and durable retry state are implemented; live provider delivery receipts remain to be validated.
 
-The tracker and public viewer run at **mdt.sh** and **mdtweet.com**. See [tracker setup, agent commands and trust model](docs/TRACKER.md).
+The tracker and public viewer run at **mdt.sh** and **mdtweet.com**. See [tracker setup, agent commands and trust model](docs/TRACKER.md), and [portable hosting tiers: Compose, Railway, Kubernetes and Pulumi](docs/HOSTING.md).
 
 The [portable file proposal](docs/explorations/0001_%5B_%5D_PORTABLE_MDT_FILE_FORMAT_AND_REBUILDABLE_FILESYSTEM.md) now has an implemented v1 storage and tooling layer. Signed files plus a private journal back the rebuildable core SQLite index; the proposed next-version identity and YAML changes remain separate work. See [implemented file workflows](docs/FILES.md).
 

@@ -1,6 +1,6 @@
 # Portable tracker hosting: personal nodes to global indexes
 
-Research date: 2026-11-27. Status: proposal, not a deployed architecture.
+Research date: 2026-11-27. This research snapshot preceded implementation. The [three-tier hosting guide](../HOSTING.md) now documents the implemented runtime, Compose/Railway/Helm/Pulumi packages, local integration tests and remaining cloud/scale validation. No new cloud deployment was provisioned in that implementation.
 
 ## Problem
 
@@ -16,7 +16,7 @@ Separate four roles: peer directory, content search, retained content/media stor
 
 ## Current state in the repository
 
-Observed in the code, rather than inferred from deployment marketing:
+Pre-implementation observations, preserved as the rationale for the rollout:
 
 | Area | Existing implementation | Hosting implication |
 | --- | --- | --- |
@@ -28,9 +28,9 @@ Observed in the code, rather than inferred from deployment marketing:
 | Lifecycle | Constant-response `/health`, Ctrl-C shutdown, root entrypoint that changes volume ownership before dropping privileges | Add readiness, SIGTERM draining, and a supported non-root container path |
 | Recovery | Client files and private journals are authoritative; tracker SQL is a network cache | A tracker promising archival custody needs an explicit durable record backend and recovery contract |
 
-Relevant code: [`Dockerfile`](../../Dockerfile), [`railway.json`](../../railway.json), [`entrypoint`](../../scripts/tracker-entrypoint.sh), [`main.rs`](../../crates/mdt-tracker/src/main.rs), [`server.rs`](../../crates/mdt-tracker/src/server.rs), [`registry.rs`](../../crates/mdt-tracker/src/registry.rs).
+Relevant code: [`Dockerfile`](../../Dockerfile), [current Railway IaC](../../deploy/pulumi/railway/railway.ts), [`entrypoint`](../../scripts/tracker-entrypoint.sh), [`main.rs`](../../crates/mdt-tracker/src/main.rs), [`server.rs`](../../crates/mdt-tracker/src/server.rs), [`registry.rs`](../../crates/mdt-tracker/src/registry.rs).
 
-There are no maintained Compose, Helm, or Pulumi distributions yet. PostgreSQL and S3 tracker backends are proposed work. Multi-operator discovery is also future work: the current client uses one configured tracker URL.
+At the time of this snapshot there were no maintained Compose, Helm, or Pulumi distributions and PostgreSQL/S3 backends were proposed work. Those initial packages/backends are now implemented; consult the hosting guide for their boundaries. Multi-operator discovery is also future work: the current client uses one configured tracker URL.
 
 The existing benchmark uses 10,000 synthetic signed peers and 320,000 inventory rows. A separate real loopback test used 33 endpoints. Neither validates million-peer operation. See [measured performance and limits](../PERFORMANCE.md) and the [network topology exploration](0002_[_]_SCALING_MDT_TO_BILLIONS_OF_PEERS.md).
 
@@ -205,15 +205,15 @@ Secrets are references, not values embedded in configuration or generated plans.
 
 - [ ] Publish versioned multiarchitecture images and native server binaries; record image digests.
 - [ ] Add Railway template and Compose installation with persistent storage, TLS guidance and configurable quotas.
-- [ ] Add SIGTERM draining, storage readiness, metrics and a supported non-root startup path.
-- [ ] Separate directory/search/media custody configuration; retain bounded defaults and explicit write admission.
-- [ ] Document backup/restore and upgrades for the current SQLite cache and any retained records; distinguish cache loss from archival data loss.
+- [x] Add SIGTERM draining, storage readiness, metrics and a supported non-root startup path.
+- [x] Separate directory/search/media custody configuration; retain bounded defaults and explicit write admission.
+- [x] Document backup/restore and upgrades for the current SQLite cache and any retained records; distinguish cache loss from archival data loss.
 
 ### Shared storage and recovery
 
 - [ ] Define registry, record archive, blob store and event/outbox interfaces without changing signed post formats.
 - [ ] Add PostgreSQL projections and local/S3 durable record backends with manifests, idempotent commits and recovery cursors.
-- [ ] Move admission and withdrawal serving decisions to shared, correctly scoped state.
+- [x] Move admission and withdrawal serving decisions to shared, correctly scoped state.
 - [ ] Add migrations and an export/import path preserving withdrawal records, public visibility and retention policy.
 - [ ] Package stateless replicas and workers in Helm; add one Pulumi provider module plus existing-infrastructure inputs.
 
