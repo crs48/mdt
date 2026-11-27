@@ -1,0 +1,19 @@
+[package]
+name = "mdt-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command-line interface for Markdown Tweet"
+
+[[bin]]
+name = "mdt"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+mdt-core.workspace = true
+mdt-net.workspace = true
+clap = { version = "4", features = ["derive"] }
+dirs = "6"

@@ -1,0 +1,11 @@
+/target/
+/node_modules/
+/dist/
+/.local/
+/output/
+**/gen/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log

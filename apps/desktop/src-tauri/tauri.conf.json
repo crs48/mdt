@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2", "productName": "MDT", "version": "0.1.0", "identifier": "com.mdt.app",
+  "build": { "beforeDevCommand": "pnpm dev", "devUrl": "http://127.0.0.1:1420", "beforeBuildCommand": "pnpm build", "frontendDist": "../../../dist" },
+  "app": {
+    "windows": [{ "label": "main", "title": "MDT — Markdown Tweet", "width": 1240, "height": 850, "minWidth": 360, "minHeight": 560 }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob:; media-src 'self' asset: http://asset.localhost blob:; font-src 'self' data:; connect-src ipc: http://ipc.localhost; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "assetProtocol": { "enable": true, "scope": [] }
+    }
+  },
+  "bundle": { "active": true, "targets": "all", "shortDescription": "Signed Markdown, shared peer to peer", "category": "SocialNetworking", "icon": ["icons/icon.png"] }
+}

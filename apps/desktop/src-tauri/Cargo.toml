@@ -1,0 +1,23 @@
+[package]
+name = "mdt-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MDT native desktop and mobile client"
+
+[lib]
+name = "mdt_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+mdt-core.workspace = true
+mdt-net.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true

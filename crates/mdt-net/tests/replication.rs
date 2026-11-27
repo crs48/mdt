@@ -1,0 +1,53 @@
+use mdt_core::Store;
+use mdt_net::{Node, decode_ticket};
+use std::sync::Arc;
+
+#[tokio::test]
+async fn posts_remain_available_from_a_replica_when_author_is_offline() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let c = tempfile::tempdir().unwrap();
+    let alice = Arc::new(Store::open(a.path()).unwrap());
+    let bob = Arc::new(Store::open(b.path()).unwrap());
+    let charlie = Arc::new(Store::open(c.path()).unwrap());
+    for i in 0..65 {
+        alice
+            .publish(format!("Signed offline post {i}"), None)
+            .unwrap();
+    }
+    let media_file = a.path().join("hello.txt");
+    std::fs::write(&media_file, b"Portable peer-to-peer media").unwrap();
+    let attachment = alice.blobs().import(&media_file).unwrap();
+    let media_post = alice
+        .publish_with_attachments(
+            "A file travels with this post".into(),
+            None,
+            vec![attachment.clone()],
+        )
+        .unwrap();
+    let node_a = Node::start(alice.clone(), true).await.unwrap();
+    let node_b = Node::start(bob.clone(), true).await.unwrap();
+    let node_c = Node::start(charlie.clone(), true).await.unwrap();
+    let ticket = node_a.ticket().unwrap();
+    assert!(decode_ticket(&format!("{ticket}garbage")).is_err());
+    let result = node_b.sync(&ticket).await.unwrap();
+    assert_eq!(result.received, 66);
+    assert_eq!(result.media_received, 1);
+    assert_eq!(result.media_pending, 0);
+    assert_eq!(node_b.sync(&ticket).await.unwrap().received, 0);
+    node_a.close().await;
+    let result = node_c.sync(&node_b.ticket().unwrap()).await.unwrap();
+    assert_eq!(result.received, 66);
+    assert_eq!(result.media_received, 1);
+    assert_eq!(
+        std::fs::read(charlie.blobs().path(&attachment.hash).unwrap()).unwrap(),
+        b"Portable peer-to-peer media"
+    );
+    assert_eq!(charlie.get(&media_post.id).unwrap().unwrap(), media_post);
+    for post in charlie.feed(None, false, None).unwrap().posts {
+        post.verify().unwrap();
+        assert_eq!(post.metadata.author, alice.identity().public_key());
+    }
+    node_b.close().await;
+    node_c.close().await;
+}

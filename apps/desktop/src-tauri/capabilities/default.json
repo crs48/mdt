@@ -1,0 +1,5 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json", "identifier": "main-capability",
+  "description": "Local MDT window with user-initiated file selection", "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save"]
+}

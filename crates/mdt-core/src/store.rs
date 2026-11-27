@@ -1,0 +1,463 @@
+use crate::{Document, Identity, Source, document::valid_id, identity::private_directory, now};
+use anyhow::{Context, Result, ensure};
+use fs2::FileExt;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard},
+};
+
+const MAX_STORED_BYTES: i64 = 512 * 1024 * 1024;
+const MAX_POSTS: i64 = 100_000;
+
+pub struct Store {
+    db: Mutex<Connection>,
+    identity: Identity,
+    root: PathBuf,
+    blobs: crate::BlobStore,
+    _lock: File,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeedCursor {
+    pub created_at: u64,
+    pub id: String,
+}
+
+#[derive(Serialize)]
+pub struct FeedPage {
+    pub posts: Vec<Document>,
+    pub next: Option<FeedCursor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Contact {
+    pub author: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Delivery {
+    pub post_id: String,
+    pub destination: String,
+    pub status: String,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncPage {
+    pub posts: Vec<Document>,
+    pub next: u64,
+    pub more: bool,
+}
+
+impl Store {
+    pub fn open(root: &Path) -> Result<Self> {
+        private_directory(root)?;
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(root.join("profile.lock"))?;
+        lock.try_lock_exclusive()
+            .context("This MDT profile is already open")?;
+        let identity = Identity::load_or_create(&root.join("author.key"))?;
+        let db = Connection::open(root.join("mdt.sqlite"))?;
+        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
+            CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY,author TEXT NOT NULL,created INTEGER NOT NULL,data TEXT NOT NULL,bytes INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS feed_order ON posts(created DESC,id DESC);
+            CREATE INDEX IF NOT EXISTS author_feed ON posts(author,created DESC,id DESC);
+            CREATE TABLE IF NOT EXISTS public_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,post_id TEXT NOT NULL UNIQUE REFERENCES posts(id));
+            CREATE TABLE IF NOT EXISTS follows(author TEXT PRIMARY KEY,name TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS blocked(author TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS outbox(post_id TEXT NOT NULL REFERENCES posts(id),destination TEXT NOT NULL,status TEXT NOT NULL,detail TEXT,PRIMARY KEY(post_id,destination));
+            CREATE TABLE IF NOT EXISTS imports(platform TEXT NOT NULL,account TEXT NOT NULL,source_id TEXT NOT NULL,post_id TEXT NOT NULL REFERENCES posts(id),PRIMARY KEY(platform,account,source_id));
+            CREATE TABLE IF NOT EXISTS peer_cursors(peer TEXT PRIMARY KEY,cursor INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS attachments(post_id TEXT NOT NULL REFERENCES posts(id),hash TEXT NOT NULL,manifest TEXT NOT NULL,PRIMARY KEY(post_id,hash));
+            CREATE INDEX IF NOT EXISTS attachment_hash ON attachments(hash);
+            CREATE TABLE IF NOT EXISTS usage(singleton INTEGER PRIMARY KEY CHECK(singleton=1),posts INTEGER NOT NULL,bytes INTEGER NOT NULL);
+            INSERT OR IGNORE INTO usage VALUES(1,0,0);
+            CREATE TRIGGER IF NOT EXISTS count_post AFTER INSERT ON posts BEGIN UPDATE usage SET posts=posts+1,bytes=bytes+new.bytes WHERE singleton=1; END;
+            PRAGMA user_version=1;")?;
+        db.execute(
+            "INSERT OR IGNORE INTO settings VALUES('sync_epoch',?)",
+            [hex::encode(rand::random::<[u8; 16]>())],
+        )?;
+        let blobs = crate::BlobStore::open(root)?;
+        Ok(Self {
+            db: Mutex::new(db),
+            identity,
+            root: root.into(),
+            blobs,
+            _lock: lock,
+        })
+    }
+
+    fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
+        self.db
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Local store lock poisoned"))
+    }
+    pub fn identity(&self) -> &Identity {
+        &self.identity
+    }
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+    pub fn blobs(&self) -> &crate::BlobStore {
+        &self.blobs
+    }
+    pub fn name(&self) -> Result<String> {
+        Ok(self.setting("name")?.unwrap_or_else(|| "Anonymous".into()))
+    }
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .connection()?
+            .query_row("SELECT value FROM settings WHERE key=?", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        ensure!(matches!(key, "name" | "draft"), "Unknown setting");
+        if key == "name" {
+            ensure!(
+                !value.trim().is_empty()
+                    && value.len() <= 80
+                    && !value.contains(['\0', '\n', '\r']),
+                "Choose a name up to 80 bytes"
+            );
+        } else {
+            ensure!(
+                value.len() <= crate::document::MAX_BODY,
+                "Draft exceeds 16 KiB"
+            );
+        }
+        self.connection()?.execute(
+            "INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    fn insert(db: &Connection, post: &Document, public: bool) -> Result<bool> {
+        let exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM posts WHERE id=?)",
+            [&post.id],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            let raw = serde_json::to_string(post)?;
+            let (count, bytes): (i64, i64) =
+                db.query_row("SELECT posts,bytes FROM usage WHERE singleton=1", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+            ensure!(
+                count < MAX_POSTS && bytes + raw.len() as i64 <= MAX_STORED_BYTES,
+                "Local post storage limit reached"
+            );
+            db.execute(
+                "INSERT INTO posts VALUES(?,?,?,?,?)",
+                params![
+                    post.id,
+                    post.metadata.author,
+                    post.metadata.created_at as i64,
+                    raw,
+                    raw.len() as i64
+                ],
+            )?;
+            for attachment in &post.metadata.attachments {
+                db.execute(
+                    "INSERT INTO attachments VALUES(?,?,?)",
+                    params![post.id, attachment.hash, serde_json::to_string(attachment)?],
+                )?;
+            }
+        }
+        if public {
+            db.execute(
+                "INSERT OR IGNORE INTO public_log(post_id) VALUES(?)",
+                [&post.id],
+            )?;
+        }
+        Ok(!exists)
+    }
+
+    pub fn publish(&self, body: String, reply_to: Option<String>) -> Result<Document> {
+        self.publish_with_attachments(body, reply_to, vec![])
+    }
+    pub fn publish_with_attachments(
+        &self,
+        body: String,
+        reply_to: Option<String>,
+        attachments: Vec<crate::Attachment>,
+    ) -> Result<Document> {
+        for attachment in &attachments {
+            ensure!(
+                self.blobs.available(attachment),
+                "Attachment is not available locally"
+            );
+        }
+        let post = Document::create_with_attachments(
+            &self.identity,
+            &self.name()?,
+            body,
+            reply_to,
+            None,
+            attachments,
+        )?;
+        let mut db = self.connection()?;
+        let tx = db.transaction()?;
+        Self::insert(&tx, &post, true)?;
+        tx.execute(
+            "INSERT INTO outbox VALUES(?,'mdt','available',NULL)",
+            [&post.id],
+        )?;
+        tx.execute("DELETE FROM settings WHERE key='draft'", [])?;
+        tx.commit()?;
+        Ok(post)
+    }
+
+    pub fn import_source(&self, body: String, source: Source) -> Result<Option<Document>> {
+        let post = Document::create(
+            &self.identity,
+            &self.name()?,
+            body,
+            None,
+            Some(source.clone()),
+        )?;
+        let mut db = self.connection()?;
+        let tx = db.transaction()?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM imports WHERE platform=? AND account=? AND source_id=?)",
+            params![source.platform, source.account, source.post_id],
+            |r| r.get(0),
+        )?;
+        if exists {
+            return Ok(None);
+        }
+        Self::insert(&tx, &post, false)?;
+        tx.execute(
+            "INSERT INTO imports VALUES(?,?,?,?)",
+            params![source.platform, source.account, source.post_id, post.id],
+        )?;
+        tx.commit()?;
+        Ok(Some(post))
+    }
+
+    pub fn import_document(&self, file: &str) -> Result<Document> {
+        let post = Document::from_markdown(file)?;
+        let mut db = self.connection()?;
+        let tx = db.transaction()?;
+        Self::insert(&tx, &post, false)?;
+        tx.commit()?;
+        Ok(post)
+    }
+
+    pub fn make_public(&self, id: &str) -> Result<()> {
+        let post = self.get(id)?.context("Post not found")?;
+        ensure!(
+            post.metadata.author == self.identity.public_key(),
+            "Only your own posts can be published"
+        );
+        let mut db = self.connection()?;
+        let tx = db.transaction()?;
+        tx.execute("INSERT OR IGNORE INTO public_log(post_id) VALUES(?)", [id])?;
+        tx.execute(
+            "INSERT OR IGNORE INTO outbox VALUES(?,'mdt','available',NULL)",
+            [id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn get(&self, id: &str) -> Result<Option<Document>> {
+        let raw: Option<String> = self
+            .connection()?
+            .query_row("SELECT data FROM posts WHERE id=?", [id], |r| r.get(0))
+            .optional()?;
+        raw.map(|raw| serde_json::from_str(&raw).context("Corrupt local post"))
+            .transpose()
+    }
+
+    pub fn feed(
+        &self,
+        cursor: Option<FeedCursor>,
+        following: bool,
+        author: Option<&str>,
+    ) -> Result<FeedPage> {
+        let db = self.connection()?;
+        let cursor = cursor.unwrap_or(FeedCursor {
+            created_at: 9_007_199_254_740_991,
+            id: "~".into(),
+        });
+        let mut query = db.prepare(
+            "SELECT data FROM posts p WHERE (created,id)<(?1,?2)
+            AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
+            AND (?3=0 OR author IN (SELECT author FROM follows) OR author=?4)
+            AND (?5 IS NULL OR author=?5) ORDER BY created DESC,id DESC LIMIT 51",
+        )?;
+        let raw = query
+            .query_map(
+                params![
+                    cursor.created_at.min(i64::MAX as u64) as i64,
+                    cursor.id,
+                    following,
+                    self.identity.public_key(),
+                    author
+                ],
+                |r| r.get::<_, String>(0),
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut posts: Vec<Document> = raw
+            .iter()
+            .map(|v| serde_json::from_str(v))
+            .collect::<std::result::Result<_, _>>()?;
+        let more = posts.len() > 50;
+        posts.truncate(50);
+        let next = if more {
+            posts.last().map(|p| FeedCursor {
+                created_at: p.metadata.created_at,
+                id: p.id.clone(),
+            })
+        } else {
+            None
+        };
+        Ok(FeedPage { posts, next })
+    }
+
+    pub fn follow(&self, author: &str, name: &str, enabled: bool) -> Result<()> {
+        ensure!(valid_id(author) && name.len() <= 80, "Invalid contact");
+        let db = self.connection()?;
+        if enabled {
+            db.execute("INSERT INTO follows VALUES(?,?) ON CONFLICT(author) DO UPDATE SET name=excluded.name", params![author,name])?;
+        } else {
+            db.execute("DELETE FROM follows WHERE author=?", [author])?;
+        }
+        Ok(())
+    }
+    pub fn follows(&self) -> Result<Vec<Contact>> {
+        let db = self.connection()?;
+        Ok(db
+            .prepare("SELECT author,name FROM follows ORDER BY name")?
+            .query_map([], |r| {
+                Ok(Contact {
+                    author: r.get(0)?,
+                    name: r.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn block(&self, author: &str) -> Result<()> {
+        ensure!(valid_id(author), "Invalid public key");
+        self.connection()?
+            .execute("INSERT OR IGNORE INTO blocked VALUES(?)", [author])?;
+        Ok(())
+    }
+    pub fn deliveries(&self) -> Result<Vec<Delivery>> {
+        let db = self.connection()?;
+        Ok(db.prepare("SELECT post_id,destination,status,detail FROM outbox ORDER BY rowid DESC LIMIT 100")?.query_map([], |r| Ok(Delivery {post_id:r.get(0)?,destination:r.get(1)?,status:r.get(2)?,detail:r.get(3)?}))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn public_attachment(&self, hash: &str) -> Result<Option<crate::Attachment>> {
+        let db = self.connection()?;
+        let raw:Option<String>=db.query_row("SELECT a.manifest FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE a.hash=? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 1",[hash],|r|r.get(0)).optional()?;
+        raw.map(|r| serde_json::from_str(&r).map_err(Into::into))
+            .transpose()
+    }
+
+    pub fn missing_media(&self) -> Result<Vec<crate::Attachment>> {
+        let db = self.connection()?;
+        let mut query=db.prepare("SELECT DISTINCT a.manifest FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)")?;
+        let mut missing = Vec::new();
+        for row in query.query_map([], |r| r.get::<_, String>(0))? {
+            let attachment: crate::Attachment = serde_json::from_str(&row?)?;
+            if !self.blobs.available(&attachment) {
+                missing.push(attachment);
+            }
+            if missing.len() == 100 {
+                break;
+            }
+        }
+        Ok(missing)
+    }
+
+    pub fn public_page(&self, after: u64) -> Result<SyncPage> {
+        ensure!(after <= i64::MAX as u64, "Invalid sync cursor");
+        let db = self.connection()?;
+        let mut query = db.prepare("SELECT l.seq,p.data FROM public_log l JOIN posts p ON p.id=l.post_id WHERE l.seq>? AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) ORDER BY l.seq LIMIT 33")?;
+        let rows = query
+            .query_map([after as i64], |r| {
+                Ok((r.get::<_, i64>(0)? as u64, r.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut posts = Vec::new();
+        let mut bytes = 0;
+        let mut next = after;
+        let available = rows.len();
+        for (seq, raw) in rows {
+            if posts.len() == 32 || bytes + raw.len() > 512 * 1024 {
+                break;
+            }
+            bytes += raw.len();
+            next = seq;
+            posts.push(serde_json::from_str(&raw)?);
+        }
+        Ok(SyncPage {
+            more: posts.len() < available,
+            posts,
+            next,
+        })
+    }
+
+    pub fn peer_cursor(&self, peer: &str) -> Result<u64> {
+        Ok(self
+            .connection()?
+            .query_row(
+                "SELECT cursor FROM peer_cursors WHERE peer=?",
+                [peer],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .unwrap_or(0) as u64)
+    }
+    /// Verify the whole batch before the atomic insert/cursor commit. A failed batch
+    /// never advances the cursor, so retrying cannot silently skip a rejected event.
+    pub fn ingest_page(&self, peer: &str, previous: u64, page: &SyncPage) -> Result<usize> {
+        ensure!(
+            page.posts.len() <= 32 && page.next >= previous && page.next <= i64::MAX as u64,
+            "Invalid peer page"
+        );
+        ensure!(
+            !page.more || page.next > previous,
+            "Non-advancing peer cursor"
+        );
+        for post in &page.posts {
+            post.verify()?;
+            ensure!(
+                post.metadata.created_at <= now() + 300,
+                "Peer post is dated in the future"
+            );
+        }
+        let mut db = self.connection()?;
+        let tx = db.transaction()?;
+        let mut added = 0;
+        for post in &page.posts {
+            let blocked: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM blocked WHERE author=?)",
+                [&post.metadata.author],
+                |r| r.get(0),
+            )?;
+            if !blocked {
+                added += usize::from(Self::insert(&tx, post, true)?);
+            }
+        }
+        tx.execute("INSERT INTO peer_cursors VALUES(?,?) ON CONFLICT(peer) DO UPDATE SET cursor=max(cursor,excluded.cursor)", params![peer,page.next as i64])?;
+        tx.commit()?;
+        Ok(added)
+    }
+}

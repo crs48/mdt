@@ -1,0 +1,311 @@
+use anyhow::{Context, Result, ensure};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use iroh::{Endpoint, EndpointAddr, endpoint::presets};
+use mdt_core::{Identity, Store, store::SyncPage};
+use serde::{Deserialize, Serialize};
+use std::{io::Write, sync::Arc, time::Duration};
+use tokio::{
+    sync::{Mutex, Semaphore},
+    task::{JoinHandle, JoinSet},
+    time::timeout,
+};
+
+pub const ALPN: &[u8] = b"mdt/posts/1";
+const TICKET_DOMAIN: &[u8] = b"MDT peer ticket v1\0";
+const MAX_RESPONSE: usize = 600 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PeerInfo {
+    pub address: EndpointAddr,
+    pub author: String,
+    pub name: String,
+    pub epoch: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ticket {
+    info: PeerInfo,
+    signature: String,
+}
+
+fn ticket_bytes(info: &PeerInfo) -> Result<Vec<u8>> {
+    // Ticket encoding is deliberately its own versioned protocol, separate from posts.
+    let mut bytes = TICKET_DOMAIN.to_vec();
+    bytes.extend(serde_json::to_vec(info)?);
+    Ok(bytes)
+}
+
+pub fn decode_ticket(ticket: &str) -> Result<PeerInfo> {
+    ensure!(ticket.len() <= 16 * 1024, "Peer ticket too large");
+    let raw = URL_SAFE_NO_PAD.decode(
+        ticket
+            .trim()
+            .strip_prefix("mdt1:")
+            .context("Expected an mdt1: peer ticket")?,
+    )?;
+    let ticket: Ticket = serde_json::from_slice(&raw)?;
+    ensure!(
+        ticket.info.name.len() <= 80 && ticket.info.epoch.len() == 32,
+        "Invalid peer ticket"
+    );
+    Identity::verify(
+        &ticket.info.author,
+        &ticket_bytes(&ticket.info)?,
+        &ticket.signature,
+    )?;
+    Ok(ticket.info)
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[serde(tag = "request", rename_all = "snake_case")]
+enum Request {
+    Pull { after: u64 },
+    Blob { hash: String },
+}
+
+#[derive(Debug, Serialize)]
+pub struct SyncResult {
+    pub received: usize,
+    pub caught_up: bool,
+    pub media_received: usize,
+    pub media_pending: usize,
+    pub peer: PeerInfo,
+}
+
+pub struct Node {
+    store: Arc<Store>,
+    endpoint: Endpoint,
+    listener: JoinHandle<()>,
+    sync_lock: Mutex<()>,
+}
+
+impl Node {
+    /// Local-only mode binds loopback and disables public relays and discovery.
+    pub async fn start(store: Arc<Store>, local_only: bool) -> Result<Self> {
+        let key_path = store.root().join("transport.key");
+        let bytes = match std::fs::read(&key_path) {
+            Ok(bytes) => bytes
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("Invalid transport key"))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let bytes: [u8; 32] = rand::random();
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut file = options.open(key_path)?;
+                file.write_all(&bytes)?;
+                file.sync_all()?;
+                bytes
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let builder = if local_only {
+            Endpoint::builder(presets::Minimal)
+                .relay_mode(iroh::RelayMode::Disabled)
+                .clear_ip_transports()
+                .bind_addr("127.0.0.1:0")?
+        } else {
+            Endpoint::builder(presets::N0)
+        };
+        let builder = builder
+            .secret_key(iroh::SecretKey::from_bytes(&bytes))
+            .alpns(vec![ALPN.to_vec()]);
+        let endpoint = builder.bind().await?;
+        let accept_endpoint = endpoint.clone();
+        let accept_store = store.clone();
+        let listener = tokio::spawn(async move {
+            let permits = Arc::new(Semaphore::new(16));
+            let mut handlers = JoinSet::new();
+            loop {
+                tokio::select! {
+                    incoming = accept_endpoint.accept() => {
+                        let Some(incoming) = incoming else { break; };
+                        let Ok(permit) = permits.clone().try_acquire_owned() else { incoming.refuse(); continue; };
+                        let store = accept_store.clone();
+                        handlers.spawn(async move {
+                            let _permit = permit;
+                            let _ = timeout(Duration::from_secs(120), async {
+                                let connection = timeout(TIMEOUT, incoming).await??;
+                                // Bounded lifetime and request count; clients resume via durable cursors.
+                                for _ in 0..512 {
+                                    let (mut send, mut recv) = timeout(TIMEOUT, connection.accept_bi()).await??;
+                                    let request: Request = serde_json::from_slice(&timeout(TIMEOUT, recv.read_to_end(1024)).await??)?;
+                                    let store = store.clone();
+                                    match request {
+                                        Request::Pull {after} => {
+                                            let page = tokio::task::spawn_blocking(move || store.public_page(after)).await??;
+                                            let bytes = serde_json::to_vec(&page)?;
+                                            ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
+                                            timeout(TIMEOUT, send.write_all(&bytes)).await??;
+                                        }
+                                        Request::Blob {hash} => {
+                                            let path = tokio::task::spawn_blocking(move || {
+                                                let attachment=store.public_attachment(&hash)?.context("Attachment is not public")?;
+                                                ensure!(store.blobs().available(&attachment),"Media unavailable");
+                                                store.blobs().path(&hash)
+                                            }).await??;
+                                            let mut file=tokio::fs::File::open(path).await?;
+                                            timeout(Duration::from_secs(90),tokio::io::copy(&mut file,&mut send)).await??;
+                                        }
+                                    }
+                                    send.finish()?;
+                                }
+                                Ok::<(),anyhow::Error>(())
+                            }).await;
+                        });
+                    }
+                    _ = handlers.join_next(), if !handlers.is_empty() => {}
+                }
+            }
+        });
+        Ok(Self {
+            store,
+            endpoint,
+            listener,
+            sync_lock: Mutex::new(()),
+        })
+    }
+
+    pub fn ticket(&self) -> Result<String> {
+        let info = PeerInfo {
+            address: self.endpoint.addr(),
+            author: self.store.identity().public_key(),
+            name: self.store.name()?,
+            epoch: self
+                .store
+                .setting("sync_epoch")?
+                .context("Missing sync epoch")?,
+        };
+        let signature = self.store.identity().sign(&ticket_bytes(&info)?);
+        Ok(format!(
+            "mdt1:{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&Ticket { info, signature })?)
+        ))
+    }
+
+    pub async fn ready_ticket(&self) -> Result<String> {
+        let _ = timeout(Duration::from_secs(5), self.endpoint.online()).await;
+        self.ticket()
+    }
+
+    pub async fn sync(&self, ticket: &str) -> Result<SyncResult> {
+        let _guard = self
+            .sync_lock
+            .try_lock()
+            .context("A peer sync is already running")?;
+        let peer = decode_ticket(ticket)?;
+        ensure!(
+            peer.address.id != self.endpoint.id(),
+            "This is your own peer ticket"
+        );
+        let peer_key = format!("{}:{}", peer.address.id, peer.epoch);
+        let connection = timeout(TIMEOUT, self.endpoint.connect(peer.address.clone(), ALPN))
+            .await
+            .context("Peer connection timed out")??;
+        let mut result = async {
+            let mut received = 0;
+            for _ in 0..256 {
+                let store = self.store.clone();
+                let key = peer_key.clone();
+                let previous =
+                    tokio::task::spawn_blocking(move || store.peer_cursor(&key)).await??;
+                let (mut send, mut recv) = timeout(TIMEOUT, connection.open_bi()).await??;
+                timeout(
+                    TIMEOUT,
+                    send.write_all(&serde_json::to_vec(&Request::Pull { after: previous })?),
+                )
+                .await??;
+                send.finish()?;
+                let bytes = timeout(TIMEOUT, recv.read_to_end(MAX_RESPONSE)).await??;
+                let page: SyncPage = serde_json::from_slice(&bytes)?;
+                let more = page.more;
+                let store = self.store.clone();
+                let key = peer_key.clone();
+                received +=
+                    tokio::task::spawn_blocking(move || store.ingest_page(&key, previous, &page))
+                        .await??;
+                if !more {
+                    return Ok(SyncResult {
+                        received,
+                        caught_up: true,
+                        media_received: 0,
+                        media_pending: 0,
+                        peer,
+                    });
+                }
+            }
+            Ok(SyncResult {
+                received,
+                caught_up: false,
+                media_received: 0,
+                media_pending: 0,
+                peer,
+            })
+        }
+        .await;
+        if let Ok(result) = &mut result {
+            let store = self.store.clone();
+            let missing = tokio::task::spawn_blocking(move || store.missing_media()).await??;
+            let mut budget = 128 * 1024 * 1024u64;
+            result.media_pending = missing.len();
+            for attachment in missing {
+                if attachment.size > budget {
+                    break;
+                }
+                budget -= attachment.size;
+                let download = async {
+                    use tokio::io::AsyncWriteExt;
+                    let (mut send, mut recv) = connection.open_bi().await?;
+                    send.write_all(&serde_json::to_vec(&Request::Blob {
+                        hash: attachment.hash.clone(),
+                    })?)
+                    .await?;
+                    send.finish()?;
+                    let tmp = self.store.blobs().temporary()?;
+                    let mut file = tokio::fs::File::from_std(tmp.reopen()?);
+                    let mut received = 0u64;
+                    let mut chunk = [0u8; 64 * 1024];
+                    while let Some(count) = recv.read(&mut chunk).await? {
+                        received += count as u64;
+                        ensure!(
+                            received <= attachment.size,
+                            "Peer sent oversized attachment"
+                        );
+                        file.write_all(&chunk[..count]).await?;
+                    }
+                    file.flush().await?;
+                    drop(file);
+                    let store = self.store.clone();
+                    tokio::task::spawn_blocking(move || store.blobs().commit(tmp, &attachment))
+                        .await??;
+                    Ok::<(), anyhow::Error>(())
+                };
+                if matches!(timeout(Duration::from_secs(90), download).await, Ok(Ok(()))) {
+                    result.media_received += 1;
+                    result.media_pending -= 1;
+                }
+            }
+        }
+        connection.close(0u32.into(), b"sync complete");
+        result
+    }
+
+    pub async fn close(&self) {
+        self.endpoint.close().await;
+        self.listener.abort();
+    }
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        self.listener.abort();
+    }
+}

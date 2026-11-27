@@ -1,0 +1,88 @@
+use mdt_core::{Document, Identity, Store, store::SyncPage};
+
+#[test]
+fn portable_signature_preserves_exact_markdown_and_rejects_tampering() {
+    let key = Identity::from_seed([7; 32]);
+    let body = "# Café\n\n$E=mc^2$\n\n```mermaid\nflowchart LR\n A-->B\n```\n";
+    let post = Document::create(&key, "Alice", body.into(), None, None).unwrap();
+    let file = post.to_markdown().unwrap();
+    assert_eq!(Document::from_markdown(&file).unwrap(), post);
+    assert!(Document::from_markdown(&file.replace("Café", "Cafe")).is_err());
+    assert!(Document::from_markdown(&file.replace("Alice", "Mallory")).is_err());
+    assert!(
+        Document::from_markdown(&file.replace("\"metadata\":", "\"unexpected\": 1, \"metadata\":"))
+            .is_err()
+    );
+    assert!(
+        Document::from_markdown(
+            &file.replace("\"format\":", "\"format\": \"mdt.post.v1\", \"format\":")
+        )
+        .is_err()
+    );
+    let mut forged = post;
+    forged.metadata.author = Identity::from_seed([8; 32]).public_key();
+    assert!(forged.verify().is_err());
+}
+
+#[test]
+fn ed25519_matches_rfc8032_vector_one() {
+    let seed =
+        hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60").unwrap();
+    let identity = Identity::from_seed(seed.try_into().unwrap());
+    assert_eq!(
+        identity.public_key(),
+        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+    );
+    assert_eq!(
+        identity.sign(b""),
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+    );
+}
+
+#[test]
+fn local_publish_survives_restart_and_sync_is_atomic_and_idempotent() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let alice = Store::open(a.path()).unwrap();
+    alice.set_setting("name", "Alice").unwrap();
+    alice.set_setting("draft", "offline draft").unwrap();
+    let post = alice.publish("A post saved offline".into(), None).unwrap();
+    assert_eq!(alice.deliveries().unwrap().len(), 1);
+    assert!(alice.setting("draft").unwrap().is_none());
+    assert!(Store::open(a.path()).is_err());
+    drop(alice);
+    let alice = Store::open(a.path()).unwrap();
+    assert_eq!(alice.get(&post.id).unwrap().unwrap(), post);
+    let bob = Store::open(b.path()).unwrap();
+    let page = alice.public_page(0).unwrap();
+    assert_eq!(bob.ingest_page("alice", 0, &page).unwrap(), 1);
+    assert_eq!(bob.ingest_page("alice", 0, &page).unwrap(), 0);
+    assert_eq!(bob.feed(None, false, None).unwrap().posts.len(), 1);
+    let mut invalid = post.clone();
+    invalid.body = "tampered".into();
+    assert!(
+        bob.ingest_page(
+            "other",
+            0,
+            &SyncPage {
+                posts: vec![invalid],
+                next: 1,
+                more: false
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(bob.peer_cursor("other").unwrap(), 0);
+    assert_eq!(bob.public_page(0).unwrap().posts[0], post);
+}
+
+#[test]
+fn imported_files_stay_local_until_explicitly_shared() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let post = Document::create(store.identity(), "Me", "local import".into(), None, None).unwrap();
+    store.import_document(&post.to_markdown().unwrap()).unwrap();
+    assert!(store.public_page(0).unwrap().posts.is_empty());
+    store.make_public(&post.id).unwrap();
+    assert_eq!(store.public_page(0).unwrap().posts.len(), 1);
+}
