@@ -34,3 +34,14 @@ relay tests, interrupted-video transfers, native video codec coverage, accessibi
 with assistive technology, multi-device identities, account-provider integrations,
 tracker/gateway hosting, installer signing/notarization, and security review.
 The current app is an initial local prototype, not a released social network.
+
+## UI SDK migration
+
+- [x] TypeScript and the production Vite/Tailwind build pass.
+- [x] Rebuild and launch the standalone macOS bundle with UI SDK controls.
+- [x] Write/Preview expose tab semantics and support arrow-key selection.
+- [x] Markdown/math preview renders and the draft survives switching tabs.
+- [x] Profile fields have associated labels; saving displays a dismissible SDK toast.
+- [x] Existing signed post, Mermaid diagram, math, and verified image still render.
+
+This pass did not repeat the unchanged Rust protocol tests or validate mobile devices.

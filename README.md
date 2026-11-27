@@ -102,6 +102,12 @@ native client for the accompanying media folder.
 
 The implementation is independent of xNet. Tauri + React is the initial client;
 the Rust crates keep protocol, storage, and transport independent of that UI.
+Interactive controls use [Vercel UI SDK](https://ui-sdk.dev/docs/react/components),
+with Tailwind CSS 4 and shadcn-style semantic theme tokens. SDK packages are pinned
+to the same beta version; component behavior stays in the SDK and MDT owns styling.
+Native file dialogs continue to stream attachments through Rust. No shadcn component
+runtime is installed. See [UI conventions](docs/UI.md).
+
 GPUI remains a desktop comparison candidate and Expo an alternative mobile
 client. Neither has been benchmarked against this implementation yet.
 

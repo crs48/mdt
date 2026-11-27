@@ -9,6 +9,22 @@ import {
 } from "react";
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import {
+  Avatar,
+  Button,
+  Field,
+  FieldLabel,
+  Input,
+  Textarea,
+  Separator,
+  Tabs,
+  TabsList,
+  TabsTab,
+  TabsPanel,
+  SegmentedControl,
+  SegmentedControlItem,
+} from "./components/ui";
+import { Notifications, useNotifications } from "./components/notifications";
 const RichMarkdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
 );
@@ -76,8 +92,7 @@ export function App() {
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
+  const { toaster, setNotice, setError } = useNotifications();
   const [ticket, setTicket] = useState("");
   const [peer, setPeer] = useState("");
   const [name, setName] = useState("");
@@ -107,7 +122,7 @@ export function App() {
       setError(
         "Open the native MDT app with pnpm desktop to use your local identity and peer network.",
       );
-  }, [refresh]);
+  }, [refresh, setError]);
   useEffect(() => {
     if (!initialized.current) return;
     draftTimer.current = setTimeout(() => {
@@ -119,7 +134,7 @@ export function App() {
       );
     }, 350);
     return () => clearTimeout(draftTimer.current);
-  }, [body]);
+  }, [body, setError]);
 
   async function action(task: () => Promise<void>) {
     if (busy) return;
@@ -205,43 +220,42 @@ export function App() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <a
+        <Button
           className="brand"
-          href="#"
-          onClick={(e) => {
-            e.preventDefault();
-            setView("feed");
-          }}
+          onClick={() => setView("feed")}
           aria-label="MDT home"
         >
           <span className="brand-mark">m↓</span>
           <span>
             mdt<span className="brand-dot">.</span>
           </span>
-        </a>
+        </Button>
         <div className="sidebar-tag">MARKDOWN TWEET</div>
-        <nav>
+        <nav aria-label="Main navigation">
           {tabs.map((tab) => (
-            <button
+            <Button
               key={tab.view}
+              aria-label={tab.label}
               className={`nav-item ${view === tab.view ? "active" : ""}`}
               aria-current={view === tab.view ? "page" : undefined}
               onClick={() => setView(tab.view)}
             >
               <Icon name={tab.icon} />
               <span>{tab.label}</span>
-            </button>
+            </Button>
           ))}
         </nav>
-        <button
-          className="primary write-button"
+        <Button
+          variant="primary"
+          className="write-button"
           onClick={() => {
             setView("feed");
+            setPreview(false);
             setTimeout(() => editor.current?.focus(), 0);
           }}
         >
           <Icon name="plus" /> Write a post
-        </button>
+        </Button>
         <div className="sidebar-bottom">
           <div className="network-status">
             <span className="dot" />{" "}
@@ -253,15 +267,13 @@ export function App() {
           </p>
           <span className="tiny">OPEN SOURCE · MIT · v0.1</span>
         </div>
-        <button className="profile-button" onClick={() => setView("profile")}>
-          <span className="avatar">
-            {(data?.name || "M").slice(0, 1).toUpperCase()}
-          </span>
+        <Button className="profile-button" onClick={() => setView("profile")}>
+          <Avatar name={data?.name || "M"} />
           <span>
             <strong>{data?.name || "Your identity"}</strong>
             <small>{data ? short(data.author) : "Loading…"}</small>
           </span>
-        </button>
+        </Button>
       </aside>
 
       <main>
@@ -280,74 +292,49 @@ export function App() {
           </div>
           <span className="header-badge">mdt / {view}</span>
         </header>
-        {error ? (
-          <div role="alert" className="notice error">
-            {error}
-            <button aria-label="Dismiss error" onClick={() => setError("")}>
-              ×
-            </button>
-          </div>
-        ) : null}
-        {notice ? (
-          <div role="status" className="notice">
-            {notice}
-            <button
-              aria-label="Dismiss notification"
-              onClick={() => setNotice("")}
-            >
-              ×
-            </button>
-          </div>
-        ) : null}
         {view === "feed" ? (
           <>
             <section className="composer" aria-label="New post">
               <div className="composer-heading">
-                <span className="avatar">
-                  {(data?.name || "M")[0].toUpperCase()}
-                </span>
+                <Avatar name={data?.name || "M"} />
                 <strong>What’s on your mind?</strong>
                 <span className="pill">Public post</span>
               </div>
               {replyTo ? (
                 <div className="reply-label">
                   Replying to {short(replyTo)}{" "}
-                  <button onClick={() => setReplyTo(null)}>Cancel</button>
+                  <Button onClick={() => setReplyTo(null)}>Cancel</Button>
                 </div>
               ) : null}
-              <div className="editor-tabs">
-                <button
-                  className={!preview ? "selected" : ""}
-                  onClick={() => setPreview(false)}
-                >
-                  Write
-                </button>
-                <button
-                  className={preview ? "selected" : ""}
-                  onClick={() => setPreview(true)}
-                >
-                  Preview
-                </button>
-                <span>Markdown, diagrams & math</span>
-              </div>
-              {preview ? (
-                <div className="preview">
+              <Tabs
+                value={preview ? "preview" : "write"}
+                onValueChange={(value) => setPreview(value === "preview")}
+              >
+                <div className="editor-tabs">
+                  <TabsList aria-label="Post editor">
+                    <TabsTab value="write">Write</TabsTab>
+                    <TabsTab value="preview">Preview</TabsTab>
+                  </TabsList>
+                  <span>Markdown, diagrams & math</span>
+                </div>
+                <TabsPanel value="write" keepMounted>
+                  <Textarea
+                    ref={editor}
+                    aria-label="Post Markdown"
+                    value={body}
+                    disabled={busy}
+                    onValueChange={setBody}
+                    placeholder={
+                      "A thought, a sketch, a little discovery…\n\nMake it yours with Markdown."
+                    }
+                  />
+                </TabsPanel>
+                <TabsPanel value="preview" className="preview">
                   <Markdown
                     body={previewBody || "*Your preview will appear here.*"}
                   />
-                </div>
-              ) : (
-                <textarea
-                  ref={editor}
-                  aria-label="Post Markdown"
-                  value={body}
-                  disabled={busy}
-                  onChange={(e) => setBody(e.target.value)}
-                  placeholder={
-                    "A thought, a sketch, a little discovery…\n\nMake it yours with Markdown."
-                  }
-                />
-              )}
+                </TabsPanel>
+              </Tabs>
               {attachments.length ? (
                 <ul className="attachment-list">
                   {attachments.map((a) => (
@@ -356,7 +343,7 @@ export function App() {
                       <span>
                         {a.name} <small>{size(a.size)}</small>
                       </span>
-                      <button
+                      <Button
                         aria-label={`Remove ${a.name}`}
                         disabled={busy}
                         onClick={() =>
@@ -366,72 +353,69 @@ export function App() {
                         }
                       >
                         ×
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ul>
               ) : null}
               <div className="composer-footer">
-                <button
-                  className="text-button"
+                <Button
+                  variant="ghost"
                   disabled={busy || !data}
-                  onClick={() => void action(attachFiles)}
+                  onClick={() => action(attachFiles)}
                 >
                   <Icon name="plus" /> Attach media
-                </button>
+                </Button>
                 <span className={bytes > 16384 ? "danger" : "muted"}>
                   {size(bytes)} / 16 KB
                 </span>
-                <button
-                  className="primary"
+                <Button
+                  variant="primary"
                   disabled={
                     busy ||
                     !data ||
                     (!body.trim() && !attachments.length) ||
                     bytes > 16384
                   }
-                  onClick={() => void action(publish)}
+                  pendingAnnouncement="Publishing post"
+                  onClick={() => action(publish)}
                 >
-                  {busy ? "Working…" : "Publish"} <Icon name="arrow" />
-                </button>
+                  Publish <Icon name="arrow" />
+                </Button>
               </div>
             </section>
             <div className="feed-tabs">
-              <div>
-                <button
-                  className={!following ? "selected" : ""}
-                  onClick={() => setFollowing(false)}
-                >
+              <SegmentedControl
+                aria-label="Feed filter"
+                value={following ? "following" : "all"}
+                onValueChange={(value) => setFollowing(value === "following")}
+              >
+                <SegmentedControlItem value="all">
                   Your feed
-                </button>
-                <button
-                  className={following ? "selected" : ""}
-                  onClick={() => setFollowing(true)}
-                >
+                </SegmentedControlItem>
+                <SegmentedControlItem value="following">
                   Following
-                </button>
-              </div>
-              <button
-                className="text-button"
+                </SegmentedControlItem>
+              </SegmentedControl>
+              <Button
+                variant="ghost"
                 disabled={busy}
-                onClick={() => void action(() => refresh())}
+                onClick={() => action(() => refresh())}
               >
                 Refresh
-              </button>
+              </Button>
             </div>
             <div className="feed">
               {data?.feed.posts.length ? (
                 data.feed.posts.map((post) => (
                   <article className="post" key={post.id}>
                     <div className="post-heading">
-                      <span
-                        className="avatar"
+                      <Avatar
+                        name={post.metadata.name}
                         style={{
                           background: `#${post.metadata.author.slice(0, 6)}22`,
                         }}
-                      >
-                        {post.metadata.name.slice(0, 1).toUpperCase()}
-                      </span>
+                      />
                       <div>
                         <strong>{post.metadata.name}</strong>
                         <span className="post-key" title={post.metadata.author}>
@@ -501,40 +485,41 @@ export function App() {
                                 : "Waiting for a peer with this file"}
                             </small>
                           </span>
-                          <button
-                            className="text-button"
+                          <Button
+                            variant="ghost"
                             disabled={!data.media[a.hash] || busy}
-                            onClick={() => void action(() => saveMedia(a))}
+                            onClick={() => action(() => saveMedia(a))}
                           >
                             Save
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     ))}
                     <div className="post-footer">
-                      <button
-                        className="text-button"
+                      <Button
+                        variant="ghost"
                         onClick={() => {
                           setReplyTo(post.id);
-                          editor.current?.focus();
+                          setPreview(false);
+                          setTimeout(() => editor.current?.focus(), 0);
                           window.scrollTo({ top: 0, behavior: "smooth" });
                         }}
                       >
                         Reply
-                      </button>
-                      <button
-                        className="text-button"
+                      </Button>
+                      <Button
+                        variant="ghost"
                         disabled={busy}
-                        onClick={() => void action(() => exportPost(post))}
+                        onClick={() => action(() => exportPost(post))}
                       >
                         Export .md
-                      </button>
+                      </Button>
                       {post.metadata.author !== data.author ? (
-                        <button
-                          className="text-button"
+                        <Button
+                          variant="ghost"
                           disabled={busy}
                           onClick={() =>
-                            void action(async () => {
+                            action(async () => {
                               await invoke("follow", {
                                 author: post.metadata.author,
                                 name: post.metadata.name,
@@ -551,7 +536,7 @@ export function App() {
                           )
                             ? "Unfollow"
                             : "Follow"}
-                        </button>
+                        </Button>
                       ) : null}
                       <span
                         className="verified"
@@ -571,23 +556,24 @@ export function App() {
                     <br />
                     Your feed lives here, on your device.
                   </p>
-                  <button
-                    className="secondary"
+                  <Button
+                    variant="secondary"
                     onClick={() => setView("network")}
                   >
                     Connect a peer <Icon name="arrow" />
-                  </button>
+                  </Button>
                 </section>
               )}
             </div>
             {data?.feed.next ? (
-              <button
-                className="secondary next-page"
+              <Button
+                variant="secondary"
+                className="next-page"
                 disabled={busy}
-                onClick={() => void action(() => refresh(data.feed.next))}
+                onClick={() => action(() => refresh(data.feed.next))}
               >
                 Older posts <Icon name="arrow" />
-              </button>
+              </Button>
             ) : null}
           </>
         ) : null}
@@ -600,19 +586,21 @@ export function App() {
               Exchange a peer ticket to sync public posts and their attachments.
               Keep MDT open to offer your copies to other peers.
             </p>
-            <label htmlFor="peer">A friend’s peer ticket</label>
-            <textarea
-              id="peer"
-              className="ticket-input"
-              placeholder="mdt1:…"
-              value={peer}
-              onChange={(e) => setPeer(e.target.value)}
-            />
-            <button
-              className="primary"
+            <Field>
+              <FieldLabel>A friend’s peer ticket</FieldLabel>
+              <Textarea
+                id="peer"
+                className="ticket-input"
+                placeholder="mdt1:…"
+                value={peer}
+                onValueChange={setPeer}
+              />
+            </Field>
+            <Button
+              variant="primary"
               disabled={busy || !peer.trim()}
               onClick={() =>
-                void action(async () => {
+                action(async () => {
                   const result = await invoke<{
                     received: number;
                     media_received: number;
@@ -627,44 +615,44 @@ export function App() {
               }
             >
               Sync with peer <Icon name="arrow" />
-            </button>
-            <hr />
+            </Button>
+            <Separator />
             <h3>Your peer ticket</h3>
             <p>
               Anyone with your ticket can request the public posts and media you
               hold.
             </p>
-            <button
-              className="secondary"
+            <Button
+              variant="secondary"
               disabled={busy}
               onClick={() =>
-                void action(async () =>
+                action(async () =>
                   setTicket(await invoke<string>("peer_ticket")),
                 )
               }
             >
               {ticket ? "Refresh ticket" : "Start peer sharing"}
-            </button>
+            </Button>
             {ticket ? (
               <>
-                <textarea
+                <Textarea
                   className="ticket-output"
                   aria-label="Your peer ticket"
                   value={ticket}
                   readOnly
                   onFocus={(e) => e.target.select()}
                 />
-                <button
-                  className="text-button"
+                <Button
+                  variant="ghost"
                   onClick={() =>
-                    void action(async () => {
+                    action(async () => {
                       await navigator.clipboard.writeText(ticket);
                       setNotice("Peer ticket copied.");
                     })
                   }
                 >
                   Copy ticket
-                </button>
+                </Button>
               </>
             ) : null}
           </section>
@@ -679,14 +667,14 @@ export function App() {
               are saved beside it in a matching <code>.media</code> folder. Keep
               them together to carry the whole post.
             </p>
-            <button
-              className="primary"
+            <Button
+              variant="primary"
               disabled={busy}
-              onClick={() => void action(importPost)}
+              onClick={() => action(importPost)}
             >
               Import a signed .md <Icon name="plus" />
-            </button>
-            <hr />
+            </Button>
+            <Separator />
             <h3>Your publishing record</h3>
             {data?.deliveries.length ? (
               <ul className="delivery-list">
@@ -714,18 +702,20 @@ export function App() {
           <section className="panel">
             <span className="section-number">03 / YOU</span>
             <h2>Your name. Your signature.</h2>
-            <label htmlFor="display-name">Display name</label>
-            <input
-              id="display-name"
-              value={name}
-              maxLength={80}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <button
-              className="primary"
+            <Field>
+              <FieldLabel>Display name</FieldLabel>
+              <Input
+                id="display-name"
+                value={name}
+                maxLength={80}
+                onValueChange={setName}
+              />
+            </Field>
+            <Button
+              variant="primary"
               disabled={busy || !name.trim()}
               onClick={() =>
-                void action(async () => {
+                action(async () => {
                   await invoke("save_setting", { key: "name", value: name });
                   await refresh();
                   setNotice(
@@ -735,8 +725,8 @@ export function App() {
               }
             >
               Save profile
-            </button>
-            <hr />
+            </Button>
+            <Separator />
             <h3>Your public key</h3>
             <p>
               Each post carries your signature. Anyone can verify it, even
@@ -748,7 +738,7 @@ export function App() {
               restricted file. Key recovery and multi-device identity are still
               in development.
             </p>
-            <hr />
+            <Separator />
             <h3>Connected platforms</h3>
             <p>
               X and Bluesky sign-in, history import, and cross-posting are
@@ -804,6 +794,7 @@ export function App() {
           </div>
         </div>
       </aside>
+      <Notifications toaster={toaster} />
     </div>
   );
 }
