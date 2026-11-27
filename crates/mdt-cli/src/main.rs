@@ -267,6 +267,14 @@ enum Command {
         #[arg(long)]
         local_only: bool,
     },
+    /// Inspect or configure bounded peer uploads; full is for provisioned seeders.
+    Seeding {
+        #[arg(long, value_parser = ["auto", "off", "light", "full"])]
+        mode: Option<String>,
+        /// Declare this connection's data policy; unknown defaults to light serving.
+        #[arg(long, value_parser = ["unknown", "metered", "unmetered"])]
+        network: Option<String>,
+    },
     /// Return the ticket of an already running app or daemon.
     Ticket,
     /// Pull one author’s public posts and media; defaults to the ticket owner.
@@ -705,6 +713,9 @@ async fn run(cli: Cli) -> Result<()> {
                 false,
             )
             .await;
+        }
+        Command::Seeding { mode, network } => {
+            return request(&root, Request::Seeding { mode, network }, false, false).await;
         }
         Command::Ticket => return request(&root, Request::Ticket, false, true).await,
         Command::Sync {

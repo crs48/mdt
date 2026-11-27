@@ -39,7 +39,10 @@ fn main() -> anyhow::Result<()> {
     }
     report("sign", sign);
     report("verify", verify);
-    report("durable publish (SQLite FULL)", publish);
+    report(
+        "durable publish (Markdown + journal + SQLite FULL)",
+        publish,
+    );
     report("feed first 50 / 1000", feed);
     Ok(())
 }

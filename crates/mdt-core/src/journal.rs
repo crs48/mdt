@@ -234,7 +234,12 @@ fn stop_capture(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn retain_change(root: &Path, db: &Connection, mut change: Change) -> Result<Change> {
+fn retain_change(
+    root: &Path,
+    db: &Connection,
+    mut change: Change,
+    retained: &mut BTreeMap<String, PathBuf>,
+) -> Result<Change> {
     let id = if change.table == "posts" && !change.delete {
         change.values.first()
     } else if change.table == "public_log" && !change.delete {
@@ -243,14 +248,21 @@ fn retain_change(root: &Path, db: &Connection, mut change: Change) -> Result<Cha
         None
     };
     if let Some(id) = id.and_then(Value::as_str) {
-        let raw: String = db.query_row("SELECT data FROM posts WHERE id=?", [id], |r| r.get(0))?;
-        let post: Document = serde_json::from_str(&raw)?;
-        let public = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM public_log WHERE post_id=?)",
-            [id],
-            |r| r.get(0),
-        )?;
-        let path = library::install(root, &post, public)?;
+        let path = if let Some(path) = retained.get(id) {
+            path.clone()
+        } else {
+            let raw: String =
+                db.query_row("SELECT data FROM posts WHERE id=?", [id], |r| r.get(0))?;
+            let post: Document = serde_json::from_str(&raw)?;
+            let public = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM public_log WHERE post_id=?)",
+                [id],
+                |r| r.get(0),
+            )?;
+            let path = library::install(root, &post, public)?;
+            retained.insert(id.into(), path.clone());
+            path
+        };
         if change.table == "posts" {
             change
                 .values
@@ -269,6 +281,7 @@ pub(crate) fn commit(root: &Path, tx: Transaction<'_>) -> Result<()> {
 }
 
 fn persist_transaction(root: &Path, tx: &Transaction<'_>) -> Result<()> {
+    let mut retained = BTreeMap::new();
     let changes = tx
         .prepare("SELECT tab,removed,vals FROM library_changes ORDER BY n")?
         .query_map([], |r| {
@@ -288,6 +301,7 @@ fn persist_transaction(root: &Path, tx: &Transaction<'_>) -> Result<()> {
                     delete,
                     values: serde_json::from_str(&values)?,
                 },
+                &mut retained,
             )
         })
         .collect::<Result<Vec<_>>>()?;
@@ -454,11 +468,13 @@ fn replay(
         set_cursor(&tx, &current)?;
         tx.commit()?;
     }
-    library::atomic_write(
-        &root.join(ROOT).join("head.json"),
-        &serde_json::to_vec(&current)?,
-        true,
-    )?;
+    if current.sequence != expected.sequence || current.checksum != expected.checksum {
+        library::atomic_write(
+            &root.join(ROOT).join("head.json"),
+            &serde_json::to_vec(&current)?,
+            true,
+        )?;
+    }
     Ok(())
 }
 
@@ -482,6 +498,7 @@ pub(crate) fn initialize(root: &Path, db: &mut Connection) -> Result<()> {
             };
         }
         let mut pending = Vec::new();
+        let mut retained = BTreeMap::new();
         let mut bytes = 0;
         for t in TABLES {
             let expression = format!("json_array({})", t.columns.join(","));
@@ -499,12 +516,14 @@ pub(crate) fn initialize(root: &Path, db: &mut Connection) -> Result<()> {
                         delete: false,
                         values: serde_json::from_str(&row?)?,
                     },
+                    &mut retained,
                 )?;
                 bytes += serde_json::to_vec(&change)?.len();
                 pending.push(change);
                 if bytes > 1024 * 1024 {
                     last = append(root, last, std::mem::take(&mut pending))?;
                     bytes = 0;
+                    retained.clear();
                 }
             }
         }

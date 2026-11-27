@@ -121,6 +121,11 @@ pub enum Request {
         name: String,
         enabled: bool,
     },
+    /// Inspect or configure serving budgets. Mode: auto/off/light/full.
+    Seeding {
+        mode: Option<String>,
+        network: Option<String>,
+    },
     Ticket,
     Sync {
         ticket: String,
@@ -133,7 +138,7 @@ fn yes() -> bool {
 }
 
 pub fn schema() -> Value {
-    json!({"schema_version":1,"request":schemars::schema_for!(Request),"limits":{"body_bytes":16384,"attachments":8,"attachment_bytes":52428800,"idempotency_key_bytes":128},"response":{"schema_version":1,"ok":true,"data":{}},"error":{"schema_version":1,"ok":false,"error":{"code":"operation_failed","message":"Description","retryable":false}},"network":"Posts become available locally. Run serve, or leave the desktop app open, for peers to download them. sync pulls a peer's public posts and media. network_query searches the configured tracker cache; fetch tries peers, then the cache, and verifies signatures and media. The tracker indexes participating users, not the entire internet."})
+    json!({"schema_version":1,"request":schemars::schema_for!(Request),"limits":{"body_bytes":16384,"attachments":8,"attachment_bytes":52428800,"idempotency_key_bytes":128},"response":{"schema_version":1,"ok":true,"data":{}},"error":{"schema_version":1,"ok":false,"error":{"code":"operation_failed","message":"Description","retryable":false}},"network":"Posts become available locally. Run serve, or leave the desktop app open, for peers to download them. sync pulls the ticket author's public posts and media; set author explicitly to retrieve that author's feed from a replica. seeding configures local upload budgets. network_query searches the configured tracker cache; fetch tries peers, then the cache, and verifies signatures and media. The tracker indexes participating users, not the entire internet."})
 }
 pub fn success(data: Value) -> Value {
     json!({"schema_version":1,"ok":true,"data":data})
@@ -406,6 +411,23 @@ impl Host {
                 };
                 Ok(json!({"ticket":ticket,"local_only":self.local_only}))
             }
+            Request::Seeding { mode, network } => {
+                let node = self.node().await?;
+                let mut config = node.seeding_status().config;
+                if mode.is_some() || network.is_some() {
+                    if let Some(mode) = mode {
+                        config.mode = serde_json::from_value(json!(mode))
+                            .context("Expected seeding mode auto, off, light, or full")?;
+                    }
+                    if let Some(network) = network {
+                        config.network = serde_json::from_value(json!(network))
+                            .context("Expected network unknown, metered, or unmetered")?;
+                    }
+                    Ok(serde_json::to_value(node.configure_seeding(config).await?)?)
+                } else {
+                    Ok(serde_json::to_value(node.seeding_status())?)
+                }
+            }
             Request::Sync { ticket, author } => {
                 let node = self.node().await?;
                 let result = match author {
@@ -599,7 +621,8 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
     let weak = Arc::downgrade(&host);
     let background = tokio::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_secs(60)).await;
+            // Spread fleet restarts across the heartbeat window.
+            tokio::time::sleep(Duration::from_secs(45 + rand::random::<u64>() % 31)).await;
             let Some(host) = weak.upgrade() else { break };
             if host.discovery.config().is_ok_and(|config| config.enabled)
                 && let Ok(node) = host.node().await

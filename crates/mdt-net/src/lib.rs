@@ -1,3 +1,4 @@
+pub mod seeding;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::{Endpoint, EndpointAddr, endpoint::presets};
@@ -97,6 +98,8 @@ pub struct Node {
     endpoint: Endpoint,
     listener: JoinHandle<()>,
     sync_lock: Mutex<()>,
+    seeding: Arc<seeding::Controller>,
+    power_monitor: JoinHandle<()>,
 }
 
 impl Node {
@@ -135,6 +138,23 @@ impl Node {
             .secret_key(iroh::SecretKey::from_bytes(&bytes))
             .alpns(vec![ALPN.to_vec()]);
         let endpoint = builder.bind().await?;
+        let config = store
+            .setting("seeding_config")?
+            .map(|raw| serde_json::from_str(&raw))
+            .transpose()?
+            .unwrap_or_default();
+        let seeding = Arc::new(seeding::Controller::new(
+            config,
+            seeding::detect_power().await,
+        ));
+        let monitor_policy = seeding.clone();
+        let power_monitor = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                monitor_policy.power(seeding::detect_power().await);
+            }
+        });
+        let accept_policy = seeding.clone();
         let accept_endpoint = endpoint.clone();
         let accept_store = store.clone();
         let listener = tokio::spawn(async move {
@@ -144,46 +164,68 @@ impl Node {
                 tokio::select! {
                     incoming = accept_endpoint.accept() => {
                         let Some(incoming) = incoming else { break; };
+                        let limit = accept_policy.status().limits.connections;
+                        if permits.available_permits() <= 16-limit { incoming.refuse(); continue; }
                         let Ok(permit) = permits.clone().try_acquire_owned() else { incoming.refuse(); continue; };
+                        let policy = accept_policy.clone();
                         let store = accept_store.clone();
                         handlers.spawn(async move {
                             let _permit = permit;
                             let _ = timeout(Duration::from_secs(120), async {
                                 let connection = timeout(TIMEOUT, incoming).await??;
+                                let mut session_bytes = 0;
                                 // Bounded lifetime and request count; clients resume via durable cursors.
                                 for _ in 0..512 {
                                     let (mut send, mut recv) = timeout(TIMEOUT, connection.accept_bi()).await??;
                                     let request: Request = serde_json::from_slice(&timeout(TIMEOUT, recv.read_to_end(1024)).await??)?;
+                                    policy.request()?;
                                     let store = store.clone();
                                     match request {
                                         Request::Pull {after} => {
                                             let page = tokio::task::spawn_blocking(move || store.public_page(after)).await??;
                                             let bytes = serde_json::to_vec(&page)?;
                                             ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
+                                            policy.reserve(bytes.len() as u64, &mut session_bytes)?;
                                             timeout(TIMEOUT, send.write_all(&bytes)).await??;
                                         }
                                         Request::PullAuthor {author, after} => {
                                             let page = tokio::task::spawn_blocking(move || store.public_author_page(&author, after)).await??;
                                             let bytes = serde_json::to_vec(&page)?;
                                             ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
+                                            policy.reserve(bytes.len() as u64, &mut session_bytes)?;
                                             timeout(TIMEOUT, send.write_all(&bytes)).await??;
                                         }
                                         Request::Get {id} => {
                                             let post=tokio::task::spawn_blocking(move || mdt_core::catalog::Catalog::open(store.root())?.document(&id,false)).await??;
                                             let bytes=serde_json::to_vec(&post)?;
                                             ensure!(bytes.len()<=MAX_RESPONSE,"Response exceeds limit");
+                                            policy.reserve(bytes.len() as u64, &mut session_bytes)?;
                                             timeout(TIMEOUT,send.write_all(&bytes)).await??;
                                         }
                                         Request::Blob {hash} => {
                                             let path = tokio::task::spawn_blocking(move || {
                                                 let attachment=store.public_attachment(&hash)?.context("Attachment is not public")?;
                                                 ensure!(store.blobs().available(&attachment),"Media unavailable");
-                                                store.blobs().path(&hash)
+                                                Ok::<_,anyhow::Error>((store.blobs().path(&hash)?, attachment.size))
                                             }).await?;
                                             // An unavailable blob ends only this stream. Other
                                             // attachments may be present on the same replica.
-                                            if let Ok(path)=path && let Ok(mut file)=tokio::fs::File::open(path).await {
-                                                timeout(Duration::from_secs(90),tokio::io::copy(&mut file,&mut send)).await??;
+                                            if let Ok((path,size))=path && let Ok(mut file)=tokio::fs::File::open(path).await {
+                                                policy.reserve(size, &mut session_bytes)?;
+                                                timeout(Duration::from_secs(90), async {
+                                                    use tokio::io::AsyncReadExt;
+                                                    let mut remaining = size;
+                                                    let mut chunk = [0u8;64*1024];
+                                                    while remaining > 0 {
+                                                        ensure!(policy.allows(session_bytes), "Seeding policy changed");
+                                                        let limit = remaining.min(chunk.len() as u64) as usize;
+                                                        let count = file.read(&mut chunk[..limit]).await?;
+                                                        ensure!(count > 0, "Media truncated");
+                                                        send.write_all(&chunk[..count]).await?;
+                                                        remaining -= count as u64;
+                                                    }
+                                                    Ok::<_,anyhow::Error>(())
+                                                }).await??;
                                             }
                                         }
                                     }
@@ -202,7 +244,23 @@ impl Node {
             endpoint,
             listener,
             sync_lock: Mutex::new(()),
+            seeding,
+            power_monitor,
         })
+    }
+
+    pub fn seeding_status(&self) -> seeding::Status {
+        self.seeding.status()
+    }
+
+    pub async fn configure_seeding(&self, config: seeding::Config) -> Result<seeding::Status> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || {
+            store.set_setting("seeding_config", &serde_json::to_string(&config)?)
+        })
+        .await??;
+        self.seeding.configure(config);
+        Ok(self.seeding.status())
     }
 
     pub fn ticket(&self) -> Result<String> {
@@ -414,11 +472,13 @@ impl Node {
     pub async fn close(&self) {
         self.endpoint.close().await;
         self.listener.abort();
+        self.power_monitor.abort();
     }
 }
 
 impl Drop for Node {
     fn drop(&mut self) {
         self.listener.abort();
+        self.power_monitor.abort();
     }
 }

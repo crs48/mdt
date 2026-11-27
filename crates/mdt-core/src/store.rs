@@ -205,8 +205,26 @@ impl Store {
             .optional()?)
     }
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        ensure!(matches!(key, "name" | "draft"), "Unknown setting");
-        if key == "name" {
+        ensure!(
+            matches!(key, "name" | "draft" | "seeding_config"),
+            "Unknown setting"
+        );
+        if key == "seeding_config" {
+            ensure!(value.len() <= 512, "Seeding configuration too large");
+            let config: serde_json::Value = serde_json::from_str(value)?;
+            ensure!(
+                config.as_object().is_some_and(|v| v.len() == 2)
+                    && matches!(
+                        config["mode"].as_str(),
+                        Some("auto" | "off" | "light" | "full")
+                    )
+                    && matches!(
+                        config["network"].as_str(),
+                        Some("unknown" | "metered" | "unmetered")
+                    ),
+                "Invalid seeding configuration"
+            );
+        } else if key == "name" {
             ensure!(
                 !value.trim().is_empty()
                     && value.len() <= 80
@@ -260,7 +278,7 @@ impl Store {
         }
         if public {
             db.execute(
-                "INSERT OR IGNORE INTO public_log(post_id) VALUES(?)",
+                "INSERT INTO public_log(post_id) SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM public_log WHERE post_id=?1)",
                 [&post.id],
             )?;
         }
@@ -693,7 +711,10 @@ impl Store {
                 added += usize::from(Self::insert(&tx, post, true)?);
             }
         }
-        tx.execute("INSERT INTO peer_cursors VALUES(?,?) ON CONFLICT(peer) DO UPDATE SET cursor=max(cursor,excluded.cursor)", params![peer,page.next as i64])?;
+        // An idle poll must not append a journal transaction or fsync the disk.
+        if page.next > 0 {
+            tx.execute("INSERT INTO peer_cursors VALUES(?,?) ON CONFLICT(peer) DO UPDATE SET cursor=excluded.cursor WHERE excluded.cursor>peer_cursors.cursor", params![peer,page.next as i64])?;
+        }
         self.finish(tx)?;
         Ok(added)
     }

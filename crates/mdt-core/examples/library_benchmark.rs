@@ -40,9 +40,31 @@ fn main() -> Result<()> {
             false,
         )?;
     }
+    let query_100_ms = start.elapsed().as_millis();
+    let replica_root = tempfile::tempdir()?;
+    let replica = Store::open(replica_root.path())?;
+    let start = Instant::now();
+    let mut cursor = 0;
+    let mut ingested = 0;
+    loop {
+        let page = store.public_author_page(&store.identity().public_key(), cursor)?;
+        ingested += replica.ingest_page("benchmark-author", cursor, &page)?;
+        cursor = page.next;
+        if !page.more {
+            break;
+        }
+    }
+    ensure!(ingested == count, "Batched ingest mismatch");
+    let batch_ingest_ms = start.elapsed().as_millis();
+    drop(catalog);
+    drop(store);
+    let start = Instant::now();
+    let _reopened = Store::open(root.path())?;
+    let reopen_ms = start.elapsed().as_millis();
     println!(
         "{}",
-        serde_json::json!({"posts":count,"publish_ms":publish_ms,"rebuild_ms":rebuild_ms,"query_100_ms":start.elapsed().as_millis(),"body_bytes_approx":80,"media":false})
+        serde_json::json!({"posts":count,"publish_ms":publish_ms,"rebuild_ms":rebuild_ms,"query_100_ms":query_100_ms,
+            "batch_ingest_ms":batch_ingest_ms,"batch_size":32,"reopen_ms":reopen_ms,"body_bytes_approx":80,"media":false})
     );
     Ok(())
 }

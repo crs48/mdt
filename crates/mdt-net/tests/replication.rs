@@ -134,3 +134,117 @@ async fn targeted_fetch_downloads_only_requested_public_post_and_media() {
     a.close().await;
     b.close().await;
 }
+
+#[tokio::test]
+async fn runtime_seeding_policy_rejects_large_transfers_and_off_mode() {
+    use mdt_net::seeding::{Config, Mode, Network};
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let source = Arc::new(Store::open(a.path()).unwrap());
+    let reader = Arc::new(Store::open(b.path()).unwrap());
+    let file = a.path().join("large.bin");
+    std::fs::write(&file, vec![42u8; 9 * 1024 * 1024]).unwrap();
+    let attachment = source.blobs().import(&file).unwrap();
+    let post = source
+        .publish_with_attachments("Large payload".into(), None, vec![attachment.clone()])
+        .unwrap();
+    let server = Node::start(source.clone(), true).await.unwrap();
+    let client = Node::start(reader.clone(), true).await.unwrap();
+    server
+        .configure_seeding(Config {
+            mode: Mode::Light,
+            network: Network::Unmetered,
+        })
+        .await
+        .unwrap();
+    let (received, media) = client
+        .fetch(&server.ticket().unwrap(), &post.id)
+        .await
+        .unwrap();
+    assert_eq!(received, post);
+    assert_eq!(media, 0);
+    assert!(!reader.blobs().available(&attachment));
+    server
+        .configure_seeding(Config {
+            mode: Mode::Off,
+            network: Network::Unmetered,
+        })
+        .await
+        .unwrap();
+    assert!(
+        client
+            .fetch(&server.ticket().unwrap(), &post.id)
+            .await
+            .is_err()
+    );
+    server.close().await;
+    client.close().await;
+    // Settings survive process/node restarts.
+    let restarted = Node::start(source, true).await.unwrap();
+    assert_eq!(restarted.seeding_status().config.mode, Mode::Off);
+    restarted.close().await;
+}
+
+#[tokio::test]
+async fn scoped_sync_rejects_unrelated_posts_without_advancing_cursor() {
+    use iroh::{Endpoint, endpoint::presets};
+    use mdt_core::{Document, Identity, store::SyncPage};
+    use mdt_net::{ALPN, PeerInfo, encode_ticket};
+    let root = tempfile::tempdir().unwrap();
+    let reader = Arc::new(Store::open(root.path()).unwrap());
+    let client = Node::start(reader.clone(), true).await.unwrap();
+    let impostor = Endpoint::builder(presets::Minimal)
+        .relay_mode(iroh::RelayMode::Disabled)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .alpns(vec![ALPN.to_vec()])
+        .bind()
+        .await
+        .unwrap();
+    let identity = Identity::generate();
+    let info = PeerInfo {
+        address: impostor.addr(),
+        author: identity.public_key(),
+        name: "Fixture".into(),
+        epoch: "0".repeat(32),
+    };
+    let cursor = format!("{}:{}:author:{}", info.address.id, info.epoch, info.author);
+    let ticket = encode_ticket(&identity, info).unwrap();
+    let unrelated = Document::create(
+        &Identity::generate(),
+        "Other",
+        "Unrequested data".into(),
+        None,
+        None,
+    )
+    .unwrap();
+    let id = unrelated.id.clone();
+    let endpoint = impostor.clone();
+    let server = tokio::spawn(async move {
+        let connection = endpoint.accept().await.unwrap().await.unwrap();
+        let (mut send, mut recv) = connection.accept_bi().await.unwrap();
+        let request: serde_json::Value =
+            serde_json::from_slice(&recv.read_to_end(1024).await.unwrap()).unwrap();
+        assert_eq!(request["request"], "pull_author");
+        send.write_all(
+            &serde_json::to_vec(&SyncPage {
+                posts: vec![unrelated],
+                next: 1,
+                more: false,
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        send.finish().unwrap();
+        let _ = connection.closed().await;
+    });
+    let error = client.sync(&ticket).await.unwrap_err();
+    assert!(error.to_string().contains("outside requested author"));
+    assert!(reader.get(&id).unwrap().is_none());
+    assert_eq!(reader.peer_cursor(&cursor).unwrap(), 0);
+    client.close().await;
+    impostor.close().await;
+    server.await.unwrap();
+}

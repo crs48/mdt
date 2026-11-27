@@ -26,6 +26,13 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
     try:
         ready = json.loads(daemon.stdout.readline())
         assert ready['ok'] and ready['data']['ticket'].startswith('mdt1:')
+        policy = call(root, 'seeding')['data']
+        assert policy['config'] == {'mode':'auto','network':'unknown'}
+        assert policy['limits']['connections'] == 2
+        policy = call(root, 'seeding', '--mode', 'full', '--network', 'unmetered')['data']
+        assert policy['limits']['connections'] == 16
+        assert call(root, 'rpc', '-', stdin=json.dumps({'method':'seeding','mode':'off'}))['data']['limits']['connections'] == 0
+        call(root, 'seeding', '--mode', 'auto', '--network', 'unknown')
         contact = root / 'fixture.vcf'
         contact.write_text('BEGIN:VCARD\nVERSION:3.0\nUID:fixture-1\nFN:Example Person\nEMAIL:fixture@example.com\nTEL:+15551234567\nEND:VCARD\n')
         imported = call(root, 'import-contacts', str(contact))['data']
@@ -93,4 +100,4 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
         (root / name).unlink(missing_ok=True)
     assert call(root, 'status')['data']['library']['posts'] == 4
     assert call(root, 'read', first['id'])['data'] == first
-print('PASS: JSON contract, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, MCP coexistence, portable drafts/bundles, watched publication, and index recovery.')
+print('PASS: JSON contract, persisted seeding configuration, running-daemon posting, stdin, attachments, idempotency, pagination, signed reads, argument errors, private contact import, MCP coexistence, portable drafts/bundles, watched publication, and index recovery.')

@@ -58,3 +58,43 @@ fn author_index_seeks_filters_and_survives_rebuild_and_migration() {
             .is_empty()
     );
 }
+
+#[test]
+fn idle_poll_and_duplicate_delivery_do_not_append_durable_state() {
+    use mdt_core::store::SyncPage;
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let post = store.publish("Existing post".into(), None).unwrap();
+    let page = SyncPage {
+        posts: vec![post.clone()],
+        next: 1,
+        more: false,
+    };
+    store.ingest_page("fixture", 0, &page).unwrap();
+    let head = root.path().join(".mdt/state/journal/head.json");
+    let before = std::fs::read(&head).unwrap();
+    let empty = SyncPage {
+        posts: vec![],
+        next: 1,
+        more: false,
+    };
+    for _ in 0..10 {
+        assert_eq!(store.ingest_page("fixture", 1, &empty).unwrap(), 0);
+        assert!(!store.receive_public(&post).unwrap());
+    }
+    assert_eq!(store.peer_cursor("fixture").unwrap(), 1);
+    assert_eq!(std::fs::read(&head).unwrap(), before);
+    drop(store);
+    #[cfg(unix)]
+    let inode = {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(&head).unwrap().ino()
+    };
+    let reopened = Store::open(root.path()).unwrap();
+    assert_eq!(reopened.get(&post.id).unwrap().unwrap(), post);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(std::fs::metadata(&head).unwrap().ino(), inode);
+    }
+}
