@@ -1,0 +1,359 @@
+#![cfg(feature = "server")]
+use mdt_core::{Document, Identity, Store};
+use mdt_tracker::{
+    archive::Archive,
+    backend::Backend,
+    config::Config,
+    protocol::PublicPost,
+    server::{Server, router},
+};
+
+#[tokio::test]
+async fn archive_rebuild_verifies_publication_and_keeps_withdrawals_suppressed() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = Store::open(&root.path().join("profile")).unwrap();
+    let post = profile
+        .publish("Portable public history".into(), None)
+        .unwrap();
+    let revision = profile
+        .revise(
+            vec![post.id.clone()],
+            "Revised public history".into(),
+            vec![],
+            None,
+        )
+        .unwrap();
+    let (withdrawal, _) = profile.withdraw(&post.id, "Withdrawn".into()).unwrap();
+    let state = Server::open(&root.path().join("tracker")).unwrap();
+    for record in [&revision, &withdrawal, &post] {
+        state
+            .archive
+            .accept(PublicPost::create(profile.identity(), record.clone()).unwrap())
+            .await
+            .unwrap();
+    }
+    // A fresh projection must not serve partial history before withdrawals replay.
+    assert!(
+        state
+            .startup()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("replay")
+    );
+    assert_eq!(state.replay().await.unwrap(), 3);
+    assert!(state.registry.document(&post.id).is_err());
+    assert!(state.registry.document(&revision.id).is_err());
+    assert!(
+        state
+            .registry
+            .search(Default::default())
+            .unwrap()
+            .posts
+            .is_empty()
+    );
+    assert_eq!(state.registry.document(&withdrawal.id).unwrap(), withdrawal);
+    assert_eq!(state.replay().await.unwrap(), 3); // idempotent
+    state.startup().await.unwrap();
+    let receipt = state.archive.receipt(&post.id).await.unwrap();
+    assert_eq!(receipt.publication.post, post);
+    let file = state
+        .config
+        .data
+        .join("archive")
+        .join(Archive::document_key(&post));
+    std::fs::write(file, "corrupt retained file").unwrap();
+    assert!(state.replay().await.is_err());
+    assert!(state.config.data.join("recovering").exists());
+    assert!(state.startup().await.is_err());
+}
+
+#[tokio::test]
+async fn unsigned_archive_records_do_not_authorize_publication() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = Archive::local(root.path()).unwrap();
+    let identity = Identity::generate();
+    let post = Document::create(&identity, "Test", "Private".into(), None, None).unwrap();
+    assert!(
+        archive
+            .accept(PublicPost {
+                post: post.clone(),
+                published_at: mdt_core::now(),
+                signature: "0".repeat(128)
+            })
+            .await
+            .is_err()
+    );
+    assert!(!archive.has_receipts().await.unwrap());
+    let orphan = root.path().join(Archive::document_key(&post));
+    std::fs::create_dir_all(orphan.parent().unwrap()).unwrap();
+    std::fs::write(orphan, post.to_markdown().unwrap()).unwrap();
+    assert!(!archive.has_receipts().await.unwrap());
+}
+
+#[test]
+fn configuration_rejects_unknown_options_and_unbounded_queues() {
+    assert!(toml::from_str::<Config>("unknown_quota = 1").is_err());
+    let mut config = Config {
+        content: false,
+        ..Default::default()
+    };
+    assert!(config.validate().is_err());
+    config.media = false;
+    config.validate().unwrap();
+    config.database_pool = 0;
+    assert!(config.validate().is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires disposable PostgreSQL and S3; run scripts/check-hosting.sh"]
+async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
+    use r2d2_postgres::postgres::{Client, NoTls};
+    let url = std::env::var("MDT_TEST_DATABASE_URL").expect("test database URL");
+    let pg: r2d2_postgres::postgres::Config = url.parse().unwrap();
+    assert_eq!(
+        pg.get_dbname(),
+        Some("mdt_hosting_test"),
+        "Only the disposable test database may be reset"
+    );
+    let reset = url.clone();
+    tokio::task::spawn_blocking(move || {
+        Client::connect(&reset, NoTls)
+            .unwrap()
+            .batch_execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let archive = Archive::from_env(root.path()).unwrap();
+    assert!(archive.is_remote(), "Requires S3 test archive");
+    let mut servers = Vec::new();
+    for name in ["a", "b"] {
+        let config = Config::at(&root.path().join(name));
+        let url = url.clone();
+        let archive = archive.clone();
+        servers.push(
+            tokio::task::spawn_blocking(move || {
+                Server::configured(config, Some(&url), archive).unwrap()
+            })
+            .await
+            .unwrap(),
+        );
+    }
+    let mut urls = Vec::new();
+    let mut tasks = Vec::new();
+    for state in &servers {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        urls.push(format!("http://{}", listener.local_addr().unwrap()));
+        let app = router(state.clone(), root.path().join("web"));
+        tasks.push(tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap()
+        }));
+    }
+    let http = reqwest::Client::new();
+    let store = Store::open(&root.path().join("profile")).unwrap();
+    let media_path = root.path().join("fixture.txt");
+    std::fs::write(&media_path, "Portable shared media").unwrap();
+    let media = store.blobs().import(&media_path).unwrap();
+    let post = store
+        .publish_with_attachments("Indexed shared phrase".into(), None, vec![media.clone()])
+        .unwrap();
+    let revision = store
+        .revise(
+            vec![post.id.clone()],
+            "Indexed revised phrase".into(),
+            vec![media.clone()],
+            None,
+        )
+        .unwrap();
+    // Out-of-order arrival on different replicas converges.
+    for (index, record) in [(0, &revision), (1, &post)] {
+        let result = http
+            .post(format!("{}/v1/posts", urls[index]))
+            .json(&PublicPost::create(store.identity(), record.clone()).unwrap())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(result.status(), 200, "{}", result.text().await.unwrap());
+    }
+    let page: mdt_tracker::protocol::SearchPage = http
+        .post(format!("{}/v1/search", urls[0]))
+        .json(&mdt_core::catalog::Query {
+            text: "revised phrase".into(),
+            ..Default::default()
+        })
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(page.posts, vec![revision.clone()]);
+    let response = http
+        .put(format!("{}/v1/media/{}", urls[0], media.hash))
+        .body("Portable shared media")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200, "{}", response.text().await.unwrap());
+    let response = http
+        .get(format!("{}/v1/media/{}", urls[1], media.hash))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.text().await.unwrap(), "Portable shared media");
+    let (withdrawal, _) = store.withdraw(&post.id, String::new()).unwrap();
+    assert_eq!(
+        http.post(format!("{}/v1/posts", urls[1]))
+            .json(&PublicPost::create(store.identity(), withdrawal.clone()).unwrap())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    for url in &urls {
+        for path in [
+            format!("posts/{}", post.id),
+            format!("posts/{}", revision.id),
+            format!("media/{}", media.hash),
+        ] {
+            assert_eq!(
+                http.get(format!("{url}/v1/{path}"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                404
+            );
+        }
+        assert_eq!(
+            http.get(format!("{url}/ready"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+    }
+    let replicas = servers.clone();
+    tokio::task::spawn_blocking(move || {
+        // Presence is also shared, independently of retained content.
+        let identity = Identity::generate();
+        let info = mdt_net::PeerInfo {
+            address: serde_json::from_value(
+                serde_json::json!({"id":identity.public_key(),"addrs":[]}),
+            )
+            .unwrap(),
+            author: identity.public_key(),
+            name: "Hosted peer".into(),
+            epoch: "0".repeat(32),
+        };
+        let now = mdt_core::now();
+        let presence = mdt_tracker::protocol::Announcement::create(
+            &identity,
+            mdt_net::encode_ticket(&identity, info).unwrap(),
+            vec!["f".repeat(64)],
+            now,
+        )
+        .unwrap();
+        replicas[0].registry.announce(&presence, now).unwrap();
+        assert_eq!(
+            replicas[1]
+                .registry
+                .providers(&"f".repeat(64), now)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            replicas[1]
+                .registry
+                .providers(&"f".repeat(64), now + 901)
+                .unwrap()
+                .is_empty()
+        );
+        // Exhaust one shared budget by alternating replicas; it must not multiply.
+        let mut accepted = 0;
+        for index in 0..150 {
+            if let Backend::Postgres(db) = &replicas[index % 2].registry
+                && db.write_budget().is_ok()
+            {
+                accepted += 1;
+            }
+        }
+        assert!(accepted < 120); // earlier HTTP writes already consumed this minute
+        for replica in &replicas {
+            if let Backend::Postgres(db) = &replica.registry {
+                assert!(db.write_budget().is_err());
+            }
+        }
+    })
+    .await
+    .unwrap();
+    // A shared maintenance latch fails readiness and public requests on every replica.
+    let state = servers[0].clone();
+    tokio::task::spawn_blocking(move || {
+        if let Backend::Postgres(db) = &state.registry {
+            db.set_ready(false).unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        http.get(format!("{}/ready", urls[1]))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        503
+    );
+    assert_eq!(
+        http.get(format!("{}/v1/posts/{}", urls[1], withdrawal.id))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        503
+    );
+    for task in tasks {
+        task.abort();
+        let _ = task.await;
+    }
+    for state in &servers {
+        state.tasks.close();
+        state.tasks.wait().await;
+    }
+    drop(servers);
+    // Delete only this fixture's projection; retained private archive is sufficient.
+    let reset = url.clone();
+    tokio::task::spawn_blocking(move || {
+        Client::connect(&reset, NoTls)
+            .unwrap()
+            .batch_execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    let config = Config::at(&root.path().join("restored"));
+    let restored = tokio::task::spawn_blocking(move || {
+        Server::configured(config, Some(&url), archive).unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(restored.startup().await.is_err());
+    assert!(restored.replay().await.unwrap() >= 3);
+    restored.startup().await.unwrap();
+    let post_id = post.id;
+    let revision_id = revision.id;
+    let withdrawal_id = withdrawal.id;
+    tokio::task::spawn_blocking(move || {
+        assert!(restored.registry.document(&post_id).is_err());
+        assert!(restored.registry.document(&revision_id).is_err());
+        assert!(restored.registry.document(&withdrawal_id).is_ok());
+    })
+    .await
+    .unwrap();
+}

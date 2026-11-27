@@ -7,7 +7,10 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 
-pub struct Registry(Mutex<Connection>);
+pub struct Registry {
+    connection: Mutex<Connection>,
+    limits: crate::limits::Limits,
+}
 impl Registry {
     pub async fn verify_bluesky(
         http: &mdt_social::http::SafeHttp,
@@ -29,6 +32,10 @@ impl Registry {
         Ok(binding)
     }
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_with_limits(path, crate::limits::Limits::default())
+    }
+    pub fn open_with_limits(path: &Path, limits: crate::limits::Limits) -> Result<Self> {
+        limits.validate()?;
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
@@ -83,10 +90,22 @@ impl Registry {
                 INSERT INTO provider_usage SELECT author,count(*) FROM providers GROUP BY author;")?;
         }
         db.execute_batch("COMMIT;")?;
-        Ok(Self(Mutex::new(db)))
+        Ok(Self {
+            connection: Mutex::new(db),
+            limits,
+        })
+    }
+    pub fn ready(&self) -> Result<()> {
+        self.db()?.query_row("SELECT 1", [], |_| Ok(()))?;
+        Ok(())
+    }
+    pub fn document_count(&self) -> Result<i64> {
+        Ok(self
+            .db()?
+            .query_row("SELECT documents FROM registry_usage", [], |r| r.get(0))?)
     }
     fn db(&self) -> Result<MutexGuard<'_, Connection>> {
-        self.0
+        self.connection
             .lock()
             .map_err(|_| anyhow::anyhow!("Tracker database lock poisoned"))
     }
@@ -135,9 +154,9 @@ impl Registry {
             )
             .optional()?
             .unwrap_or(0);
-        ensure!(peers <= 10000, "Tracker peer capacity reached");
+        ensure!(peers <= self.limits.peers, "Tracker peer capacity reached");
         ensure!(
-            inventories <= 1_000_000 && own <= 100_000,
+            inventories <= self.limits.providers && own <= self.limits.providers_per_peer,
             "Tracker inventory capacity reached"
         );
         tx.commit()?;
@@ -172,7 +191,7 @@ impl Registry {
             |r| r.get(0),
         )?;
         ensure!(
-            exists || total < 160_000,
+            exists || total < self.limits.bindings,
             "Tracker account capacity reached"
         );
         ensure!(exists || count < 16, "Account device limit reached");
@@ -266,7 +285,7 @@ impl Registry {
                 Ok((r.get(0)?, r.get(1)?))
             })?;
         ensure!(
-            count < 100_000 && bytes + raw.len() as i64 <= 512 * 1024 * 1024,
+            count < self.limits.documents && bytes + raw.len() as i64 <= self.limits.document_bytes,
             "Public document cache capacity reached"
         );
         tx.execute(

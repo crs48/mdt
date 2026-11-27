@@ -1,0 +1,24 @@
+name: mdt-hosting-test
+services:
+  postgres:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_DB: mdt_hosting_test
+      POSTGRES_USER: mdt
+      POSTGRES_PASSWORD: mdt-test-only
+    ports: ["127.0.0.1:55439:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U mdt -d mdt_hosting_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  objects:
+    image: chrislusf/seaweedfs:4.55
+    command: mini -dir=/data -ip=objects -ip.bind=0.0.0.0
+    environment:
+      AWS_ACCESS_KEY_ID: mdt-test
+      AWS_SECRET_ACCESS_KEY: mdt-test-only
+      S3_BUCKET: mdt-test
+    ports: ["127.0.0.1:59009:8333"]
+    tmpfs: [/data]

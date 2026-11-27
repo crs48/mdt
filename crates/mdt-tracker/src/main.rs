@@ -1,24 +1,78 @@
+use mdt_tracker::{
+    archive::Archive,
+    config::Config,
+    server::{Server, router},
+};
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let root = std::env::var_os("MDT_TRACKER_DATA")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| ".local/tracker".into());
-    let web = std::env::var_os("MDT_WEB_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| "dist-web".into());
-    let port = std::env::var("PORT")
-        .unwrap_or_else(|_| "8787".into())
-        .parse::<u16>()?;
-    let host = std::env::var("HOST")
-        .unwrap_or_else(|_| "127.0.0.1".into())
-        .parse::<std::net::IpAddr>()?;
-    let server = mdt_tracker::server::Server::open(&root)?;
-    let listener = tokio::net::TcpListener::bind((host, port)).await?;
-    eprintln!("MDT tracker listening on {}", listener.local_addr()?);
-    axum::serve(listener, mdt_tracker::server::router(server, web))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+    let command = std::env::args().nth(1).unwrap_or_else(|| "serve".into());
+    if matches!(command.as_str(), "--help" | "-h") {
+        println!(
+            "mdt-tracker [serve|check-config|replay]\nConfiguration: MDT_TRACKER_CONFIG (TOML); MDT_DATABASE_URL selects PostgreSQL; MDT_S3_BUCKET selects S3.\nreplay: OFFLINE, verifies archive receipts and reconstructs missing projections. Stop all replicas first."
+        );
+        return Ok(());
+    }
+    anyhow::ensure!(
+        matches!(command.as_str(), "serve" | "check-config" | "replay"),
+        "Unknown command; use --help"
+    );
+    let config = Config::load()?;
+    if command == "check-config" {
+        println!(
+            "{}",
+            serde_json::json!({"valid":true,"database":if std::env::var_os("MDT_DATABASE_URL").is_some(){"postgres"}else{"sqlite"},"archive":if std::env::var_os("MDT_S3_BUCKET").is_some(){"s3"}else{"local"},"limits":config.limits})
+        );
+        return Ok(());
+    }
+    let archive = Archive::from_env(&config.data.join("archive"))?;
+    let settings = config.clone();
+    let state = tokio::task::spawn_blocking(move || {
+        Server::configured(
+            settings,
+            std::env::var("MDT_DATABASE_URL").ok().as_deref(),
+            archive,
+        )
+    })
+    .await??;
+    if command == "replay" {
+        let records = state.replay().await?;
+        println!(
+            "{}",
+            serde_json::json!({"replayed":records,"status":"complete"})
+        );
+        return Ok(());
+    }
+    state.startup().await?;
+    let listener = tokio::net::TcpListener::bind((config.host, config.port)).await?;
+    eprintln!(
+        "MDT tracker listening on {} ({})",
+        listener.local_addr()?,
+        state.registry.kind()
+    );
+    let drain = state.clone();
+    axum::serve(listener, router(state.clone(), config.web))
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            drain
+                .draining
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            eprintln!("MDT tracker draining");
         })
         .await?;
+    state.tasks.close();
+    state.tasks.wait().await;
     Ok(())
+}
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("Install SIGTERM handler");
+        tokio::select! { _=tokio::signal::ctrl_c()=>{}, _=term.recv()=>{} }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }

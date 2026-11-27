@@ -10,6 +10,7 @@ use url::Url;
 pub struct Client {
     base: Url,
     http: reqwest::Client,
+    token: Option<String>,
 }
 impl Client {
     pub fn new(base: &str) -> Result<Self> {
@@ -38,7 +39,19 @@ impl Client {
             public_url(base.as_str())?;
             SafeHttp::new()?.0
         };
-        Ok(Self { base, http })
+        Ok(Self {
+            base,
+            http,
+            token: std::env::var("MDT_TRACKER_TOKEN")
+                .ok()
+                .filter(|s| !s.is_empty()),
+        })
+    }
+    fn authorize(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        match &self.token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        }
     }
     pub async fn info(&self) -> Result<Value> {
         decode(self.http.get(self.base.join("v1/info")?).send().await?).await
@@ -46,8 +59,7 @@ impl Client {
     pub async fn announce(&self, announcement: &Announcement) -> Result<()> {
         announcement.verify(mdt_core::now())?;
         let _: Value = decode(
-            self.http
-                .post(self.base.join("v1/announce")?)
+            self.authorize(self.http.post(self.base.join("v1/announce")?))
                 .json(announcement)
                 .send()
                 .await?,
@@ -57,8 +69,7 @@ impl Client {
     }
     pub async fn link_bluesky(&self, did: &str, author: &str) -> Result<Binding> {
         let binding: Binding = decode(
-            self.http
-                .post(self.base.join("v1/accounts/bluesky")?)
+            self.authorize(self.http.post(self.base.join("v1/accounts/bluesky")?))
                 .json(&BlueskyLink {
                     did: did.into(),
                     author: author.into(),
@@ -156,8 +167,7 @@ impl Client {
     pub async fn cache_post(&self, post: &PublicPost) -> Result<()> {
         post.verify(mdt_core::now())?;
         let _: Value = decode(
-            self.http
-                .post(self.base.join("v1/posts")?)
+            self.authorize(self.http.post(self.base.join("v1/posts")?))
                 .json(post)
                 .send()
                 .await?,
@@ -251,12 +261,14 @@ impl Client {
         );
         let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(file));
         let _: Value = decode(
-            self.http
-                .put(self.base.join(&format!("v1/media/{}", attachment.hash))?)
-                .header(reqwest::header::CONTENT_LENGTH, attachment.size)
-                .body(body)
-                .send()
-                .await?,
+            self.authorize(
+                self.http
+                    .put(self.base.join(&format!("v1/media/{}", attachment.hash))?),
+            )
+            .header(reqwest::header::CONTENT_LENGTH, attachment.size)
+            .body(body)
+            .send()
+            .await?,
         )
         .await?;
         Ok(())
