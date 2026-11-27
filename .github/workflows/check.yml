@@ -11,8 +11,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: cargo fmt --all --check
-      - run: cargo test --locked -p mdt-core -p mdt-net
-      - run: cargo clippy --locked -p mdt-core -p mdt-net -p mdt-cli --all-targets -- -D warnings
+      - run: cargo test --locked -p mdt-core -p mdt-net -p mdt-social
+      - run: cargo clippy --locked -p mdt-core -p mdt-net -p mdt-cli -p mdt-social --all-targets -- -D warnings
   desktop:
     runs-on: macos-latest
     steps:

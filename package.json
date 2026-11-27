@@ -14,7 +14,7 @@
     "tauri": "tauri",
     "desktop": "tauri dev --config apps/desktop/src-tauri/tauri.conf.json",
     "check": "tsc --noEmit",
-    "test:rust": "cargo test -p mdt-core -p mdt-net"
+    "test:rust": "cargo test -p mdt-core -p mdt-net -p mdt-social"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.10.1",

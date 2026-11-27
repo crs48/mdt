@@ -3,14 +3,16 @@ use mdt_core::{
     store::{Contact, Delivery},
 };
 use mdt_net::{Node, SyncResult};
+use mdt_social::{Progress, Social, SocialSnapshot};
 use serde::Serialize;
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Mutex;
 
 struct AppState {
     store: Arc<Store>,
     node: Mutex<Option<Arc<Node>>>,
+    social: Arc<Social>,
 }
 type CommandResult<T> = Result<T, String>;
 async fn blocking<T: Send + 'static>(
@@ -72,9 +74,93 @@ async fn publish(
     body: String,
     reply_to: Option<String>,
     attachments: Vec<Attachment>,
-) -> CommandResult<Document> {
+) -> CommandResult<Published> {
+    let resolved = state
+        .social
+        .http
+        .mentions(&body)
+        .await
+        .map_err(|e| e.to_string())?;
     let store = state.store.clone();
-    blocking(move || store.publish_with_attachments(body, reply_to, attachments)).await
+    let post =
+        blocking(move || store.publish_with_attachments(resolved.body, reply_to, attachments))
+            .await?;
+    Ok(Published {
+        post,
+        unresolved: resolved.unresolved,
+    })
+}
+#[derive(Serialize)]
+struct Published {
+    post: Document,
+    unresolved: Vec<String>,
+}
+
+#[tauri::command]
+fn social_snapshot(state: State<'_, AppState>) -> CommandResult<SocialSnapshot> {
+    state.social.snapshot().map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn configure_x(state: State<'_, AppState>, client_id: String) -> CommandResult<()> {
+    state
+        .social
+        .configure_x(client_id)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn connect_social(
+    state: State<'_, AppState>,
+    platform: String,
+    handle: String,
+) -> CommandResult<mdt_social::auth::Account> {
+    match platform.as_str() {
+        "bluesky" => state.social.connect_bluesky(&handle).await,
+        "x" => state.social.connect_x().await,
+        _ => Err(anyhow::anyhow!("Unknown provider")),
+    }
+    .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn import_history(
+    state: State<'_, AppState>,
+    platform: String,
+    restart: bool,
+) -> CommandResult<Progress> {
+    state
+        .social
+        .import_history(&platform, restart)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn import_x_archive(state: State<'_, AppState>, path: PathBuf) -> CommandResult<Progress> {
+    state
+        .social
+        .import_archive(path)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn disconnect_social(state: State<'_, AppState>, platform: String) -> CommandResult<()> {
+    state
+        .social
+        .disconnect(&platform)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn cancel_social(state: State<'_, AppState>) {
+    state.social.cancel();
+}
+#[tauri::command]
+fn resolve_x_alias(
+    state: State<'_, AppState>,
+    url: String,
+) -> CommandResult<mdt_social::aliases::Resolution> {
+    state
+        .social
+        .resolve_x_alias(&url)
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn attach(state: State<'_, AppState>, path: PathBuf) -> CommandResult<Attachment> {
@@ -197,9 +283,17 @@ pub fn run() {
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?);
             let store = Arc::new(Store::open(&root)?);
+            let handle = app.handle().clone();
+            let social = Arc::new(Social::open(
+                store.clone(),
+                Arc::new(move |progress| {
+                    let _ = handle.emit("social-progress", progress);
+                }),
+            )?);
             app.manage(AppState {
                 store,
                 node: Mutex::new(None),
+                social,
             });
             Ok(())
         })
@@ -214,7 +308,15 @@ pub fn run() {
             follow,
             block,
             peer_ticket,
-            sync_peer
+            sync_peer,
+            social_snapshot,
+            configure_x,
+            connect_social,
+            import_history,
+            import_x_archive,
+            disconnect_social,
+            cancel_social,
+            resolve_x_alias
         ])
         .run(tauri::generate_context!())
         .expect("Unable to run MDT");

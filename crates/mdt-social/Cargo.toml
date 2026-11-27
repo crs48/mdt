@@ -1,0 +1,35 @@
+[package]
+name = "mdt-social"
+description = "Provider login, local history import, and Bluesky identity for MDT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+mdt-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+rand.workspace = true
+sha2.workspace = true
+hex.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+jacquard-common = "=0.12.2"
+jacquard-oauth = "=0.12.2"
+http = "1"
+url = "2"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+keyring = "4.2"
+webbrowser = "1"
+tokio-util = "0.7"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+
+cid = "0.11"
+tempfile = "3"
+pulldown-cmark = "0.13"
+
+[dev-dependencies]
+tempfile = "3"

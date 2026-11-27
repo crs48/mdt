@@ -223,12 +223,38 @@ impl Store {
     }
 
     pub fn import_source(&self, body: String, source: Source) -> Result<Option<Document>> {
-        let post = Document::create(
+        self.import_source_with_media(body, source, vec![], now())
+    }
+
+    pub fn has_source(&self, platform: &str, account: &str, source_id: &str) -> Result<bool> {
+        Ok(self.connection()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM imports WHERE platform=? AND account=? AND source_id=?)",
+            params![platform, account, source_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Import history with its original date. It remains local until explicitly shared.
+    pub fn import_source_with_media(
+        &self,
+        body: String,
+        source: Source,
+        attachments: Vec<crate::Attachment>,
+        created_at: u64,
+    ) -> Result<Option<Document>> {
+        for attachment in &attachments {
+            ensure!(
+                self.blobs.available(attachment),
+                "Imported attachment is not available locally"
+            );
+        }
+        let post = Document::create_import(
             &self.identity,
             &self.name()?,
             body,
-            None,
-            Some(source.clone()),
+            source.clone(),
+            attachments,
+            created_at,
         )?;
         let mut db = self.connection()?;
         let tx = db.transaction()?;

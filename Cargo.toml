@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli", "apps/desktop/src-tauri"]
+members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli", "crates/mdt-social", "apps/desktop/src-tauri"]
 default-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli"]
 resolver = "2"
 
@@ -21,6 +21,7 @@ sha2 = "0.10"
 iroh = "=1.4.1"
 mdt-core = { path = "crates/mdt-core" }
 mdt-net = { path = "crates/mdt-net" }
+mdt-social = { path = "crates/mdt-social" }
 
 [profile.release]
 lto = "thin"

@@ -90,6 +90,38 @@ impl Document {
         source: Option<Source>,
         attachments: Vec<Attachment>,
     ) -> Result<Self> {
+        Self::create_at(identity, name, body, reply_to, source, attachments, now())
+    }
+
+    pub fn create_import(
+        identity: &Identity,
+        name: &str,
+        body: String,
+        source: Source,
+        attachments: Vec<Attachment>,
+        created_at: u64,
+    ) -> Result<Self> {
+        Self::create_at(
+            identity,
+            name,
+            body,
+            None,
+            Some(source),
+            attachments,
+            created_at,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create_at(
+        identity: &Identity,
+        name: &str,
+        body: String,
+        reply_to: Option<String>,
+        source: Option<Source>,
+        attachments: Vec<Attachment>,
+        created_at: u64,
+    ) -> Result<Self> {
         let mut nonce = [0; 16];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
         let mut document = Self {
@@ -97,7 +129,7 @@ impl Document {
                 format: "mdt.post.v1".into(),
                 author: identity.public_key(),
                 name: name.to_owned(),
-                created_at: now(),
+                created_at,
                 nonce: hex::encode(nonce),
                 reply_to,
                 source,
