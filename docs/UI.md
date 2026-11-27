@@ -90,3 +90,26 @@ flowchart LR
   Read --> Actions[Quick actions or post menu]
   Actions --> Context[Open details without losing context]
 ```
+
+### Verification — November 27, 2026
+
+- [x] TypeScript check and production frontend build.
+- [x] Chromium: compact/expanded composer, palette filtering and arrow navigation,
+  Escape focus restoration, and direct typing after the New post command.
+- [x] Chromium: text survives tab navigation; feed scroll restores; pagination
+  appends 12 older posts to 12 existing posts.
+- [x] Chromium: repeated publish shortcuts create one request; confirmed posts
+  remain visible if refresh fails; failed publication preserves saved draft text.
+- [x] Chromium: selected crosspost destinations, X cost notice, and validation
+  errors remain visible when settings are collapsed; invalid destinations block
+  publication.
+- [x] Chromium: no horizontal overflow at 320, 390, 768, or 1280 pixels; reduced
+  motion disables the palette animation.
+- [x] WebKit: keyboard opening, filtering, navigation, dismissal, and editor focus;
+  mobile post menus and palette fit 390px width and a 440px-high viewport.
+- [x] Post details still expose signing-key information, history, edit, and
+  withdrawal controls.
+
+Browser checks use sample posts and mocked native commands; they do not publish
+real social posts or prove end-to-end provider delivery. Native phone keyboard,
+touch, accessibility-service, and device lifecycle checks remain necessary.
