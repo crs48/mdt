@@ -165,14 +165,6 @@ impl Node {
             .alpns(vec![ALPN.to_vec(), selection::ALPN.to_vec()]);
         let endpoint = builder.bind().await?;
         let accounting = Arc::new(selection::Accounting::open(store.root())?);
-        let checkpoint = accounting.clone();
-        let accounting_monitor = tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(Duration::from_secs(10)).await;
-                let checkpoint = checkpoint.clone();
-                let _ = tokio::task::spawn_blocking(move || checkpoint.flush()).await;
-            }
-        });
         let config = store
             .setting("seeding_config")?
             .map(|raw| serde_json::from_str(&raw))
@@ -183,6 +175,14 @@ impl Node {
             seeding::detect_power().await,
             device.clone(),
         ));
+        let checkpoint = accounting.clone();
+        let accounting_monitor = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                let checkpoint = checkpoint.clone();
+                let _ = tokio::task::spawn_blocking(move || checkpoint.flush()).await;
+            }
+        });
         let monitor_policy = seeding.clone();
         let mobile = device.mobile;
         let power_monitor = tokio::spawn(async move {

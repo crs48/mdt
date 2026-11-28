@@ -6,6 +6,43 @@ use mdt_net::{
 use std::{sync::Arc, time::Duration};
 
 #[tokio::test]
+async fn one_light_provider_can_supply_parallel_attachments() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let source = Arc::new(Store::open(a.path()).unwrap());
+    let target = Arc::new(Store::open(b.path()).unwrap());
+    let attachments: Vec<_> = (0..4)
+        .map(|i| {
+            let path = a.path().join(format!("file-{i}.txt"));
+            std::fs::write(&path, vec![b'a' + i; 128 * 1024]).unwrap();
+            source.blobs().import(&path).unwrap()
+        })
+        .collect();
+    let post = source
+        .publish_with_attachments(
+            "One source, several files".into(),
+            None,
+            attachments.clone(),
+        )
+        .unwrap();
+    let serving = Node::start(source, true).await.unwrap();
+    assert_eq!(serving.seeding_status().limits.connections, 2);
+    let reader = Node::start(target.clone(), true).await.unwrap();
+    let result = reader
+        .fetch_from(&[serving.ticket().unwrap()], &post.id)
+        .await
+        .unwrap();
+    assert_eq!(result.media_received, 4);
+    assert!(
+        attachments
+            .iter()
+            .all(|item| target.blobs().available(item))
+    );
+    reader.close().await;
+    serving.close().await;
+}
+
+#[tokio::test]
 async fn selected_fetch_repairs_complementary_media_and_retains_accounting() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();

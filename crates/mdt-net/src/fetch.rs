@@ -16,81 +16,6 @@ struct Peer {
     candidate: selection::Candidate,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::Arc;
-
-    #[tokio::test]
-    async fn stalled_first_source_is_hedged_and_losing_connection_is_closed() {
-        let source_root = tempfile::tempdir().unwrap();
-        let reader_root = tempfile::tempdir().unwrap();
-        let source_store = Arc::new(mdt_core::Store::open(source_root.path()).unwrap());
-        let post = source_store
-            .publish("Hedged retrieval".into(), None)
-            .unwrap();
-        let source = Node::start(source_store, true).await.unwrap();
-        let reader = Node::start(
-            Arc::new(mdt_core::Store::open(reader_root.path()).unwrap()),
-            true,
-        )
-        .await
-        .unwrap();
-        let stalled = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .relay_mode(iroh::RelayMode::Disabled)
-            .clear_ip_transports()
-            .bind_addr("127.0.0.1:0")
-            .unwrap()
-            .alpns(vec![ALPN.to_vec()])
-            .bind()
-            .await
-            .unwrap();
-        let accept = stalled.clone();
-        let task = tokio::spawn(async move {
-            let connection = accept.accept().await.unwrap().await.unwrap();
-            let (_send, mut recv) = connection.accept_bi().await.unwrap();
-            recv.read_to_end(1024).await.unwrap();
-            // Deliberately never respond; cancellation must release the socket.
-            connection.closed().await;
-        });
-        let good = decode_ticket(&source.ticket().unwrap()).unwrap();
-        let bad = PeerInfo {
-            address: stalled.addr(),
-            ..good.clone()
-        };
-        let peers: Vec<_> = [bad, good]
-            .into_iter()
-            .enumerate()
-            .map(|(index, info)| Peer {
-                candidate: selection::Candidate {
-                    endpoint: info.address.id.to_string(),
-                    latency_ms: Some(1),
-                    ratio_milli: Some(1000),
-                    dedicated: false,
-                    score: 1. + index as f64,
-                },
-                info,
-            })
-            .collect();
-        let (selected, found) = timeout(
-            Duration::from_secs(3),
-            reader.fetch_document_ranked(&peers, &post.id),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!(selected, 1);
-        assert_eq!(found, post);
-        timeout(Duration::from_secs(2), task)
-            .await
-            .expect("losing hedge must close its connection")
-            .unwrap();
-        source.close().await;
-        reader.close().await;
-        stalled.close().await;
-    }
-}
-
 impl Node {
     /// Select among providers of one object. Hints only affect scheduling: every
     /// document and attachment still passes the usual local verification.
@@ -113,7 +38,12 @@ impl Node {
             candidates: peers.iter().map(|peer| peer.candidate.clone()).collect(),
             ..selection::Report::default()
         };
-        let local = mdt_core::catalog::Catalog::open(self.store.root())?.document(id, false)?;
+        let store = self.store.clone();
+        let local_id = id.to_owned();
+        let local = tokio::task::spawn_blocking(move || {
+            mdt_core::catalog::Catalog::open(store.root())?.document(&local_id, false)
+        })
+        .await??;
         let post = match local {
             Some(post) => post,
             None => {
@@ -311,10 +241,17 @@ impl Node {
             let post: mdt_core::Document =
                 serde_json::from_slice::<Option<_>>(&bytes)?.context("Post not found on peer")?;
             ensure!(post.id == id, "Peer returned a different post");
-            self.store.receive_public(&post)?;
-            ensure!(!self.store.document_withdrawn(&post)?, "Post is withdrawn");
-            self.accounting.download(bytes.len() as u64);
-            Ok(post)
+            let store = self.store.clone();
+            let accounting = self.accounting.clone();
+            // Verification and durable file/index writes must not stall other
+            // connections on the async networking worker.
+            tokio::task::spawn_blocking(move || {
+                store.receive_public(&post)?;
+                ensure!(!store.document_withdrawn(&post)?, "Post is withdrawn");
+                accounting.download(bytes.len() as u64);
+                Ok(post)
+            })
+            .await?
         })
         .await
         .context("Peer document request timed out")?
@@ -346,5 +283,80 @@ impl Node {
             }
         }
         anyhow::bail!("Media unavailable from the selected peers")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn stalled_first_source_is_hedged_and_losing_connection_is_closed() {
+        let source_root = tempfile::tempdir().unwrap();
+        let reader_root = tempfile::tempdir().unwrap();
+        let source_store = Arc::new(mdt_core::Store::open(source_root.path()).unwrap());
+        let post = source_store
+            .publish("Hedged retrieval".into(), None)
+            .unwrap();
+        let source = Node::start(source_store, true).await.unwrap();
+        let reader = Node::start(
+            Arc::new(mdt_core::Store::open(reader_root.path()).unwrap()),
+            true,
+        )
+        .await
+        .unwrap();
+        let stalled = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .relay_mode(iroh::RelayMode::Disabled)
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
+            .alpns(vec![ALPN.to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let accept = stalled.clone();
+        let task = tokio::spawn(async move {
+            let connection = accept.accept().await.unwrap().await.unwrap();
+            let (_send, mut recv) = connection.accept_bi().await.unwrap();
+            recv.read_to_end(1024).await.unwrap();
+            // Deliberately never respond; cancellation must release the socket.
+            connection.closed().await;
+        });
+        let good = decode_ticket(&source.ticket().unwrap()).unwrap();
+        let bad = PeerInfo {
+            address: stalled.addr(),
+            ..good.clone()
+        };
+        let peers: Vec<_> = [bad, good]
+            .into_iter()
+            .enumerate()
+            .map(|(index, info)| Peer {
+                candidate: selection::Candidate {
+                    endpoint: info.address.id.to_string(),
+                    latency_ms: Some(1),
+                    ratio_milli: Some(1000),
+                    dedicated: false,
+                    score: 1. + index as f64,
+                },
+                info,
+            })
+            .collect();
+        let (selected, found) = timeout(
+            Duration::from_secs(3),
+            reader.fetch_document_ranked(&peers, &post.id),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(selected, 1);
+        assert_eq!(found, post);
+        timeout(Duration::from_secs(2), task)
+            .await
+            .expect("losing hedge must close its connection")
+            .unwrap();
+        source.close().await;
+        reader.close().await;
+        stalled.close().await;
     }
 }
