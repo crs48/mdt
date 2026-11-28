@@ -1,0 +1,11 @@
+---
+import Site from '../layouts/Site.astro';
+import { asset } from '../lib/utils';
+---
+<Site title="Page not found — MDT"><main id="main" class="py-24"><p class="eyebrow mb-4">404</p><h1 class="section-heading">This page isn’t here.</h1><p class="mt-5 text-muted-foreground">Public post links now live on the tracker.</p><div class="mt-8 flex gap-3"><a class="button" href={asset('')}>Back to MDT</a><a class="button secondary" href="https://tracker.mdt.sh">Open the tracker ↗</a></div></main></Site>
+<script>
+  // Preserve old public post links when the apex moves from the tracker to Pages.
+  if (/^\/p\/[a-f0-9]{64}\/?$/.test(location.pathname)) {
+    location.replace(`https://tracker.mdt.sh${location.pathname}`);
+  }
+</script>

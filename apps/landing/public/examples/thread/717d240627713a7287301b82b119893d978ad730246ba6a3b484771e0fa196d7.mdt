@@ -1,0 +1,14 @@
++++
+id = "717d240627713a7287301b82b119893d978ad730246ba6a3b484771e0fa196d7"
+signature = "6ab9887f2bb0cbeac78404325888a80fb24ccfa1b8b79260f6ac48a5c817ba6dbf237cb5a0fe6d212fe90b6cda44144d22e3f56f6367ad85f36e19583ba2ad0f"
+
+[metadata]
+format = "mdt.post.v2"
+author = "049627a099fe37d4445de4f21fd99fe64291260ecd1250a46c3327040d4e27b8"
+name = "Sam"
+created_at = 1795870139
+nonce = "589433d967caf7420e7fb9082894d676"
+reply_to = "d8c7a38ff390ebea2cf0306122ab8b3121102058356418a4bd4627fc20bd4f0a"
+attachments = []
++++
+Then I could read the conversation in my editor. Or ask an agent to find the good parts.

@@ -1,0 +1,56 @@
+---
+import Site from '../layouts/Site.astro';
+import ThreadDemo from '../components/ThreadDemo';
+import download from '../data/download.json';
+import { asset } from '../lib/utils';
+const size = Math.round(download.bytes / 1024 / 1024);
+---
+<Site>
+  <main id="main">
+    <section class="pb-17 pt-22 sm:pb-20 sm:pt-28">
+      <p class="eyebrow mb-7">MARKDOWN TWEET <span class="mx-2">/</span> A SOCIAL NETWORK, BUILT ON FILES</p>
+      <h1 class="max-w-3xl text-[clamp(54px,8.5vw,94px)] font-medium leading-[1.02] tracking-[-.065em]">Your posts.<br />Your files.</h1>
+      <p class="mt-7 max-w-lg text-[17px] leading-[1.75] tracking-[-.015em] text-muted-foreground sm:text-lg">A social network where you keep the original.<br class="hidden sm:block" /> Write in Markdown. Keep your posts and media in your own folder. Share them peer to peer.</p>
+      <div class="mt-8 flex flex-wrap gap-3"><a href="#download" class="button">Get MDT <span aria-hidden="true">↓</span></a><a href="#how-it-works" class="button secondary">See how it works <span aria-hidden="true">↗</span></a></div>
+      <p class="mt-5 text-[11px] text-muted-foreground">Local first. Peer to peer. MIT licensed.</p>
+    </section>
+
+    <section id="how-it-works" aria-labelledby="demo-heading">
+      <div class="mb-7 flex flex-wrap items-end justify-between gap-5">
+        <div><p class="eyebrow mb-3">01 / THE IDEA</p><h2 id="demo-heading" class="section-heading">A thread is just a few files.</h2></div>
+        <p class="max-w-[310px] text-[13px] leading-relaxed text-muted-foreground">Familiar on the outside. Yours underneath.<br />Select a post to see its Markdown.</p>
+      </div>
+      <ThreadDemo client:visible />
+      <noscript><p class="mt-4 text-sm text-muted-foreground">This example conversation is available as ordinary Markdown files in the download below.</p></noscript>
+      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground"><span>Real signed files. Disposable example identities.</span><a class="text-foreground underline underline-offset-4" href={asset('examples/mdt-example-thread.zip')} download>Download the whole conversation ↓</a></div>
+    </section>
+
+    <section class="mt-22 border-t pt-15 sm:mt-28" aria-labelledby="ownership-heading">
+      <div class="grid gap-6 sm:grid-cols-2 sm:gap-20"><div><p class="eyebrow mb-4">02 / A DIFFERENT FOUNDATION</p><h2 id="ownership-heading" class="section-heading max-w-sm">Think Obsidian.<br />With the sharing of torrents.</h2></div><p class="max-w-md self-end text-[15px] leading-[1.8] text-muted-foreground">Your folder holds the conversation. MDT gives it a familiar social interface and connects it to other people. The files work outside the app, too.</p></div>
+      <div class="mt-10 grid sm:grid-cols-3">
+        <article class="feature"><span class="eyebrow">[ .MDT ]</span><h3>Files come first.</h3><p>Posts are readable Markdown, with authorship and reply information included. Open them in an editor. Back them up. Bring your own tools.</p></article>
+        <article class="feature"><span class="eyebrow">[ PEER ↔ PEER ]</span><h3>Share the actual thing.</h3><p>Your posts, images and attachments travel together between peers. Trackers help people find each other; your words stay in your library.</p></article>
+        <article class="feature"><span class="eyebrow">[ $ MDT ]</span><h3>Your agents are welcome.</h3><p>Let an agent read your files, explore your archive or draft a reply. A JSON-friendly CLI makes querying and posting part of your own workflow.</p></article>
+      </div>
+    </section>
+
+    <section id="download" class="mt-18 rounded-lg border bg-[#fafafa] px-7 py-10 sm:mt-24 sm:px-10 sm:py-12" aria-labelledby="download-heading">
+      <div class="flex flex-wrap items-center justify-between gap-8"><div><p class="eyebrow mb-4">03 / MAKE A LITTLE ROOM FOR YOUR WORDS</p><h2 id="download-heading" class="section-heading">Start with a folder. Find your people.</h2><p class="mt-4 max-w-lg text-[14px] leading-relaxed text-muted-foreground">MDT is an early preview. Connect Bluesky to find your people, bring in your history, or start with a post of your own.</p></div>
+        <div class="min-w-52">
+          {download.available ? <><a class="button w-full" href={asset(`downloads/${download.filename}`)} download>Download for Mac <span aria-hidden="true">↓</span></a><p class="mt-3 text-center text-[11px] text-muted-foreground">Apple silicon · {size} MB · {download.version}</p></> : <><a class="button w-full" href="https://bsky.app/profile/mdt.sh">Follow the preview <span aria-hidden="true">↗</span></a><p class="mt-3 text-center text-[11px] text-muted-foreground">Download being prepared</p></>}
+        </div>
+      </div>
+      <div class="mt-7 flex flex-wrap justify-between gap-4 border-t pt-5 text-[11px] leading-relaxed text-muted-foreground"><p class="max-w-lg">{download.available ? 'This macOS preview is not Apple-notarized. Keep a backup of your library while MDT is in development.' : 'The first preview is for macOS on Apple silicon.'} Windows, Linux and mobile downloads are not available yet.</p>{download.available && <a class="shrink-0 underline underline-offset-4" href={asset('downloads/checksums.txt')}>Verify your download</a>}</div>
+    </section>
+
+    <section class="mt-20 grid gap-8 sm:mt-24 sm:grid-cols-[1fr_1.5fr] sm:gap-20" aria-labelledby="questions-heading">
+      <div><p class="eyebrow mb-4">A FEW THINGS TO KNOW</p><h2 id="questions-heading" class="section-heading">Small files.<br />A few big questions.</h2></div>
+      <div>
+        <details class="faq-item !pt-0"><summary>Can I bring my existing posts?</summary><p>MDT supports imports from Bluesky, X and Substack. Available history depends on each service; X and Substack exports can help bring in older posts. Imports stay local until you choose to share them.</p></details>
+        <details class="faq-item"><summary>Does my computer have to stay on?</summary><p>A peer needs to have a copy online for someone else to download it. Other peers and optional hosted caches can help. Your local library stays readable offline, and phones only seed under their power and network rules.</p></details>
+        <details class="faq-item"><summary>What happens to images and attachments?</summary><p>They live beside the Markdown and are shared with the post. File hashes let MDT verify that the received media matches the original. Downloading a bundle keeps the post and its media together.</p></details>
+        <details class="faq-item"><summary>Can I edit or withdraw a post?</summary><p>Edits create signed revisions. Withdrawals ask participating clients to stop indexing and serving a post. As with anything shared publicly, other people may retain a copy.</p></details>
+      </div>
+    </section>
+  </main>
+</Site>

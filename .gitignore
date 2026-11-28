@@ -2,6 +2,9 @@
 **/node_modules/
 /dist/
 /dist-web/
+/apps/landing/dist/
+/apps/landing/.astro/
+/apps/landing/public/downloads/*.zip
 /.local/
 /output/
 **/gen/
