@@ -3,6 +3,8 @@
 **Signed Markdown, shared peer to peer.** A fresh, MIT-licensed social app for
 people who want to own their words and the files that go with them.
 
+Project account: [@mdt.sh on Bluesky](https://bsky.app/profile/mdt.sh).
+
 This repository now contains a working **early desktop prototype**, a shared
 Rust core, a command-line client, and a hosted public tracker/viewer. Posts are public. A single `.md` file carries
 its author key and signature; images, videos, and other attachments travel between

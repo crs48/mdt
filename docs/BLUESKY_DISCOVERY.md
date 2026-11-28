@@ -98,7 +98,10 @@ The checkbox defaults on within explicitly enabled public discovery. Existing
 Bluesky grants need **Refresh sign-in** to add `repo:sh.mdt.actor.discovery`;
 public reading works without that grant or any Bluesky login. No mention or feed
 post is created. `@mdt.sh` can be the project's public account, but is not a
-bootstrap dependency and does not need a bot.
+bootstrap dependency and does not need a bot. The registered project account is
+[@mdt.sh](https://bsky.app/profile/mdt.sh), verified on November 28, 2026 as
+`did:plc:s4f6sdnaeky2e5dszlssl75h`. This public identifier is documentation, not a
+hard-coded discovery authority; clients resolve current handles and PDS locations.
 
 The publisher obeys native seeding policy. A phone advertises only when seeding
 is permitted, including power, unmetered Wi-Fi and foreground requirements.
@@ -139,7 +142,7 @@ a real PDS, which still requires validation with the expanded grant.
 
 November 28, 2026 checks:
 
-- 75 tests passed across tracker (including server), social, API and peer transport;
+- 77 tests passed across tracker (including server), social, API and peer transport;
   the existing disposable PostgreSQL/S3 integration test was not run.
 - Strict Clippy checks passed for tracker/API/CLI, and the native app passed
   `cargo check -p mdt-app`. The frontend TypeScript and
@@ -147,10 +150,27 @@ November 28, 2026 checks:
 - Browser checks with a fixture backend covered fallback status, enabling and
   disabling the backup, pause/cleanup feedback, refreshed sign-in dispatch and
   390-pixel mobile layout. Discovery checkboxes use the monochrome theme.
-- Both default relays returned HTTP 200 with an empty discovery collection using
-  Python. The rebuilt CLI's requests timed out against both; live CLI connectivity
-  remains unverified pending the local outbound-permission check. Its timeout
-  response is bounded and machine-readable. No real discovery record was published.
+- After allowing the MDT binary through the local firewall, the CLI successfully
+  read both default relay directories. Both returned empty discovery collections.
+  Live `lookup bluesky crs.land` also completed against the authoritative PDS with
+  the primary tracker configured to an unreachable loopback address; that account
+  had no MDT records. These checks verify live reads, not discovery of an existing
+  advertised peer. No real discovery record was published.
+- A daemon-level check exposed stack overflow on Tokio's standard worker stack.
+  Discovery phases now allocate their large futures on the heap. A regression
+  test exercises the real local agent listener on an explicit 2 MiB worker stack;
+  a second exercises the production fallback/publisher phases with no external
+  services. The fix does not increase thread stack sizes or change TLS policy.
+- After that fix, the rebuilt CLI daemon completed a bounded failure response
+  instead of crashing when the relay timed out. A successful live fallback cycle
+  on this latest binary still needs an outbound-permission recheck; the Mac was
+  locked when inspecting the firewall. Live signed-record publication also remains
+  unverified and requires refreshed Bluesky permission.
+
+For read-only connection diagnostics, `cargo run -p mdt-social --example
+connection_probe -- HTTPS_URL` compares the production guarded transport with
+default, HTTP/1 and TLS 1.2 diagnostic clients. It sends no account credentials,
+requires a public HTTPS target, and does not alter production connection settings.
 
 Sources: [record reads](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/listRecords.json),
 [record writes](https://github.com/bluesky-social/atproto/blob/main/lexicons/com/atproto/repo/putRecord.json),
