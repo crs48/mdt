@@ -63,6 +63,7 @@ struct State {
 pub(crate) struct Accounting {
     directory: PathBuf,
     state: Mutex<State>,
+    checkpoint: Mutex<()>,
 }
 
 #[derive(Debug, Serialize)]
@@ -87,6 +88,7 @@ impl Accounting {
                 pending: Traffic::default(),
                 checkpoint_error: None,
             }),
+            checkpoint: Mutex::new(()),
         })
     }
     fn lock(directory: &Path) -> Result<std::fs::File> {
@@ -146,21 +148,30 @@ impl Accounting {
     // Merge deltas under a file lock, including when two processes share a profile.
     // Call on a blocking worker, never once per packet or document.
     pub fn flush(&self) -> Result<()> {
-        let mut state = self.state.lock().unwrap();
-        if state.pending.uploaded_bytes == 0 && state.pending.downloaded_bytes == 0 {
+        let _checkpoint = self.checkpoint.lock().unwrap();
+        let pending = {
+            let mut state = self.state.lock().unwrap();
+            std::mem::take(&mut state.pending)
+        };
+        if pending.uploaded_bytes == 0 && pending.downloaded_bytes == 0 {
             return Ok(());
         }
         let result = (|| {
             let _lock = Self::lock(&self.directory)?;
             let mut current = Self::read(&self.directory)?;
-            current.traffic = current.traffic.plus(state.pending);
+            current.traffic = current.traffic.plus(pending);
             mdt_core::settings::save(&self.directory, "traffic", &current)?;
-            state.total = current.traffic;
-            state.pending = Traffic::default();
-            Ok(())
+            Ok(current.traffic)
         })();
+        // File locks and fsync never hold the hot accounting mutex. Include
+        // arrivals during the checkpoint, or restore its delta on failure.
+        let mut state = self.state.lock().unwrap();
+        match &result {
+            Ok(total) => state.total = total.plus(state.pending),
+            Err(_) => state.pending = pending.plus(state.pending),
+        }
         state.checkpoint_error = result.as_ref().err().map(|e: &anyhow::Error| e.to_string());
-        result
+        result.map(|_| ())
     }
 }
 
@@ -247,5 +258,63 @@ mod tests {
         first.download(1);
         first.flush().unwrap();
         assert_eq!(first.status().traffic.downloaded_bytes, 101);
+    }
+
+    #[test]
+    fn a_waiting_checkpoint_does_not_block_live_transfer_counters() {
+        let root = tempfile::tempdir().unwrap();
+        let accounting = std::sync::Arc::new(Accounting::open(root.path()).unwrap());
+        accounting.upload(100);
+        let lock = Accounting::lock(&accounting.directory).unwrap();
+        let worker = accounting.clone();
+        let checkpoint = std::thread::spawn(move || worker.flush());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let captured = loop {
+            if accounting
+                .state
+                .try_lock()
+                .is_ok_and(|state| state.pending.uploaded_bytes == 0)
+            {
+                break true;
+            }
+            if std::time::Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        if captured {
+            accounting.download(7);
+        }
+        drop(lock);
+        checkpoint.join().unwrap().unwrap();
+        assert!(
+            captured,
+            "checkpoint held the hot counter lock while waiting for disk"
+        );
+        accounting.flush().unwrap();
+        let restored = Accounting::open(root.path()).unwrap().status();
+        assert_eq!(restored.traffic.uploaded_bytes, 100);
+        assert_eq!(restored.traffic.downloaded_bytes, 7);
+    }
+
+    #[test]
+    fn failed_checkpoint_retains_pending_bytes_for_retry() {
+        let root = tempfile::tempdir().unwrap();
+        let accounting = Accounting::open(root.path()).unwrap();
+        accounting.upload(100);
+        let file = accounting.directory.join("traffic.toml");
+        let backup = accounting.directory.join("fixture.backup");
+        std::fs::rename(&file, &backup).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(accounting.flush().is_err());
+        assert!(accounting.status().checkpoint_error.is_some());
+        accounting.download(7);
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::rename(&backup, &file).unwrap();
+        accounting.flush().unwrap();
+        assert!(accounting.status().checkpoint_error.is_none());
+        let restored = Accounting::open(root.path()).unwrap().status();
+        assert_eq!(restored.traffic.uploaded_bytes, 100);
+        assert_eq!(restored.traffic.downloaded_bytes, 7);
     }
 }
