@@ -161,11 +161,13 @@ November 28, 2026 checks:
   test exercises the real local agent listener on an explicit 2 MiB worker stack;
   a second exercises the production fallback/publisher phases with no external
   services. The fix does not increase thread stack sizes or change TLS policy.
-- After that fix, the rebuilt CLI daemon completed a bounded failure response
-  instead of crashing when the relay timed out. A successful live fallback cycle
-  on this latest binary still needs an outbound-permission recheck; the Mac was
-  locked when inspecting the firewall. Live signed-record publication also remains
-  unverified and requires refreshed Bluesky permission.
+- After that fix and the firewall permission refresh, the rebuilt CLI completed
+  a live discovery cycle with its primary tracker unreachable: `source=bluesky`,
+  `status=fallback`, no warnings, and durable status available through the running
+  agent API. Both relay reads and the `crs.land` PDS lookup also passed through
+  that daemon. This used an isolated profile and local-only peer transport, with
+  no signed-record publication. Live publication still requires refreshed Bluesky
+  permission and verification.
 
 For read-only connection diagnostics, `cargo run -p mdt-social --example
 connection_probe -- HTTPS_URL` compares the production guarded transport with
