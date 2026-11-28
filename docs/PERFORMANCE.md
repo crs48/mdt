@@ -53,6 +53,8 @@ See [CLI seeding controls](CLI.md#selective-replication-and-seeding). Desktop au
 
 Mobile serving now requires current native observations of external power, unmetered Wi-Fi, foreground activity, and power saver being off. See [mobile policy and validation](MOBILE.md).
 
+Client-side [peer selection](PEER_SELECTION.md) now combines latency and contribution hints, hedged requests, and two concurrent media downloads. A deterministic allocation model demonstrates near-one ratios among equivalent sources while preserving a large latency advantage; it is not an internet throughput benchmark.
+
 Automatic replica placement, custody repair, media chunking, independent directory federation/DHT, fair remote admission and adaptive hot-content caches remain unimplemented. A bounded seeder is not yet an archival service.
 
 ## Historical baseline

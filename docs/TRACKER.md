@@ -57,7 +57,7 @@ mdt network-query 'Markdown' --limit 20
 mdt fetch POST_ID
 ```
 
-`network-query` performs indexed phrase search over the configured tracker's public cache. It supports `--author`, `--limit` and the JSON `--cursor` returned in `next`. It does not enumerate every peer or all posts on the internet. Search results have locally verified signatures. `fetch` tries up to three advertised peers, then the cache, and downloads media against the signed manifest. Its JSON result includes `source`, `media_complete` and any `media_pending` failures. Retrying resumes missing media. Local `query` and `read` retain their existing private-import opt-in.
+`network-query` performs indexed phrase search over the configured tracker's public cache. It supports `--author`, `--limit` and the JSON `--cursor` returned in `next`. It does not enumerate every peer or all posts on the internet. Search results have locally verified signatures. `fetch` samples up to eight advertised endpoints and balances measured response time with advisory contribution ratios, then falls back to the cache. It can retrieve independent media from different peers and verifies the signed manifest. Its JSON result includes `source`, `peer_selection`, `media_complete` and any `media_pending` failures. See [peer selection and its limits](PEER_SELECTION.md). Retrying resumes missing media. Local `query` and `read` retain their existing private-import opt-in.
 
 ## Run a tracker
 

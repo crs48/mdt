@@ -146,7 +146,7 @@ See [withdrawal and retention](WITHDRAWALS.md) for the protocol and limits.
 `mdt sync TICKET` now retrieves only the ticket owner's public posts and their media. To retrieve a particular author from a custodian, use `mdt sync TICKET --author AUTHOR_KEY`. Results include `author`; cursors are scoped to endpoint, epoch and author. A peer returning unrelated authors is rejected. Older peers must be upgraded to support scoped requests; the client does not silently switch to copying their whole libraries.
 
 ```sh
-mdt seeding                                    # JSON: configuration, power, limits, remaining budget
+mdt seeding                                    # JSON: configuration, power, limits, remaining budget, peer traffic
 mdt seeding --mode auto --network unmetered      # larger budget while externally powered
 mdt seeding --mode light                        # small transfers and two inbound sessions
 mdt seeding --mode off                          # stop serving; explicit downloads remain possible
@@ -191,3 +191,7 @@ For native articles, use `mdt post article.md --literal`, or the existing
 `draft new` / `publish` / watched-outbox workflow. v2 permits 256 KiB of Markdown
 and 32 attachments within the existing file and combined media bounds.
 See [Substack details](SUBSTACK.md) for feed completeness and attribution.
+
+### Contribution-aware retrieval
+
+`fetch` ranks a bounded provider sample by measured response time and an advisory upload/download ratio. Below-one peers get more opportunities; above-one peers remain eligible. It uses hedged document requests and concurrent independent media transfers, then the existing tracker cache. `peer_selection` reports the candidates and chosen endpoints. `seeding.traffic` reports local peer payload counters and checkpoint errors; ratios are preferences, not download requirements. The desktop Dedicated seeder switch uses `full` plus `unmetered` to volunteer extra capacity. See [policy, storage, tests, and tradeoffs](PEER_SELECTION.md).

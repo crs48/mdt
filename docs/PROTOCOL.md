@@ -222,6 +222,10 @@ Legacy `pull` is still served within local budgets. Current clients always send 
 
 Uploads share node-wide request and byte token buckets, plus per-session byte limits. Exhaustion terminates the request/connection in this protocol version; there is no structured busy/retry-after wire reply yet. Previously committed pages survive, and the next sync resumes from the saved cursor. Media larger than the serving budget remains pending; media transfer still restarts whole files. See [seeding controls](CLI.md#selective-replication-and-seeding).
 
+## Optional contribution-aware retrieval
+
+`mdt/selection/1` provides a bounded availability and contribution-hint probe alongside the unchanged `mdt/posts/1` protocol. New clients rank a randomized provider sample by measured response time and a bounded ratio preference, hedge stalled document requests, and distribute independent attachments across peers. Unknown hints fall back to ordinary retrieval; neither hints nor a positive ratio grant serving permissions or replace signature/hash checks. Local traffic counters are checkpointed to private TOML. See [wire bounds, accounting semantics, and validation](PEER_SELECTION.md).
+
 ## Long-form and Substack imports
 
 `metadata.source.platform` accepts `substack`. Its account is the normalized
