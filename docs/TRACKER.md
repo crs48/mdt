@@ -19,6 +19,10 @@ sequenceDiagram
     Note over App,Peer: Verify document signatures and attachment hashes locally
 ```
 
+## Public addresses
+
+The project tracker and public post viewer live at `https://tracker.mdt.sh`; `https://mdt.sh` hosts the static landing page. New clients migrate the old default `https://mdt.sh` tracker setting automatically while retaining discovery consent, matches, and cache state. Custom tracker URLs are unchanged. Older clients must update their tracker origin. `mdtweet.com` continues to serve the tracker and viewer.
+
 ## Device behavior
 
 In **Your network**, enable discovery with a tracker origin. Public Bluesky follows automatically become MDT follows when a verified match appears. Followers and public social profiles in imported contacts produce a **Joined MDT** notice. Notices persist across restarts and can be marked read. Removing an MDT follow is respected on subsequent checks; source imports do not repeatedly add it back.
@@ -42,7 +46,7 @@ Tracker caching is a public copy. Pausing discovery stops future announcements a
 ## Agent commands
 
 ```sh
-mdt tracker https://mdt.sh
+mdt tracker https://tracker.mdt.sh
 mdt serve
 # In another terminal, or while the desktop app is running:
 mdt discover

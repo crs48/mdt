@@ -61,7 +61,7 @@ phone builds, full file round trips, and iOS/Android distribution have
   Imported X @usernames use hashed legacy aliases; they are not canonical identities.
 - A JSON CLI for profiles, posts, verification, local/network search, targeted fetching, peer sync, provider import, identity lookup and alias hashing.
 - Expiring signed tracker presence, verified Bluesky account bindings, public post caching, automatic connection matching and persistent join notices.
-- A public Markdown viewer at [mdt.sh](https://mdt.sh) and [mdtweet.com](https://mdtweet.com) that verifies author signatures in the browser.
+- A public Markdown viewer at [tracker.mdt.sh](https://tracker.mdt.sh) and [mdtweet.com](https://mdtweet.com) that verifies author signatures in the browser.
 
 A signature means **this key signed this content**. It is not proof of factual
 truth or a human/social account identity. The prototype stores its private key in
@@ -140,7 +140,7 @@ GPUI and Expo have not been benchmarked against this implementation.
 | X/Bluesky OAuth, automatic history import | Live Bluesky login/history/media/relationships validated; X needs a public OAuth Client ID for live validation |
 | Legacy X aliases | Deterministic import references and local OAuth account lookup; peer directory/proof exchange pending |
 | Publish to MDT, X, and Bluesky together | Previews, atomic outbox and provider media adapters implemented; live provider validation pending |
-| Tracker, public cache, web viewer, public links | Deployed on mdt.sh and mdtweet.com; see tracker limits |
+| Tracker, public cache, web viewer, public links | Deployed on tracker.mdt.sh and mdtweet.com; see tracker limits |
 | Identity recovery, device delegation, deletion requests | Planned |
 | MDX | Later consideration; initial documents are Markdown |
 
@@ -150,7 +150,7 @@ remain local. X timeline access stops at its provider limit; use the complete
 archive ZIP for older posts. See [provider setup and limits](docs/SOCIAL.md) and
 [identity and alias semantics](docs/IDENTITY.md). Crossposting adapters and durable retry state are implemented; live provider delivery receipts remain to be validated.
 
-The tracker and public viewer run at **mdt.sh** and **mdtweet.com**. See [tracker setup, agent commands and trust model](docs/TRACKER.md), and [portable hosting tiers: Compose, Railway, Kubernetes and Pulumi](docs/HOSTING.md).
+The landing page is at **mdt.sh**. The tracker and public viewer run at **tracker.mdt.sh** and **mdtweet.com**. See [tracker setup, agent commands and trust model](docs/TRACKER.md), and [portable hosting tiers: Compose, Railway, Kubernetes and Pulumi](docs/HOSTING.md).
 
 The [portable file proposal](docs/explorations/0001_%5B_%5D_PORTABLE_MDT_FILE_FORMAT_AND_REBUILDABLE_FILESYSTEM.md) now has an implemented v1 storage and tooling layer. Signed files plus a private journal back the rebuildable core SQLite index; the proposed next-version identity and YAML changes remain separate work. See [implemented file workflows](docs/FILES.md).
 

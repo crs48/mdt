@@ -29,11 +29,17 @@ pub struct Config {
 fn default_backup() -> bool {
     true
 }
+const DEFAULT_TRACKER: &str = "https://tracker.mdt.sh";
+fn current_tracker_url(url: &str) -> &str {
+    match url {
+        "https://mdt.sh" | "https://mdt.sh/" => DEFAULT_TRACKER,
+        _ => url,
+    }
+}
 impl Default for Config {
     fn default() -> Self {
         Self {
-            url: option_env!("MDT_TRACKER_URL")
-                .unwrap_or("https://mdt.sh")
+            url: current_tracker_url(option_env!("MDT_TRACKER_URL").unwrap_or(DEFAULT_TRACKER))
                 .into(),
             enabled: false,
             cache_posts: true,
@@ -112,10 +118,18 @@ impl Discovery {
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS matches(author TEXT PRIMARY KEY,data TEXT NOT NULL,first_seen INTEGER NOT NULL,last_sync INTEGER NOT NULL DEFAULT 0,seen INTEGER NOT NULL DEFAULT 0,following INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS cached_posts(id TEXT PRIMARY KEY);",COLLECTIONS)?;
-        Ok(Self {
+        let discovery = Self {
             db: Mutex::new(db),
             busy: tokio::sync::Mutex::new(()),
-        })
+        };
+        let mut config = discovery.config()?;
+        let url = current_tracker_url(&config.url).to_owned();
+        if config.url != url {
+            config.url = url;
+            // Same public tracker, new hostname. Retain existing matches and consent.
+            discovery.save("config", &config)?;
+        }
+        Ok(discovery)
     }
     fn db(&self) -> Result<MutexGuard<'_, FileIndex>> {
         self.db
@@ -149,11 +163,12 @@ impl Discovery {
     pub fn config(&self) -> Result<Config> {
         self.setting("config")
     }
-    pub fn configure(&self, config: Config) -> Result<()> {
+    pub fn configure(&self, mut config: Config) -> Result<()> {
         let _guard = self
             .busy
             .try_lock()
             .context("Wait for the current discovery run to finish")?;
+        config.url = current_tracker_url(&config.url).into();
         Client::new(&config.url)?;
         let reset = config.url != self.config()?.url;
         self.db()?.write(|db| {

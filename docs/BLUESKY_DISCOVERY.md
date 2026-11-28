@@ -113,14 +113,14 @@ Expiry makes a record unusable for discovery; it does not erase historical copie
 from AT Protocol repositories, relays or archives.
 
 ```sh
-mdt tracker https://mdt.sh
+mdt tracker https://tracker.mdt.sh
 mdt login bluesky --handle alice.bsky.social --no-import
 mdt discover
 mdt network-status
 mdt lookup bluesky alice.bsky.social
 mdt bluesky-peers --limit 4
 mdt bluesky-peers --relay https://bsky.network --cursor CURSOR --limit 4
-mdt tracker https://mdt.sh --no-bluesky-fallback
+mdt tracker https://tracker.mdt.sh --no-bluesky-fallback
 ```
 
 Agent responses are JSON. `network-status` reports `progress.source`,

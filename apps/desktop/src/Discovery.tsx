@@ -127,7 +127,7 @@ export function Discovery({
           <Input
             value={url}
             onValueChange={setUrl}
-            placeholder="https://mdt.sh"
+            placeholder="https://tracker.mdt.sh"
             disabled={busy || state?.busy}
           />
         </Field>

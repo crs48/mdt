@@ -90,7 +90,7 @@ mdt deliver POST_ID bluesky
 
 See [tracker commands and trust model](TRACKER.md#agent-commands) for `tracker`, `discover`, `network-status`, `lookup`, `network-query`, and `fetch`. Local `query` continues to search the device library.
 
-`mdt bluesky-peers --limit 4` returns a bounded page of verified public AT Protocol peer records without a tracker or login. Supply `--cursor` from `next` and optionally `--relay HTTPS_ORIGIN`; maximum limit is 10. It neither follows nor connects automatically. Background discovery and Bluesky `lookup` use this independent PDS-based discovery path when the tracker is unavailable. Set `mdt tracker https://mdt.sh --no-bluesky-fallback` to disable automatic backup publication and reads. See [Bluesky fallback behavior and limits](BLUESKY_DISCOVERY.md).
+`mdt bluesky-peers --limit 4` returns a bounded page of verified public AT Protocol peer records without a tracker or login. Supply `--cursor` from `next` and optionally `--relay HTTPS_ORIGIN`; maximum limit is 10. It neither follows nor connects automatically. Background discovery and Bluesky `lookup` use this independent PDS-based discovery path when the tracker is unavailable. Set `mdt tracker https://tracker.mdt.sh --no-bluesky-fallback` to disable automatic backup publication and reads. See [Bluesky fallback behavior and limits](BLUESKY_DISCOVERY.md).
 
 ## Portable files and watched publishing
 

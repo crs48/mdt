@@ -939,4 +939,29 @@ mod tests {
                 .is_some()
         );
     }
+    #[test]
+    fn apex_tracker_migration_preserves_consent_and_custom_hosts() {
+        let root = tempfile::tempdir().unwrap();
+        let discovery = Discovery::open(root.path()).unwrap();
+        let mut config = discovery.config().unwrap();
+        config.url = "https://mdt.sh/".into();
+        config.enabled = false;
+        config.bluesky_fallback = false;
+        discovery.save("config", &config).unwrap();
+        discovery.save("matched_fixture", &42u64).unwrap();
+        drop(discovery);
+        let migrated = Discovery::open(root.path()).unwrap();
+        assert_eq!(migrated.config().unwrap().url, "https://tracker.mdt.sh");
+        assert!(!migrated.config().unwrap().enabled);
+        assert!(!migrated.config().unwrap().bluesky_fallback);
+        assert_eq!(migrated.setting::<u64>("matched_fixture").unwrap(), 42);
+        let mut custom = migrated.config().unwrap();
+        custom.url = "https://community.example.com".into();
+        migrated.configure(custom).unwrap();
+        drop(migrated);
+        assert_eq!(
+            Discovery::open(root.path()).unwrap().config().unwrap().url,
+            "https://community.example.com"
+        );
+    }
 }
