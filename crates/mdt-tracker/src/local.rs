@@ -230,7 +230,9 @@ impl Discovery {
         self.save("progress", &progress)?;
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(180),
-            self.run(store, social, node, local_only, &mut progress),
+            // The provider SDK futures are large. Keep discovery phases off the
+            // daemon's standard Tokio worker stack instead of growing that stack.
+            Box::pin(self.run(store, social, node, local_only, &mut progress)),
         )
         .await;
         match result {

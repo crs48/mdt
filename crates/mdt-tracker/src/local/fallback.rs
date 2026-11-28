@@ -28,14 +28,14 @@ impl Discovery {
         local_only: bool,
         progress: &mut Progress,
     ) -> Result<()> {
-        self.run_with_directory(
+        Box::pin(self.run_with_directory(
             store,
             social,
             node,
             local_only,
             progress,
             &Atproto { social },
-        )
+        ))
         .await
     }
     pub(super) async fn run_with_directory(
@@ -51,7 +51,7 @@ impl Discovery {
         if config.bluesky_fallback && !local_only {
             match tokio::time::timeout(
                 Duration::from_secs(12),
-                self.publish_backup(store, social, node, directory),
+                Box::pin(self.publish_backup(store, social, node, directory)),
             )
             .await
             {
@@ -76,7 +76,7 @@ impl Discovery {
         }
         let primary = tokio::time::timeout(
             Duration::from_secs(75),
-            self.run_primary(store, social, node, local_only, config, progress),
+            Box::pin(self.run_primary(store, social, node, local_only, config, progress)),
         )
         .await;
         match primary {
@@ -96,7 +96,7 @@ impl Discovery {
                 progress.source = "bluesky".into();
                 tokio::time::timeout(
                     Duration::from_secs(90),
-                    self.run_fallback(store, social, node, config, progress, directory),
+                    Box::pin(self.run_fallback(store, social, node, config, progress, directory)),
                 )
                 .await
                 .context(
@@ -780,6 +780,27 @@ mod tests {
         );
         source_node.close().await;
         target_node.close().await;
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn production_fallback_phases_fit_a_tokio_worker_stack() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(root.path()).unwrap());
+        let node = mdt_net::Node::start(store.clone(), true).await.unwrap();
+        let social = social(store.clone(), false);
+        let discovery = setup(store.root(), true);
+        // A recently checked empty bootstrap page avoids external services. Unlike
+        // FakeDirectory, tick instantiates the production OAuth/PDS futures.
+        discovery.save("bluesky_bootstrap_at", &now()).unwrap();
+        discovery.save("bluesky_bootstrap_ok", &now()).unwrap();
+        tokio::spawn(async move {
+            let progress = discovery.tick(&store, &social, &node, false).await.unwrap();
+            assert_eq!(progress.status, "fallback", "{}", progress.detail);
+            assert_eq!(progress.bluesky.status, "read_only");
+            assert!(progress.primary_error.is_some());
+            node.close().await;
+        })
+        .await
+        .unwrap();
     }
     #[tokio::test]
     async fn disabling_connection_sync_keeps_matches_without_following_or_downloading() {
