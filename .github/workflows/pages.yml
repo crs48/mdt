@@ -37,7 +37,7 @@ jobs:
         run: node apps/landing/scripts/prepare-download.mjs
       - name: Build only the public landing site
         env:
-          SITE_URL: ${{ steps.pages.outputs.origin }}
+          SITE_URL: https://${{ steps.pages.outputs.host }}
           BASE_PATH: ${{ steps.pages.outputs.base_path }}/
         run: pnpm --dir apps/landing build
       - uses: actions/upload-pages-artifact@v3
