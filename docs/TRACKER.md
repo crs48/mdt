@@ -25,6 +25,8 @@ In **Your network**, enable discovery with a tracker origin. Public Bluesky foll
 
 The daemon checks a bounded batch every minute. Cursors rotate across large graphs, contact profiles and follows. A failed relay announcement does not prevent caching or identity discovery. Private email addresses and phone numbers never enter a lookup request. Their matching is not implemented; see [contact discovery](CONTACT_DISCOVERY.md).
 
+[Bluesky fallback discovery](BLUESKY_DISCOVERY.md) publishes signed, expiring device records independently of the tracker. When the tracker is unavailable, clients can discover known Bluesky connections, use unexpired cached tickets, and request bounded bootstrap pages from AT Protocol relays. The app reports **Bluesky fallback**. Peer transfer remains available; tracker search, web pages and cache access do not. Disable the backup separately in Discovery settings. Existing Bluesky grants need refreshed sign-in to publish the new collection.
+
 Bluesky binds a stable DID to an MDT signing key using a signed record in `sh.mdt.actor.identity`, keyed by the MDT author key. The tracker checks the account's authoritative PDS before accepting it. Claims expire after 30 days; cached ownership checks expire after one day. Clients validate the signed claim and trust the configured tracker to attest that it was found on the PDS. Removing the record takes effect after the binding expires. This is public profile metadata, not a feed post.
 
 X numeric IDs and deterministic alias hashes are supported lookup namespaces. The public X OAuth attestation endpoint is **not implemented yet**, so X sign-in on a device does not currently publish a verified tracker binding. A hash alone never proves account ownership. New `@mentions` continue to use Bluesky exclusively.
@@ -46,6 +48,7 @@ mdt serve
 mdt discover
 mdt network-status
 mdt lookup bluesky crs.land
+mdt bluesky-peers --limit 4
 mdt network-query 'Markdown' --limit 20
 mdt fetch POST_ID
 ```

@@ -3,7 +3,7 @@
 
 .discovery {border-bottom: 1px solid var(--border);padding-bottom:24px;margin-bottom:24px;}
 .discovery>label {display:flex;align-items:flex-start;gap:9px;margin:12px 0;font-size:13px;}
-.discovery input[type=checkbox] {accent-color:var(--text);margin-top:3px;}
+.discovery input[type=checkbox] {accent-color:var(--foreground);margin-top:3px;}
 .discovery-matches {list-style:none;margin:0;padding:0;}
 .discovery-matches>li {display:flex;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid var(--border);}
 .discovery-matches>li>div {min-width:0;overflow-wrap:anywhere;flex:1;}

@@ -224,7 +224,7 @@ export function Onboarding({
               Joining makes your MDT profile and peer address discoverable.
               Public MDT posts can be cached for offline access.
               {provider === "bluesky"
-                ? " A public identity record links your Bluesky account to MDT; it is not a feed post."
+                ? " Public identity and expiring connection records on Bluesky help friends find you if the tracker is down. They do not create feed posts."
                 : " Bluesky handles are the verified identities on MDT; this connection does not create one."}
             </p>
             <Button

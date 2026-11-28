@@ -496,9 +496,11 @@ export function App({
             {onboarding?.network.config.enabled
               ? onboarding.network.progress.status === "connected"
                 ? "Network connected"
-                : onboarding.network.progress.status === "needs_attention"
-                  ? "Network needs attention"
-                  : "Network connecting"
+                : onboarding.network.progress.status === "fallback"
+                  ? "Bluesky fallback"
+                  : onboarding.network.progress.status === "needs_attention"
+                    ? "Network needs attention"
+                    : "Network connecting"
               : ticket
                 ? "Peer sharing on"
                 : "Local mode"}

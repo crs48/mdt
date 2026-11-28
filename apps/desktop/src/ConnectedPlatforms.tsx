@@ -221,6 +221,28 @@ export function ConnectedPlatforms({
                 disabled={busy}
                 variant="ghost"
                 onClick={() =>
+                  run(
+                    "Refreshing Bluesky permissions in your browser…",
+                    async () => {
+                      const account = data.settings.accounts.bluesky;
+                      if (!account) return;
+                      await invoke("connect_social", {
+                        platform: "bluesky",
+                        handle: account.handle,
+                      });
+                      onNotice(
+                        "Bluesky sign-in refreshed, including backup discovery permission.",
+                      );
+                    },
+                  )
+                }
+              >
+                Refresh Bluesky sign-in
+              </Button>
+              <Button
+                disabled={busy}
+                variant="ghost"
+                onClick={() =>
                   run("Disconnecting Bluesky…", async () => {
                     await invoke("disconnect_social", { platform: "bluesky" });
                   })

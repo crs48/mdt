@@ -6,6 +6,7 @@ type Config = {
   enabled: boolean;
   cache_posts: boolean;
   sync_connections: boolean;
+  bluesky_fallback: boolean;
 };
 type Match = {
   binding: {
@@ -28,6 +29,9 @@ type Snapshot = {
     matched: number;
     received: number;
     cached: number;
+    source?: string;
+    primary_error?: string;
+    bluesky?: { status: string; detail: string; expires_at?: number };
   };
   matches: Match[];
   busy: boolean;
@@ -48,6 +52,7 @@ export function Discovery({
   const [url, setUrl] = useState("");
   const [cache, setCache] = useState(true);
   const [sync, setSync] = useState(true);
+  const [backup, setBackup] = useState(true);
   const [busy, setBusy] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const load = useCallback(
@@ -77,6 +82,7 @@ export function Discovery({
       setUrl(state.config.url);
       setCache(state.config.cache_posts);
       setSync(state.config.sync_connections);
+      setBackup(state.config.bluesky_fallback ?? true);
       setInitialized(true);
     }
   }, [state, initialized]);
@@ -129,6 +135,7 @@ export function Discovery({
           <input
             type="checkbox"
             checked={cache}
+            disabled={busy || state?.busy}
             onChange={(event) => setCache(event.target.checked)}
           />{" "}
           Keep my public posts and media available while I’m offline
@@ -137,10 +144,25 @@ export function Discovery({
           <input
             type="checkbox"
             checked={sync}
+            disabled={busy || state?.busy}
             onChange={(event) => setSync(event.target.checked)}
           />{" "}
           Follow and download people I already follow
         </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={backup}
+            disabled={busy || state?.busy}
+            onChange={(event) => setBackup(event.target.checked)}
+          />
+          Use Bluesky as backup discovery
+        </label>
+        <p className="small muted">
+          Publishes a signed connection record on your Bluesky account while
+          this device can seed. No feed post is created. Records expire within
+          15 minutes.
+        </p>
       </details>
       <p className="small muted">
         Your public profile and peer location are indexed. Email addresses and
@@ -152,21 +174,25 @@ export function Discovery({
           disabled={busy || state?.busy || !url.trim()}
           onClick={() =>
             run(async () => {
-              await request({
+              const configured = await request<{ cleanup_warning?: string }>({
                 method: "tracker_configure",
                 url: url.trim().replace(/\/$/, ""),
                 enabled: true,
                 cache_posts: cache,
                 sync_connections: sync,
+                bluesky_fallback: backup,
               });
               await discover();
+              if (configured.cleanup_warning)
+                onNotice(configured.cleanup_warning);
             })
           }
         >
           {state?.config.enabled
             ? state.config.url !== url.trim().replace(/\/$/, "") ||
               state.config.cache_posts !== cache ||
-              state.config.sync_connections !== sync
+              state.config.sync_connections !== sync ||
+              state.config.bluesky_fallback !== backup
               ? "Save and find people"
               : "Find people"
             : "Enable discovery"}
@@ -176,11 +202,12 @@ export function Discovery({
             disabled={busy || state.busy}
             onClick={() =>
               run(async () => {
-                await request({
+                const result = await request<{ cleanup_warning?: string }>({
                   method: "tracker_configure",
                   ...state.config,
                   enabled: false,
                 });
+                if (result.cleanup_warning) onNotice(result.cleanup_warning);
               })
             }
           >
@@ -188,11 +215,23 @@ export function Discovery({
           </Button>
         )}
       </div>
-      {state?.progress.detail && (
+      {state?.config.enabled && state.progress.detail && (
         <p className="small" role="status">
           {state.progress.detail}
         </p>
       )}
+      {state && !state.config.enabled && (
+        <p className="small" role="status">
+          Discovery is paused.
+        </p>
+      )}
+      {state?.config.enabled &&
+        state.config.bluesky_fallback &&
+        state.progress.bluesky?.detail && (
+          <p className="small muted" role="status">
+            {state.progress.bluesky.detail}
+          </p>
+        )}
       {!!state?.matches.length && (
         <>
           <h3>People on MDT</h3>

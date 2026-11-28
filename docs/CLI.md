@@ -74,7 +74,7 @@ Read queries can run concurrently. Other provider-login/archive commands still r
 
 `mdt import-contacts contacts.vcf` imports a selected address book locally (512 KiB CLI input limit), and `mdt contacts-status` returns counts without private identifiers. Contact data is excluded from MCP, posts, and tracker payloads.
 
-Automatic tracker discovery, network-wide search and private contact matching/notifications are separate work, not implied by these commands.
+Automatic public-profile matching and tracker search are available through the discovery commands below. Private phone/email matching is not implemented.
 
 ## Crossposting
 
@@ -89,6 +89,8 @@ mdt deliver POST_ID bluesky
 ## Public network discovery
 
 See [tracker commands and trust model](TRACKER.md#agent-commands) for `tracker`, `discover`, `network-status`, `lookup`, `network-query`, and `fetch`. Local `query` continues to search the device library.
+
+`mdt bluesky-peers --limit 4` returns a bounded page of verified public AT Protocol peer records without a tracker or login. Supply `--cursor` from `next` and optionally `--relay HTTPS_ORIGIN`; maximum limit is 10. It neither follows nor connects automatically. Background discovery and Bluesky `lookup` use this independent PDS-based discovery path when the tracker is unavailable. Set `mdt tracker https://mdt.sh --no-bluesky-fallback` to disable automatic backup publication and reads. See [Bluesky fallback behavior and limits](BLUESKY_DISCOVERY.md).
 
 ## Portable files and watched publishing
 
