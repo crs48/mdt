@@ -681,7 +681,7 @@ impl Host {
             Request::Seeding { mode, network } => {
                 let node = self.node().await?;
                 let mut config = node.seeding_status().config;
-                if mode.is_some() || network.is_some() {
+                let status = if mode.is_some() || network.is_some() {
                     if let Some(mode) = mode {
                         config.mode = serde_json::from_value(json!(mode))
                             .context("Expected seeding mode auto, off, light, or full")?;
@@ -690,10 +690,13 @@ impl Host {
                         config.network = serde_json::from_value(json!(network))
                             .context("Expected network unknown, metered, or unmetered")?;
                     }
-                    Ok(serde_json::to_value(node.configure_seeding(config).await?)?)
+                    node.configure_seeding(config).await?
                 } else {
-                    Ok(serde_json::to_value(node.seeding_status())?)
-                }
+                    node.seeding_status()
+                };
+                let mut result = serde_json::to_value(status)?;
+                result["traffic"] = serde_json::to_value(node.transfer_status())?;
+                Ok(result)
             }
             Request::Sync { ticket, author } => {
                 let node = self.node().await?;
@@ -715,24 +718,35 @@ impl Host {
         let client = self.discovery.client()?;
         let mut source = "local";
         let mut post = Catalog::open(self.store.root())?.document(id, false)?;
-        if post.is_none() {
+        let mut peer_selection = None;
+        if post.as_ref().is_none_or(|post| {
+            post.metadata
+                .attachments
+                .iter()
+                .any(|item| !self.store.blobs().available(item))
+        }) {
             let node = self.node().await?;
-            for peer in client
+            let tickets: Vec<_> = client
                 .providers(id)
                 .await
                 .unwrap_or_default()
-                .iter()
-                .take(3)
+                .into_iter()
+                .map(|peer| peer.presence.ticket)
+                .collect();
+            if let Ok(Ok(found)) =
+                tokio::time::timeout(Duration::from_secs(90), node.fetch_from(&tickets, id)).await
             {
-                if let Ok(Ok((found, _))) = tokio::time::timeout(
-                    Duration::from_secs(30),
-                    node.fetch(&peer.presence.ticket, id),
-                )
-                .await
-                {
-                    post = Some(found);
+                if post.is_none() {
                     source = "peer";
-                    break;
+                }
+                post = Some(found.post);
+                peer_selection = Some(found.selection);
+            } else if post.is_none() {
+                // A deadline may interrupt media repair after the verified document
+                // was committed. Reuse it rather than downloading the post again.
+                post = Catalog::open(self.store.root())?.document(id, false)?;
+                if post.is_some() {
+                    source = "peer";
                 }
             }
         }
@@ -758,7 +772,7 @@ impl Host {
             }
         }
         Ok(
-            json!({"post":post,"source":source,"media_complete":pending.is_empty(),"media_pending":pending}),
+            json!({"post":post,"source":source,"media_complete":pending.is_empty(),"media_pending":pending,"peer_selection":peer_selection}),
         )
     }
 

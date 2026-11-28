@@ -1,5 +1,7 @@
 pub mod device;
+mod fetch;
 pub mod seeding;
+pub mod selection;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::{Endpoint, EndpointAddr, endpoint::presets};
@@ -109,6 +111,8 @@ pub struct Node {
     sync_lock: Mutex<()>,
     seeding: Arc<seeding::Controller>,
     power_monitor: JoinHandle<()>,
+    accounting: Arc<selection::Accounting>,
+    accounting_monitor: JoinHandle<()>,
 }
 
 impl Node {
@@ -158,8 +162,17 @@ impl Node {
         };
         let builder = builder
             .secret_key(iroh::SecretKey::from_bytes(&bytes))
-            .alpns(vec![ALPN.to_vec()]);
+            .alpns(vec![ALPN.to_vec(), selection::ALPN.to_vec()]);
         let endpoint = builder.bind().await?;
+        let accounting = Arc::new(selection::Accounting::open(store.root())?);
+        let checkpoint = accounting.clone();
+        let accounting_monitor = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                let checkpoint = checkpoint.clone();
+                let _ = tokio::task::spawn_blocking(move || checkpoint.flush()).await;
+            }
+        });
         let config = store
             .setting("seeding_config")?
             .map(|raw| serde_json::from_str(&raw))
@@ -184,6 +197,7 @@ impl Node {
         let accept_policy = seeding.clone();
         let accept_endpoint = endpoint.clone();
         let accept_store = store.clone();
+        let accept_accounting = accounting.clone();
         let listener = tokio::spawn(async move {
             let permits = Arc::new(Semaphore::new(16));
             let mut handlers = JoinSet::new();
@@ -205,10 +219,31 @@ impl Node {
                         let Ok(permit) = permits.clone().try_acquire_owned() else { incoming.refuse(); continue; };
                         let policy = accept_policy.clone();
                         let store = accept_store.clone();
+                        let accounting = accept_accounting.clone();
                         handlers.spawn(async move {
                             let _permit = permit;
                             let _ = timeout(Duration::from_secs(120), async {
                                 let connection = ServingConnection(timeout(TIMEOUT, incoming).await??);
+                                if connection.0.alpn() == selection::ALPN {
+                                    let (mut send, mut recv) = timeout(TIMEOUT, connection.0.accept_bi()).await??;
+                                    let bytes = timeout(TIMEOUT, recv.read_to_end(64)).await??;
+                                    let id = String::from_utf8(bytes)?;
+                                    ensure!(mdt_core::document::valid_id(&id), "Invalid availability query");
+                                    policy.request()?;
+                                    let has_post = tokio::task::spawn_blocking(move || mdt_core::catalog::Catalog::open(store.root())?.document(&id, false).map(|post| post.is_some())).await??;
+                                    let status = policy.status();
+                                    let hint = selection::Hint {
+                                        has_post,
+                                        ratio_milli: accounting.status().selection_ratio_milli,
+                                        dedicated: !status.mobile && status.config.mode == seeding::Mode::Full && status.config.network == seeding::Network::Unmetered,
+                                    };
+                                    let bytes = serde_json::to_vec(&hint)?;
+                                    policy.reserve(bytes.len() as u64, &mut 0)?;
+                                    timeout(TIMEOUT, send.write_all(&bytes)).await??;
+                                    send.finish()?;
+                                    let _ = timeout(TIMEOUT, send.stopped()).await?;
+                                    return Ok::<(), anyhow::Error>(());
+                                }
                                 let mut session_bytes = 0;
                                 // Bounded lifetime and request count; clients resume via durable cursors.
                                 for _ in 0..512 {
@@ -219,17 +254,21 @@ impl Node {
                                     match request {
                                         Request::Pull {after} => {
                                             let page = tokio::task::spawn_blocking(move || store.public_page(after)).await??;
+                                            let payload = !page.posts.is_empty();
                                             let bytes = serde_json::to_vec(&page)?;
                                             ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
                                             policy.reserve(bytes.len() as u64, &mut session_bytes)?;
                                             timeout(TIMEOUT, send.write_all(&bytes)).await??;
+                                            if payload { accounting.upload(bytes.len() as u64); }
                                         }
                                         Request::PullAuthor {author, after} => {
                                             let page = tokio::task::spawn_blocking(move || store.public_author_page(&author, after)).await??;
+                                            let payload = !page.posts.is_empty();
                                             let bytes = serde_json::to_vec(&page)?;
                                             ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
                                             policy.reserve(bytes.len() as u64, &mut session_bytes)?;
                                             timeout(TIMEOUT, send.write_all(&bytes)).await??;
+                                            if payload { accounting.upload(bytes.len() as u64); }
                                         }
                                         Request::Get {id} => {
                                             let post=tokio::task::spawn_blocking(move || mdt_core::catalog::Catalog::open(store.root())?.document(&id,false)).await??;
@@ -237,6 +276,7 @@ impl Node {
                                             ensure!(bytes.len()<=MAX_RESPONSE,"Response exceeds limit");
                                             policy.reserve(bytes.len() as u64, &mut session_bytes)?;
                                             timeout(TIMEOUT,send.write_all(&bytes)).await??;
+                                            if post.is_some() { accounting.upload(bytes.len() as u64); }
                                         }
                                         Request::Blob {hash} => {
                                             let path = tokio::task::spawn_blocking(move || {
@@ -258,6 +298,7 @@ impl Node {
                                                         let count = file.read(&mut chunk[..limit]).await?;
                                                         ensure!(count > 0, "Media truncated");
                                                         send.write_all(&chunk[..count]).await?;
+                                                        accounting.upload(count as u64);
                                                         remaining -= count as u64;
                                                     }
                                                     Ok::<_,anyhow::Error>(())
@@ -282,11 +323,17 @@ impl Node {
             sync_lock: Mutex::new(()),
             seeding,
             power_monitor,
+            accounting,
+            accounting_monitor,
         })
     }
 
     pub fn seeding_status(&self) -> seeding::Status {
         self.seeding.status()
+    }
+
+    pub fn transfer_status(&self) -> selection::Status {
+        self.accounting.status()
     }
 
     pub async fn configure_seeding(&self, config: seeding::Config) -> Result<seeding::Status> {
@@ -376,11 +423,15 @@ impl Node {
                     "Peer returned posts outside requested author"
                 );
                 let more = page.more;
+                let payload = !page.posts.is_empty();
                 let store = self.store.clone();
                 let key = peer_key.clone();
                 received +=
                     tokio::task::spawn_blocking(move || store.ingest_page(&key, previous, &page))
                         .await??;
+                if payload {
+                    self.accounting.download(bytes.len() as u64);
+                }
                 if !more {
                     return Ok(SyncResult {
                         author: author.into(),
@@ -454,6 +505,7 @@ impl Node {
         drop(file);
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || store.blobs().commit(tmp, &attachment)).await??;
+        self.accounting.download(received);
         Ok::<(), anyhow::Error>(())
     }
 
@@ -483,6 +535,7 @@ impl Node {
                 serde_json::from_slice::<Option<_>>(&bytes)?.context("Post not found on peer")?;
             ensure!(post.id == id, "Peer returned a different post");
             self.store.receive_public(&post)?;
+            self.accounting.download(bytes.len() as u64);
             ensure!(
                 !self.store.document_withdrawn(&post)?,
                 "Post is withdrawn; retained content is available only through local archival reads"
@@ -513,6 +566,9 @@ impl Node {
         self.endpoint.close().await;
         self.listener.abort();
         self.power_monitor.abort();
+        self.accounting_monitor.abort();
+        let accounting = self.accounting.clone();
+        let _ = tokio::task::spawn_blocking(move || accounting.flush()).await;
     }
 }
 
@@ -520,5 +576,6 @@ impl Drop for Node {
     fn drop(&mut self) {
         self.listener.abort();
         self.power_monitor.abort();
+        self.accounting_monitor.abort();
     }
 }
