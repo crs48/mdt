@@ -57,6 +57,13 @@ endpoint!(
     XrpcMethod::Query
 );
 
+endpoint!(
+    DeleteRecord,
+    DeleteRecordResponse,
+    "com.atproto.repo.deleteRecord",
+    XrpcMethod::Procedure("application/json")
+);
+
 #[derive(Serialize)]
 pub struct UploadBlob(#[serde(skip)] pub Vec<u8>);
 pub struct UploadBlobResponse;

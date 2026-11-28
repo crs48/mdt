@@ -8,6 +8,7 @@ use serde_json::json;
 use url::Url;
 
 pub const COLLECTION: &str = "sh.mdt.actor.identity";
+pub const DISCOVERY_COLLECTION: &str = "sh.mdt.actor.discovery";
 const DOMAIN: &[u8] = b"MDT Bluesky identity proof v1\0";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,5 +113,69 @@ impl Social {
             .await?
             .parse::<DefaultStr>()?;
         Ok(proof)
+    }
+}
+
+impl Social {
+    /// Restricted account metadata write. Never creates an app.bsky.feed.post.
+    pub async fn publish_discovery_record(
+        &self,
+        rkey: &str,
+        record: serde_json::Value,
+    ) -> Result<()> {
+        let _guard = self.start()?;
+        let account = self
+            .snapshot()?
+            .settings
+            .accounts
+            .get("bluesky")
+            .cloned()
+            .context("Connect Bluesky to publish fallback discovery")?;
+        let author = self.store.identity().public_key();
+        ensure!(
+            rkey.starts_with(&format!("{author}."))
+                && rkey.len() == 129
+                && rkey.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.'),
+            "Invalid per-device discovery key"
+        );
+        ensure!(
+            record["$type"] == DISCOVERY_COLLECTION
+                && record["proof"]["claim"]["did"] == account.id
+                && record["proof"]["claim"]["author"] == author,
+            "Discovery record must belong to the signed-in account"
+        );
+        ensure!(
+            serde_json::to_vec(&record)?.len() <= 24 * 1024,
+            "Discovery record is too large"
+        );
+        let session = oauth_store::restore(&self.http, &author, &account.id).await?;
+        session.send(xrpc::PutRecord(json!({"repo": account.id, "collection": DISCOVERY_COLLECTION, "rkey": rkey, "record": record, "validate": false}))).await?.parse::<DefaultStr>()?;
+        Ok(())
+    }
+    pub async fn remove_discovery_record(&self, did: &str, rkey: &str) -> Result<()> {
+        let _guard = self.start()?;
+        let account = self
+            .snapshot()?
+            .settings
+            .accounts
+            .get("bluesky")
+            .cloned()
+            .context("Connect Bluesky to remove fallback discovery")?;
+        let author = self.store.identity().public_key();
+        ensure!(
+            account.id == did
+                && rkey.starts_with(&format!("{author}."))
+                && rkey.len() == 129
+                && rkey.bytes().all(|b| b.is_ascii_hexdigit() || b == b'.'),
+            "Discovery record belongs to another account or device"
+        );
+        let session = oauth_store::restore(&self.http, &author, &account.id).await?;
+        session
+            .send(xrpc::DeleteRecord(
+                json!({"repo": did, "collection": DISCOVERY_COLLECTION, "rkey": rkey}),
+            ))
+            .await?
+            .parse::<DefaultStr>()?;
+        Ok(())
     }
 }

@@ -1,4 +1,7 @@
 //! Device-side tracker state and cursors. Private contacts never cross this boundary.
+mod fallback;
+pub use fallback::BackupStatus;
+
 use crate::{
     client::Client,
     protocol::{AccountQuery, Announcement, Binding, Match, PublicPost},
@@ -20,6 +23,11 @@ pub struct Config {
     pub enabled: bool,
     pub cache_posts: bool,
     pub sync_connections: bool,
+    #[serde(default = "default_backup")]
+    pub bluesky_fallback: bool,
+}
+fn default_backup() -> bool {
+    true
 }
 impl Default for Config {
     fn default() -> Self {
@@ -30,6 +38,7 @@ impl Default for Config {
             enabled: false,
             cache_posts: true,
             sync_connections: true,
+            bluesky_fallback: true,
         }
     }
 }
@@ -45,6 +54,12 @@ pub struct Progress {
     pub media_received: usize,
     #[serde(default)]
     pub warnings: Vec<String>,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub primary_error: Option<String>,
+    #[serde(default)]
+    pub bluesky: BackupStatus,
 }
 #[derive(Serialize)]
 pub struct ConnectionMatch {
@@ -142,7 +157,7 @@ impl Discovery {
         Client::new(&config.url)?;
         let reset = config.url != self.config()?.url;
         self.db()?.write(|db| {
-            if reset {db.execute_batch("DELETE FROM settings; DELETE FROM matches; DELETE FROM cached_posts;")?;}
+            if reset {db.execute_batch("DELETE FROM settings WHERE key NOT LIKE 'bluesky_%'; DELETE FROM matches; DELETE FROM cached_posts;")?;}
             db.execute("INSERT INTO settings VALUES('config',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value",[serde_json::to_string(&config)?])?;
             Ok(())
         })
@@ -179,7 +194,8 @@ impl Discovery {
         })
     }
     pub fn retry_identity(&self) -> Result<()> {
-        self.save("identity_retry_required", &false)
+        self.save("identity_retry_required", &false)?;
+        self.save("bluesky_publish_attempt", &0u64)
     }
     pub fn mark_seen(&self) -> Result<()> {
         self.db()?.write(|db| {
@@ -214,7 +230,7 @@ impl Discovery {
         self.save("progress", &progress)?;
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(180),
-            self.run(store, social, node, local_only, &config, &mut progress),
+            self.run(store, social, node, local_only, &mut progress),
         )
         .await;
         match result {
@@ -225,12 +241,18 @@ impl Discovery {
             ),
         }
         progress.status = if progress.warnings.is_empty() {
-            "connected"
+            if progress.source == "bluesky" {
+                "fallback"
+            } else {
+                "connected"
+            }
         } else {
             "needs_attention"
         }
         .into();
-        progress.detail = if progress.warnings.is_empty() {
+        progress.detail = if progress.source == "bluesky" && progress.warnings.is_empty() {
+            "Using Bluesky fallback discovery. Public tracker search and caching are unavailable; verified peers can still exchange posts and media.".into()
+        } else if progress.warnings.is_empty() {
             "Discovery checked. Public posts and matched connections are up to date for this batch."
                 .into()
         } else {
@@ -239,7 +261,7 @@ impl Discovery {
         self.save("progress", &progress)?;
         Ok(progress)
     }
-    async fn run(
+    async fn run_primary(
         &self,
         store: &Store,
         social: &Social,
@@ -250,7 +272,10 @@ impl Discovery {
     ) -> Result<()> {
         let client = Client::new(&config.url)?;
         ensure!(
-            client.info().await?["protocol"] == "mdt.tracker/1",
+            tokio::time::timeout(std::time::Duration::from_secs(5), client.info())
+                .await
+                .context("Tracker health check timed out")??["protocol"]
+                == "mdt.tracker/1",
             "This URL is not an MDT tracker"
         );
         // Independent stages: a relay outage must not stop caching or finding friends.
@@ -319,7 +344,12 @@ impl Discovery {
                         .connections
                         .iter()
                         .any(|edge| edge.person.id == found.binding.account && edge.following);
-                    self.accept_match(store, found, following, progress)?;
+                    self.accept_match(
+                        store,
+                        found,
+                        following && config.sync_connections,
+                        progress,
+                    )?;
                 }
             }
             self.save(&key, &page.next)?;
@@ -494,6 +524,9 @@ impl Discovery {
         if binding.author == store.identity().public_key() || store.is_blocked(&binding.author)? {
             return Ok(());
         }
+        if let Some(presence) = &found.presence {
+            self.remember_peer(presence)?;
+        }
         let previous: Option<(bool, String)> = self
             .db()?
             .read()?
@@ -619,6 +652,7 @@ mod tests {
                 enabled: true,
                 cache_posts: true,
                 sync_connections: true,
+                bluesky_fallback: true,
             })
             .unwrap();
         discovery.save("last_bluesky_link", &now()).unwrap();

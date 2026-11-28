@@ -4,6 +4,7 @@
 pub mod archive;
 #[cfg(feature = "server")]
 pub mod backend;
+pub mod bluesky;
 pub mod client;
 #[cfg(feature = "server")]
 pub mod config;

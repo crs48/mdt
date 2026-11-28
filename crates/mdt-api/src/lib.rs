@@ -125,6 +125,14 @@ pub enum Request {
         cache_posts: bool,
         #[serde(default = "yes")]
         sync_connections: bool,
+        #[serde(default = "yes")]
+        bluesky_fallback: bool,
+    },
+    /// Read a bounded, verified page of public Bluesky bootstrap peers.
+    BlueskyPeers {
+        relay: Option<String>,
+        cursor: Option<String>,
+        limit: Option<usize>,
     },
     Discover,
     NetworkSeen,
@@ -489,15 +497,40 @@ impl Host {
                 enabled,
                 cache_posts,
                 sync_connections,
+                bluesky_fallback,
             } => {
                 self.discovery.configure(mdt_tracker::local::Config {
                     url,
                     enabled,
                     cache_posts,
                     sync_connections,
+                    bluesky_fallback,
                 })?;
-                Ok(serde_json::to_value(self.discovery.snapshot()?)?)
+                let cleanup_warning = if !enabled || !bluesky_fallback {
+                    self.discovery
+                        .remove_backup(&self.social)
+                        .await
+                        .err()
+                        .map(|error| {
+                            format!("{error:#}. The previous record expires within 15 minutes.")
+                        })
+                } else {
+                    None
+                };
+                self.network_wake.notify_one();
+                let mut snapshot = serde_json::to_value(self.discovery.snapshot()?)?;
+                if let Some(warning) = cleanup_warning {
+                    snapshot["cleanup_warning"] = json!(warning);
+                }
+                Ok(snapshot)
             }
+            Request::BlueskyPeers {
+                relay,
+                cursor,
+                limit,
+            } => Ok(serde_json::to_value(
+                mdt_tracker::bluesky::bootstrap(&self.social, relay, cursor, limit).await?,
+            )?),
             Request::Discover => {
                 self.discovery.retry_identity()?;
                 let node = self.node().await?;
@@ -521,11 +554,10 @@ impl Host {
                 };
                 Ok(serde_json::to_value(
                     self.discovery
-                        .client()?
-                        .lookup(vec![mdt_tracker::protocol::AccountQuery {
-                            platform,
-                            account,
-                        }])
+                        .lookup(
+                            &self.social,
+                            vec![mdt_tracker::protocol::AccountQuery { platform, account }],
+                        )
                         .await?,
                 )?)
             }

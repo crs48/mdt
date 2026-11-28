@@ -156,6 +156,18 @@ enum Command {
         no_cache: bool,
         #[arg(long)]
         no_sync: bool,
+        /// Disable publishing and reading Bluesky fallback discovery records.
+        #[arg(long)]
+        no_bluesky_fallback: bool,
+    },
+    /// Read a bounded page of verified bootstrap peers from AT Protocol, without login.
+    BlueskyPeers {
+        #[arg(long)]
+        relay: Option<String>,
+        #[arg(long)]
+        cursor: Option<String>,
+        #[arg(long, default_value_t=4, value_parser=clap::value_parser!(u8).range(1..=10))]
+        limit: u8,
     },
     /// Announce public posts, discover imported connections, and sync a bounded batch.
     Discover,
@@ -818,6 +830,7 @@ async fn run(cli: Cli) -> Result<()> {
             disable,
             no_cache,
             no_sync,
+            no_bluesky_fallback,
         } => {
             return request(
                 &root,
@@ -826,6 +839,24 @@ async fn run(cli: Cli) -> Result<()> {
                     enabled: !disable,
                     cache_posts: !no_cache,
                     sync_connections: !no_sync,
+                    bluesky_fallback: !no_bluesky_fallback,
+                },
+                false,
+                false,
+            )
+            .await;
+        }
+        Command::BlueskyPeers {
+            relay,
+            cursor,
+            limit,
+        } => {
+            return request(
+                &root,
+                Request::BlueskyPeers {
+                    relay,
+                    cursor,
+                    limit: Some(limit.into()),
                 },
                 false,
                 false,

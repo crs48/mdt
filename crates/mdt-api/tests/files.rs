@@ -36,6 +36,7 @@ async fn a_stale_remote_search_cannot_override_a_locally_known_withdrawal() {
             enabled: true,
             cache_posts: false,
             sync_connections: false,
+            bluesky_fallback: false,
         })
         .unwrap();
     let response = serde_json::json!({"posts":[original, offline, withdrawal, active],"next":null})
@@ -394,6 +395,7 @@ async fn filesystem_alone_recovers_all_local_indexes_and_private_state() {
             enabled: false,
             cache_posts: false,
             sync_connections: false,
+            bluesky_fallback: false,
         })
         .unwrap();
     let report = app.call(Request::IndexRebuild).await.unwrap();

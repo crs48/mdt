@@ -25,7 +25,7 @@ use url::Url;
 
 pub const X_CALLBACK: &str = "http://127.0.0.1:34817/oauth/callback";
 const X_SCOPE: &str = "tweet.read tweet.write users.read follows.read media.write offline.access";
-pub const BLUESKY_SCOPE: &str = "atproto repo:app.bsky.feed.post?action=create repo:sh.mdt.actor.identity blob:image/* blob:video/*";
+pub const BLUESKY_SCOPE: &str = "atproto repo:app.bsky.feed.post?action=create repo:sh.mdt.actor.identity repo:sh.mdt.actor.discovery blob:image/* blob:video/*";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Account {

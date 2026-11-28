@@ -4320,6 +4320,7 @@ dependencies = [
  "futures-util",
  "hex",
  "http-body-util",
+ "iroh",
  "mdt-core",
  "mdt-net",
  "mdt-social",
