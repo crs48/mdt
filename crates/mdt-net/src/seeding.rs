@@ -146,6 +146,12 @@ impl Controller {
         Self(Mutex::new(state))
     }
     fn update(state: &mut State, now: Instant) {
+        // An explicit pause freezes remaining credit. It neither destroys the
+        // balance nor accrues credit while off; toggling cannot refill a bucket.
+        if state.config.mode == Mode::Off {
+            state.updated = now;
+            return;
+        }
         let elapsed = now.duration_since(state.updated).as_secs_f64() / 60.;
         let limits = state.budget_limits();
         state.bytes =
@@ -291,6 +297,48 @@ mod tests {
             low_power: false,
             foreground: true,
         }
+    }
+
+    #[test]
+    fn explicit_pause_preserves_credit_without_refilling_it() {
+        let full = Config {
+            mode: Mode::Full,
+            network: Network::Unmetered,
+        };
+        let controller = Controller::new(full, Power::External);
+        controller.reserve(100 * MIB, &mut 0).unwrap();
+        controller.request().unwrap();
+        controller.configure(Config {
+            mode: Mode::Off,
+            ..full
+        });
+        assert!(controller.request().is_err());
+        let mut state = controller.0.lock().unwrap();
+        let before = (state.bytes, state.requests);
+        let after_pause = state.updated + std::time::Duration::from_secs(600);
+        Controller::update(&mut state, after_pause);
+        assert_eq!((state.bytes, state.requests), before);
+        // Restore the same instant without granting elapsed pause time.
+        state.config = full;
+        Controller::update(&mut state, after_pause);
+        assert_eq!((state.bytes, state.requests), before);
+        state.updated = Instant::now();
+        drop(state);
+        controller.request().unwrap();
+        controller.reserve(MIB, &mut 0).unwrap();
+
+        let exhausted = Controller::new(Config::default(), Power::Unknown);
+        for _ in 0..60 {
+            exhausted.request().unwrap();
+        }
+        exhausted.reserve(8 * MIB, &mut 0).unwrap();
+        exhausted.configure(Config {
+            mode: Mode::Off,
+            ..Config::default()
+        });
+        exhausted.configure(Config::default());
+        assert!(exhausted.request().is_err());
+        assert!(exhausted.reserve(MIB, &mut 0).is_err());
     }
 
     #[test]
