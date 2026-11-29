@@ -1,0 +1,21 @@
+{
+  "recorded_at_utc": "2026-11-29T00:58:44.997347+00:00",
+  "source_base": "26ae5d246bb93d17ebc1be8d6b514c6a1f41c979",
+  "source_change": "Only swarm_benchmark reader limit raised to 1024; total post copies still capped at 32768.",
+  "benchmark_source_sha256": "a4274e494a56fca438381e75341a1e70f71e0fa483824bb36a738add61ba13c3",
+  "cargo_lock_sha256": "1a1ef80717b3ef65ab93a3e9d2e1c0a596a02c07aa9a8fe611d34e8b48aca5e8",
+  "extended_benchmark_binary_sha256": "dba0a34266fb2e7dcd747a79dca96fca498b33770a5771dc905d1e979a2df60c",
+  "cpu": "Apple M1 Max",
+  "cpu_count": 10,
+  "physical_memory_bytes": 68719476736,
+  "macos": "26.7",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "concurrent_transfers": 4,
+  "posts_per_reader": 8,
+  "reader_populations": [
+    32,
+    128,
+    1000
+  ],
+  "boundary": "One process; real loopback endpoints; durable APFS profiles; no tracker, media, public relay or WAN."
+}

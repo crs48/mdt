@@ -22,8 +22,8 @@ async fn main() -> Result<()> {
         .transpose()?
         .unwrap_or(64usize);
     ensure!(
-        (1..=128).contains(&peers) && (1..=256).contains(&posts),
-        "Use 1..128 readers and 1..256 posts"
+        (1..=1024).contains(&peers) && (1..=256).contains(&posts) && peers * posts <= 32768,
+        "Use 1..1024 readers, 1..256 posts, and at most 32768 total post copies"
     );
     let root = tempfile::tempdir()?;
     let seed = Arc::new(Store::open(root.path().join("seed").as_path())?);

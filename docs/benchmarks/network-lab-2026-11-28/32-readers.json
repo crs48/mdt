@@ -1,0 +1,1 @@
+{"duplicate_retry_received":0,"durable_posts_per_second":48.64989417222728,"elapsed_seconds":5.2620875,"endpoints":33,"fixture":"real loopback Iroh; durable Markdown+SQLite; no media; four simultaneous downloads; no public relays","posts_per_author":8,"readers":32,"sync_p50_ms":637.235959,"sync_p95_ms":721.948167,"unrelated_posts_excluded":8}

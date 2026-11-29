@@ -55,6 +55,8 @@ Mobile serving now requires current native observations of external power, unmet
 
 Client-side [peer selection](PEER_SELECTION.md) now combines latency and contribution hints, hedged requests, and two concurrent media downloads. A deterministic allocation model demonstrates near-one ratios among equivalent sources while preserving a large latency advantage; it is not an internet throughput benchmark.
 
+The [2026-11-28 population baseline](benchmarks/network-lab-2026-11-28/README.md) successfully ran **1,001 real loopback endpoints** in one process on the same 64 GiB Mac: 1,000 readers × eight small posts, four concurrent transfers, 8,000 durable copies in 165.999 seconds of transfer time, and 753.95 MiB peak process RSS. Entire-process wall time was 297.09 seconds. This author-sync fixture has no media, tracker, WAN, churn or multi-provider selection. It establishes a useful local test population, not thousand-way concurrent throughput. The [network lab exploration](explorations/0004_[_]_NETWORK_SIMULATION_AND_REAL_PEER_TESTING.md) recommends a Linux virtual network, independent activity ramps, physical soak hosts and small bounded cloud trials.
+
 Automatic replica placement, custody repair, media chunking, independent directory federation/DHT, fair remote admission and adaptive hot-content caches remain unimplemented. A bounded seeder is not yet an archival service.
 
 ## Historical baseline
