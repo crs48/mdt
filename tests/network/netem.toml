@@ -1,0 +1,17 @@
+format = "mdt.lab.v1"
+name = "netem"
+backend = "netem"
+seed = 20261128
+readers = 4
+providers = 2
+posts = 4
+rounds = 1
+concurrency = 2
+media_bytes = 32768
+pause_ms = 0
+timeout_seconds = 240
+request_timeout_seconds = 30
+recovery = true
+delay_ms = 20
+loss_percent = 1
+rate_kbit = 2048

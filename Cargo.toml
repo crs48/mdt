@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-mobile", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "crates/mdt-tracker", "apps/desktop/src-tauri"]
+members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-lab", "crates/mdt-mobile", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "crates/mdt-tracker", "apps/desktop/src-tauri"]
 exclude = ["vendor/n0-dns-resolver"]
 default-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli"]
 resolver = "2"
@@ -32,6 +32,14 @@ mdt-tracker = { path = "crates/mdt-tracker" }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Comparable optimized lab builds with symbols for local sampling profiles.
+[profile.lab]
+inherits = "release"
+lto = false
+codegen-units = 16
+debug = 1
+strip = false
 
 # n0-dns-resolver 0.1.1 selects macOS-only SystemConfiguration on iOS.
 # Keep the small iOS dispatch patch local until upstream ships an equivalent.

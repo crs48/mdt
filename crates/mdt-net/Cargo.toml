@@ -6,6 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 description = "Bounded, authenticated peer exchange for MDT"
 
+[features]
+lab = []
+
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true

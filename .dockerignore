@@ -7,6 +7,7 @@
 !vite.config.ts
 !vite.web.config.ts
 !crates/**
+!tests/network/**
 !vendor/n0-dns-resolver/**
 !apps/**
 !scripts/tracker-entrypoint.sh

@@ -1,0 +1,27 @@
+[package]
+name = "mdt-lab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Isolated, bounded MDT network experiments and profiling workloads"
+
+[features]
+netem = ["dep:patchbay"]
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tokio.workspace = true
+mdt-core.workspace = true
+mdt-net = { workspace = true, features = ["lab"] }
+rand.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+patchbay = { version = "=0.7.0", optional = true, default-features = false }

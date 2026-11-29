@@ -1,0 +1,17 @@
+format = "mdt.lab.v1"
+name = "soak"
+backend = "loopback"
+seed = 20261128
+readers = 8
+providers = 2
+posts = 2
+rounds = 120
+concurrency = 2
+media_bytes = 32768
+pause_ms = 10000
+timeout_seconds = 3600
+request_timeout_seconds = 30
+recovery = true
+delay_ms = 0
+loss_percent = 0
+rate_kbit = 100000

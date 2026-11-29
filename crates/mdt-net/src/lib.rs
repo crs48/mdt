@@ -115,6 +115,13 @@ pub struct Node {
     accounting_monitor: JoinHandle<()>,
 }
 
+enum Transport {
+    Public,
+    Loopback,
+    #[cfg(feature = "lab")]
+    Isolated(std::net::SocketAddr),
+}
+
 impl Node {
     /// Local-only mode binds loopback and disables public relays and discovery.
     pub async fn start(store: Arc<Store>, local_only: bool) -> Result<Self> {
@@ -129,6 +136,40 @@ impl Node {
     pub async fn start_with_device(
         store: Arc<Store>,
         local_only: bool,
+        device: Arc<device::DeviceMonitor>,
+    ) -> Result<Self> {
+        Self::start_transport(
+            store,
+            if local_only {
+                Transport::Loopback
+            } else {
+                Transport::Public
+            },
+            device,
+        )
+        .await
+    }
+
+    /// Development labs only: an explicit interface with no public discovery or relays.
+    /// Network namespaces/container policy provide egress isolation; the address may
+    /// be a synthetic routable IP in a private virtual network.
+    #[cfg(feature = "lab")]
+    pub async fn start_isolated(store: Arc<Store>, bind: std::net::SocketAddr) -> Result<Self> {
+        ensure!(
+            !bind.ip().is_unspecified() && !bind.ip().is_multicast(),
+            "Bind a specific lab interface"
+        );
+        Self::start_transport(
+            store,
+            Transport::Isolated(bind),
+            Arc::new(device::DeviceMonitor::default()),
+        )
+        .await
+    }
+
+    async fn start_transport(
+        store: Arc<Store>,
+        transport: Transport,
         device: Arc<device::DeviceMonitor>,
     ) -> Result<Self> {
         let key_path = store.root().join("transport.key");
@@ -152,13 +193,17 @@ impl Node {
             }
             Err(e) => return Err(e.into()),
         };
-        let builder = if local_only {
-            Endpoint::builder(presets::Minimal)
+        let builder = match transport {
+            Transport::Public => Endpoint::builder(presets::N0),
+            Transport::Loopback => Endpoint::builder(presets::Minimal)
                 .relay_mode(iroh::RelayMode::Disabled)
                 .clear_ip_transports()
-                .bind_addr("127.0.0.1:0")?
-        } else {
-            Endpoint::builder(presets::N0)
+                .bind_addr("127.0.0.1:0")?,
+            #[cfg(feature = "lab")]
+            Transport::Isolated(bind) => Endpoint::builder(presets::Minimal)
+                .relay_mode(iroh::RelayMode::Disabled)
+                .clear_ip_transports()
+                .bind_addr(bind)?,
         };
         let builder = builder
             .secret_key(iroh::SecretKey::from_bytes(&bytes))
