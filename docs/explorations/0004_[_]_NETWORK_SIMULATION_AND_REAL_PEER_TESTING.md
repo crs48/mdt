@@ -214,7 +214,7 @@ The future CLI should return a run ID, seed, git revision, environment, offered/
 - [x] Finish and record the 1,000-reader baseline: 8,000 durable copies, duplicate retry empty, normal serving budgets retained.
 - [ ] Add explicit private lab transport/relay/discovery configuration.
 - [ ] Build a two-peer Patchbay compatibility test, including a local TLS relay.
-- [ ] Add a shared TOML scenario and JSONL result/expected-data ledger.
+- [x] Add a shared TOML scenario and JSONL result/expected-data ledger.
 - [ ] Add process-per-peer and open-loop workload modes, using the real `fetch_from` path.
 - [ ] Add deterministic event-model sweeps using the production selection score.
 - [ ] Add bounded fault injection, calibrated network shaping and restart/rebuild oracles.
@@ -230,7 +230,7 @@ The future CLI should return a run ID, seed, git revision, environment, offered/
 - [ ] Validate imposed link conditions against measurements, including RTT directionality.
 - [ ] Run repeated paired policy trials and account for queued, rejected and canceled work.
 - [ ] Pass crash/restart and fresh-cache reconstruction with an external expected-data ledger.
-- [ ] Verify withdrawals stay excluded from public results after recovery.
+- [x] Verify withdrawals stay excluded from public results after recovery.
 - [ ] Show stable post-warmup resource trends for 24 hours before a week-long soak.
 - [ ] Demonstrate direct and forced-relay paths on multiple real networks.
 - [ ] Measure physical mobile behavior separately from emulated network conditions.
@@ -241,3 +241,9 @@ The immediate next implementation is a small isolated Patchbay proof, followed b
 ## References
 
 Primary links appear beside the claims they support above. The maintained repository references are [performance and scale](../PERFORMANCE.md), [peer selection](../PEER_SELECTION.md), [mobile policy](../MOBILE.md), and the [hosting exploration](0003_[_]_PORTABLE_TRACKER_HOSTING_FROM_PERSONAL_NODES_TO_GLOBAL_INDEXES.md). Record provider prices and upstream library versions again when implementing or provisioning the lab.
+
+## Local lab implementation follow-up
+
+The [local testing guide](../LOCAL_TESTING.md) now documents real multi-provider fetching with signed Markdown/media checks, bounded native and Linux namespace scenarios, source-change monitoring, and retained daily profiles. The Linux IPv4 run verifies transfers with configured delay/loss/shaping and a provider link interruption. Restart tests preserve the file/journal source of truth while deleting SQLite and confirm withdrawal visibility after rebuilding.
+
+Private relays, NAT/IPv6, calibrated network-condition measurements, process-per-peer/open-loop workloads, crash injection, and multi-day resource-trend evidence remain open. Configured impairments and an orderly restart are not substitutes for those tests.

@@ -19,3 +19,5 @@
 /crates/mdt-mobile/ios/.swiftpm/
 /crates/mdt-mobile/android/build/
 /crates/mdt-mobile/android/.gradle/
+
+__pycache__/

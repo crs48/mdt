@@ -179,3 +179,7 @@ connection is not verified Substack account login. Bluesky remains canonical ide
 
 Use **Write an article** in the composer, or publish a Markdown file through the CLI.
 See [Substack imports and long-form posts](docs/SUBSTACK.md) for commands and limits.
+
+## Local network lab
+
+Run `python3 scripts/lab.py check` for bounded network regression checks, or `python3 scripts/lab.py daily` for three timing passes plus a retained sampling profile. `watch-start` runs checks and profiles after code changes. The [local testing guide](docs/LOCAL_TESTING.md) covers setup, isolated Linux delay/loss tests, stress/soak scenarios, profile history, and regression warnings.
