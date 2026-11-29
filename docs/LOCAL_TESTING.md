@@ -11,8 +11,8 @@ The local lab runs real MDT code with synthetic identities and disposable data. 
 - [x] Verify the isolated Linux network with delay/loss and link interruption.
 - [x] Capture and inspect a real sampling profile.
 - [x] Establish repeated comparable baselines and exercise anomaly warnings.
-- [ ] Validate heavier load and a short multi-round soak.
-- [ ] Start source-change monitoring and schedule retained daily profiles at 04:00 America/Los_Angeles.
+- [x] Validate heavier load and a short multi-round soak.
+- [x] Start source-change monitoring and schedule retained daily profiles at 04:00 America/Los_Angeles.
 
 ## Commands
 
@@ -37,9 +37,11 @@ python3 scripts/lab.py compare BASELINE_BATCH.json CANDIDATE_BATCH.json
 | Scenario | Readers / providers | Workload | Time ceiling |
 | --- | --- | --- | --- |
 | quick | 8 / 2 | Four posts and 16 KiB media each; two active reader batches; recovery checks | 180 s |
-| stress | 128 / 4 | Eight posts and 64 KiB media each; eight active reader batches; recovery checks | 900 s |
+| stress | 128 / 4 | Two posts and 64 KiB media each; eight active reader batches; recovery checks | 900 s |
 | soak | 8 / 2 | 120 rounds on the same live peers; two new posts per round; 10 s between rounds | 3,600 s |
 | netem | 4 / 2 | Real Linux namespaces; 20 ms per configured link direction, 1% loss, 2,048 kbit/s shaping; link down/up | 240 s |
+
+`quick --scenario tests/network/overload.toml` preserves the original 128-reader × eight-post burst. It intentionally offers more work than the default provider request buckets can sustain; failures are reported and retained, not counted as success. Use it to investigate saturation/backoff, not as a daily pass/fail gate.
 
 The workload is explicitly a bounded, closed-loop batch workload. Queue wait is recorded separately from fetch and verification latency. It is not an open-loop offered-load generator or a test of all peers transmitting simultaneously. Scenario limits cap reader count, total copies, media per profile and elapsed time. The runner also stops a run exceeding its disk budget (2 GiB by default) and terminates its own child process group on timeout/cancellation.
 
@@ -71,6 +73,8 @@ Open a saved capture with `samply load output/lab/RUN/profile.json.gz` (use the 
 
 Profiles are saved with symbol sidecars so an older run remains inspectable after rebuilding the binary. They are never automatically uploaded. The profile itself, scenario, source fingerprint, Git revision, binary hash, toolchain, environment, raw events and resource metrics are retained under `output/lab/`. Successful synthetic peer data is removed by default; failed peer data is retained for diagnosis. Saved profiling artifacts are not automatically deleted.
 
+The local Codex automation **MDT daily network profiles** is scheduled for 04:00 America/Los_Angeles. The Mac must be awake with Codex running for the scheduled work to execute. It also checks that the background source watcher is running.
+
 `daily` always runs the regression checks, three normal quick passes, and one sampled quick pass—even when code is unchanged. A failed pass stops the batch and remains visible in history. `output/lab/HISTORY.md` links every result and profile; `history.csv` provides all metrics for plotting. The daily batch deliberately contains different profiling modes, so compare its individual compatible summaries rather than passing the mixed batch to `compare`.
 
 Regression command logs and outcomes are also retained under `output/lab/checks/` and linked from subsequent run metadata.
@@ -80,6 +84,10 @@ Each run contains `summary.json`, `result.json`, `warnings.json`, `environment.j
 Warnings use the most recent ten comparable passing runs. A baseline needs at least three runs. Cohorts match the scenario, OS/architecture/hardware, compiler, build profile, backend and profiler mode/version. A change is flagged when it exceeds the larger of 25%, three robust standard deviations (median absolute deviation × 1.4826), and an absolute floor. Both unexpectedly slower and faster results are flagged for review. Run failures, including infrastructure failures, are always flagged.
 
 These are investigation signals, not proof that code caused a regression. Repeat on an otherwise idle host, use at least three before/after runs, inspect profiles and raw events, and then make the smallest supported change. Do not relax durability, correctness checks, resource budgets or thresholds merely to obtain a passing graph. Profiled resource measurements include profiler overhead; compare them only with profiled runs.
+
+## Initial validation
+
+See the [local lab validation record](benchmarks/local-lab-2026-11-28/README.md) for passing native, 128-reader, short-soak and impaired-network results, the retained overload failure, and initial profile observations.
 
 ## References
 

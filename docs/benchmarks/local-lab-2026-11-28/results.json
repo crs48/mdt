@@ -1,0 +1,813 @@
+[
+  {
+    "run_id": "20261129T013005Z-ed558e1b",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "fa872822030cddd020956e8023be43e0d00f2bc0",
+      "source_fingerprint": "6771d2cdf587a5addcfff5fff2730f33b49a30adf63678a9567dc1a1a0f232aa",
+      "scenario_sha256": "18f6758379d6282c6b847e5658df3abcd30ef39676ef8755c89466b34366ee7c",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": false,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "netem",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:30:05.210259+00:00",
+      "docker_runtime": "29.8.0 linux arm64 7.0.12-linuxkit",
+      "container_limits": "4 CPUs; 4 GiB; 1024 PIDs; native Linux filesystem",
+      "image_id": "sha256:00ff086ba543856ebc0109554b998f4da19416aa2095d6cbcd4528d80dc9fc66"
+    },
+    "resources": {
+      "peak_rss_bytes": 43352064
+    },
+    "warnings": {
+      "baseline_runs": 0,
+      "alerts": [],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "netem",
+      "concurrency": 2,
+      "delay_ms": 20,
+      "format": "mdt.lab.v1",
+      "loss_percent": 1.0,
+      "media_bytes": 32768,
+      "name": "netem",
+      "pause_ms": 0,
+      "posts": 4,
+      "providers": 2,
+      "rate_kbit": 2048,
+      "readers": 4,
+      "recovery": true,
+      "request_timeout_seconds": 30,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 240
+    },
+    "completed": 16,
+    "successful": 16,
+    "failed": 0,
+    "setup_ms": 412.010584,
+    "transfer_ms": 7858.389171,
+    "fetch_p50_ms": 854.484417,
+    "fetch_p95_ms": 1720.493876,
+    "recovery_ms": 3966.185086,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 6,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  },
+  {
+    "run_id": "20261129T013406Z-4bef06a6",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "62f65ef842a14c615b43ab763abc3589c1588ff8",
+      "source_fingerprint": "b72e7fa5c48667af7f8153b8a710c678439896c64afbaae8bb3b021bf9d96622",
+      "scenario_sha256": "b66f926a24ccef0a35f2de1abe0a94a555dc730169baf7ca416bc4dd314852b0",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        246.88623046875,
+        187.08984375,
+        112.826171875
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": false,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:34:06.414955+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78"
+    },
+    "resources": {
+      "peak_rss_bytes": 32571392
+    },
+    "warnings": {
+      "baseline_runs": 1,
+      "alerts": [],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 2,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 16384,
+      "name": "quick",
+      "pause_ms": 0,
+      "posts": 4,
+      "providers": 2,
+      "rate_kbit": 100000,
+      "readers": 8,
+      "recovery": true,
+      "request_timeout_seconds": 15,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 180
+    },
+    "completed": 32,
+    "successful": 32,
+    "failed": 0,
+    "setup_ms": 3318.697333,
+    "transfer_ms": 2210.4075000000003,
+    "fetch_p50_ms": 126.017,
+    "fetch_p95_ms": 198.446083,
+    "recovery_ms": 705.525375,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 6,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  },
+  {
+    "run_id": "20261129T013414Z-3a521056",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "62f65ef842a14c615b43ab763abc3589c1588ff8",
+      "source_fingerprint": "b72e7fa5c48667af7f8153b8a710c678439896c64afbaae8bb3b021bf9d96622",
+      "scenario_sha256": "b66f926a24ccef0a35f2de1abe0a94a555dc730169baf7ca416bc4dd314852b0",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        241.28515625,
+        187.873046875,
+        113.97265625
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": false,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:34:15.002596+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78"
+    },
+    "resources": {
+      "peak_rss_bytes": 33308672
+    },
+    "warnings": {
+      "baseline_runs": 2,
+      "alerts": [],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 2,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 16384,
+      "name": "quick",
+      "pause_ms": 0,
+      "posts": 4,
+      "providers": 2,
+      "rate_kbit": 100000,
+      "readers": 8,
+      "recovery": true,
+      "request_timeout_seconds": 15,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 180
+    },
+    "completed": 32,
+    "successful": 32,
+    "failed": 0,
+    "setup_ms": 1412.098084,
+    "transfer_ms": 3538.936916,
+    "fetch_p50_ms": 127.11995800000001,
+    "fetch_p95_ms": 1565.366417,
+    "recovery_ms": 655.3927080000001,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 6,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  },
+  {
+    "run_id": "20261129T013422Z-9e6f83ed",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "62f65ef842a14c615b43ab763abc3589c1588ff8",
+      "source_fingerprint": "b72e7fa5c48667af7f8153b8a710c678439896c64afbaae8bb3b021bf9d96622",
+      "scenario_sha256": "b66f926a24ccef0a35f2de1abe0a94a555dc730169baf7ca416bc4dd314852b0",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        229.65087890625,
+        186.34765625,
+        113.8671875
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": false,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:34:22.563494+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78"
+    },
+    "resources": {
+      "peak_rss_bytes": 33669120
+    },
+    "warnings": {
+      "baseline_runs": 3,
+      "alerts": [
+        {
+          "metric": "recovery_ms",
+          "direction": "regression",
+          "value": 1029.656791,
+          "baseline_median": 705.525375,
+          "baseline_mad": 50.13266699999997,
+          "change_fraction": 0.4594185092208767
+        }
+      ],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 2,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 16384,
+      "name": "quick",
+      "pause_ms": 0,
+      "posts": 4,
+      "providers": 2,
+      "rate_kbit": 100000,
+      "readers": 8,
+      "recovery": true,
+      "request_timeout_seconds": 15,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 180
+    },
+    "completed": 32,
+    "successful": 32,
+    "failed": 0,
+    "setup_ms": 1332.444542,
+    "transfer_ms": 3473.515875,
+    "fetch_p50_ms": 127.021208,
+    "fetch_p95_ms": 1458.216208,
+    "recovery_ms": 1029.656791,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 6,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  },
+  {
+    "run_id": "20261129T013430Z-2459f164",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "62f65ef842a14c615b43ab763abc3589c1588ff8",
+      "source_fingerprint": "b72e7fa5c48667af7f8153b8a710c678439896c64afbaae8bb3b021bf9d96622",
+      "scenario_sha256": "b66f926a24ccef0a35f2de1abe0a94a555dc730169baf7ca416bc4dd314852b0",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        227.6865234375,
+        187.32958984375,
+        115.060546875
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": true,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:34:30.381059+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78",
+      "profiler_version": "samply 0.13.1"
+    },
+    "resources": {
+      "peak_rss_bytes": 58081280
+    },
+    "warnings": {
+      "baseline_runs": 0,
+      "alerts": [],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 2,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 16384,
+      "name": "quick",
+      "pause_ms": 0,
+      "posts": 4,
+      "providers": 2,
+      "rate_kbit": 100000,
+      "readers": 8,
+      "recovery": true,
+      "request_timeout_seconds": 15,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 180
+    },
+    "completed": 32,
+    "successful": 32,
+    "failed": 0,
+    "setup_ms": 3157.166958,
+    "transfer_ms": 2427.641125,
+    "fetch_p50_ms": 124.81408400000001,
+    "fetch_p95_ms": 173.69625,
+    "recovery_ms": 799.047083,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 6,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  },
+  {
+    "run_id": "20261129T013456Z-3f8cfccd",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "62f65ef842a14c615b43ab763abc3589c1588ff8",
+      "source_fingerprint": "fcc4dafa5da6d21c85b0ba4de7d391080ccc63f56d0bf1b35cfabf38d0a2c410",
+      "scenario_sha256": "b66f926a24ccef0a35f2de1abe0a94a555dc730169baf7ca416bc4dd314852b0",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        204.47509765625,
+        185.3955078125,
+        116.47216796875
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": true,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:34:57.001787+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78",
+      "profiler_version": "samply 0.13.1",
+      "regression_checks": null
+    },
+    "resources": {
+      "peak_rss_bytes": 56000512
+    },
+    "warnings": {
+      "baseline_runs": 1,
+      "alerts": [],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 2,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 16384,
+      "name": "quick",
+      "pause_ms": 0,
+      "posts": 4,
+      "providers": 2,
+      "rate_kbit": 100000,
+      "readers": 8,
+      "recovery": true,
+      "request_timeout_seconds": 15,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 180
+    },
+    "completed": 32,
+    "successful": 32,
+    "failed": 0,
+    "setup_ms": 1433.6490840000001,
+    "transfer_ms": 3617.128167,
+    "fetch_p50_ms": 125.300417,
+    "fetch_p95_ms": 1639.9720829999999,
+    "recovery_ms": 947.685917,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 6,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  },
+  {
+    "run_id": "20261129T013505Z-889f2f46",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "62f65ef842a14c615b43ab763abc3589c1588ff8",
+      "source_fingerprint": "fcc4dafa5da6d21c85b0ba4de7d391080ccc63f56d0bf1b35cfabf38d0a2c410",
+      "scenario_sha256": "b66f926a24ccef0a35f2de1abe0a94a555dc730169baf7ca416bc4dd314852b0",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        201.98681640625,
+        185.48291015625,
+        117.3076171875
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": true,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:35:05.932877+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78",
+      "profiler_version": "samply 0.13.1",
+      "regression_checks": null
+    },
+    "resources": {
+      "peak_rss_bytes": 54394880
+    },
+    "warnings": {
+      "baseline_runs": 2,
+      "alerts": [],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 2,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 16384,
+      "name": "quick",
+      "pause_ms": 0,
+      "posts": 4,
+      "providers": 2,
+      "rate_kbit": 100000,
+      "readers": 8,
+      "recovery": true,
+      "request_timeout_seconds": 15,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 180
+    },
+    "completed": 32,
+    "successful": 32,
+    "failed": 0,
+    "setup_ms": 1428.418625,
+    "transfer_ms": 3549.389917,
+    "fetch_p50_ms": 129.575,
+    "fetch_p95_ms": 1324.408625,
+    "recovery_ms": 991.691541,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 6,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  },
+  {
+    "run_id": "20261129T013514Z-d6c906c9",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "62f65ef842a14c615b43ab763abc3589c1588ff8",
+      "source_fingerprint": "fcc4dafa5da6d21c85b0ba4de7d391080ccc63f56d0bf1b35cfabf38d0a2c410",
+      "scenario_sha256": "b66f926a24ccef0a35f2de1abe0a94a555dc730169baf7ca416bc4dd314852b0",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        197.68017578125,
+        185.1435546875,
+        117.98583984375
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": true,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:35:14.688960+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78",
+      "profiler_version": "samply 0.13.1",
+      "regression_checks": null
+    },
+    "resources": {
+      "peak_rss_bytes": 58458112
+    },
+    "warnings": {
+      "baseline_runs": 3,
+      "alerts": [
+        {
+          "metric": "setup_ms",
+          "direction": "regression",
+          "value": 3336.5279170000003,
+          "baseline_median": 1433.6490840000001,
+          "baseline_mad": 5.23045900000011,
+          "change_fraction": 1.3272974915805826
+        },
+        {
+          "metric": "transfer_ms",
+          "direction": "improvement",
+          "value": 2303.477708,
+          "baseline_median": 3549.389917,
+          "baseline_mad": 67.73824999999988,
+          "change_fraction": -0.351021510212962
+        }
+      ],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 2,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 16384,
+      "name": "quick",
+      "pause_ms": 0,
+      "posts": 4,
+      "providers": 2,
+      "rate_kbit": 100000,
+      "readers": 8,
+      "recovery": true,
+      "request_timeout_seconds": 15,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 180
+    },
+    "completed": 32,
+    "successful": 32,
+    "failed": 0,
+    "setup_ms": 3336.5279170000003,
+    "transfer_ms": 2303.477708,
+    "fetch_p50_ms": 128.495792,
+    "fetch_p95_ms": 202.28574999999998,
+    "recovery_ms": 785.261875,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 6,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  },
+  {
+    "run_id": "20261129T013534Z-ab39a9a4",
+    "status": "failed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "62f65ef842a14c615b43ab763abc3589c1588ff8",
+      "source_fingerprint": "fcc4dafa5da6d21c85b0ba4de7d391080ccc63f56d0bf1b35cfabf38d0a2c410",
+      "scenario_sha256": "d4c4899a5765271a91144fbaa8097e41e2c81277878a383325fef45b81e59ccc",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        195.65185546875,
+        185.50341796875,
+        119.67529296875
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": false,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:35:34.456480+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78",
+      "regression_checks": null
+    },
+    "resources": {
+      "peak_rss_bytes": 210681856
+    },
+    "warnings": {
+      "baseline_runs": 0,
+      "alerts": [
+        {
+          "kind": "run_failure",
+          "error": null
+        }
+      ]
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 8,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 65536,
+      "name": "stress",
+      "pause_ms": 0,
+      "posts": 8,
+      "providers": 4,
+      "rate_kbit": 100000,
+      "readers": 128,
+      "recovery": true,
+      "request_timeout_seconds": 30,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 900
+    },
+    "completed": 1024,
+    "successful": 458,
+    "failed": 566,
+    "setup_ms": 38779.026709,
+    "transfer_ms": 21739.132208000003,
+    "fetch_p50_ms": 327.81770900000004,
+    "fetch_p95_ms": 431.372916,
+    "recovery_ms": 4.2e-05,
+    "recovery": {
+      "enabled": false
+    }
+  },
+  {
+    "run_id": "20261129T013823Z-f993f3b0",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "4853a67cb1a5b13dc76bce15f3db655029eea0f5",
+      "source_fingerprint": "f015355d798defc38ec7b4196a4b0a504bc281706e1cfcddb2c30b47ee48a16b",
+      "scenario_sha256": "8e121ceb115b009ba829ff6929e6f3d2c2c4cb689956bc8e383aeeff09c790b6",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        107.06591796875,
+        156.869140625,
+        120.00830078125
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": false,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:38:23.306962+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78",
+      "regression_checks": null
+    },
+    "resources": {
+      "peak_rss_bytes": 158597120
+    },
+    "warnings": {
+      "baseline_runs": 0,
+      "alerts": [],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 8,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 65536,
+      "name": "stress",
+      "pause_ms": 0,
+      "posts": 2,
+      "providers": 4,
+      "rate_kbit": 100000,
+      "readers": 128,
+      "recovery": true,
+      "request_timeout_seconds": 30,
+      "rounds": 1,
+      "seed": 20261128,
+      "timeout_seconds": 900
+    },
+    "completed": 256,
+    "successful": 256,
+    "failed": 0,
+    "setup_ms": 39080.967667000004,
+    "transfer_ms": 11757.059291000001,
+    "fetch_p50_ms": 353.410583,
+    "fetch_p95_ms": 455.398208,
+    "recovery_ms": 1115.9885000000002,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 4,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  },
+  {
+    "run_id": "20261129T013917Z-2c4d415f",
+    "status": "passed",
+    "environment": {
+      "format": "mdt.lab.run.v1",
+      "git_revision": "4853a67cb1a5b13dc76bce15f3db655029eea0f5",
+      "source_fingerprint": "f015355d798defc38ec7b4196a4b0a504bc281706e1cfcddb2c30b47ee48a16b",
+      "scenario_sha256": "4b26f6dac073687e982eef7f9a55d2b4e5b7c48ce09add049dd3e877b2f4033b",
+      "system": "Darwin",
+      "machine": "arm64",
+      "os_release": "25.6.0",
+      "load_average_at_start": [
+        95.05322265625,
+        145.859375,
+        118.26171875
+      ],
+      "cpu_count": 10,
+      "build_profile": "lab",
+      "profiled": false,
+      "hardware": "Apple M1 Max\n68719476736",
+      "backend": "loopback",
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "started_at_utc": "2026-11-29T01:39:17.861727+00:00",
+      "binary_sha256": "10ec9d7a502310c8f414d495d922a6f0567e4954dee51a78e48ee5fba7893a78",
+      "regression_checks": null
+    },
+    "resources": {
+      "peak_rss_bytes": 35127296
+    },
+    "warnings": {
+      "baseline_runs": 0,
+      "alerts": [],
+      "note": "Requires 3 comparable passing runs. Threshold: max(25%, 3 robust standard deviations, absolute floor). Reproduce before attributing a change to code."
+    },
+    "scenario": {
+      "backend": "loopback",
+      "concurrency": 2,
+      "delay_ms": 0,
+      "format": "mdt.lab.v1",
+      "loss_percent": 0.0,
+      "media_bytes": 32768,
+      "name": "soak-smoke",
+      "pause_ms": 1000,
+      "posts": 2,
+      "providers": 2,
+      "rate_kbit": 100000,
+      "readers": 8,
+      "recovery": true,
+      "request_timeout_seconds": 30,
+      "rounds": 5,
+      "seed": 20261128,
+      "timeout_seconds": 180
+    },
+    "completed": 80,
+    "successful": 80,
+    "failed": 0,
+    "setup_ms": 1331.3175830000002,
+    "transfer_ms": 7059.860291,
+    "fetch_p50_ms": 127.105584,
+    "fetch_p95_ms": 156.058167,
+    "recovery_ms": 756.361375,
+    "recovery": {
+      "counter_persistence": true,
+      "enabled": true,
+      "power_loss_tested": false,
+      "provider_outage": true,
+      "provider_restored": true,
+      "reader_restart": true,
+      "rebuild_verified_files": 12,
+      "withdrawal_hidden_after_rebuild": true
+    }
+  }
+]
