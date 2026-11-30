@@ -14,7 +14,7 @@ use tokio::{
     time::timeout,
 };
 
-pub const ALPN: &[u8] = b"mdt/posts/1";
+pub const ALPN: &[u8] = b"mdt/posts/2";
 const TICKET_DOMAIN: &[u8] = b"MDT peer ticket v1\0";
 const MAX_RESPONSE: usize = 600 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);

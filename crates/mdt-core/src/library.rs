@@ -63,10 +63,8 @@ pub(crate) fn ordinary_path(post: &Document, public: bool) -> PathBuf {
         .join(post.root_id());
     if post.is_withdrawal() {
         root.join("withdrawals").join(format!("{}.mdt", post.id))
-    } else if post.metadata.revision.is_some() {
-        root.join("revisions").join(&post.id).join("post.mdt")
     } else {
-        root.join("post.mdt")
+        root.join(format!("{}.mdt", post.id))
     }
 }
 
