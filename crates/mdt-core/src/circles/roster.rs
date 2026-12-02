@@ -197,6 +197,51 @@ fn info(db: &Connection, owner: &str, id: &str) -> Result<Circle> {
     })
 }
 impl Store {
+    /// Upgrade the earlier label-only preview in place, without publishing a roster.
+    pub(crate) fn upgrade_circle_rosters(&self) -> Result<()> {
+        let keys = {
+            let db = self.connection()?;
+            db.prepare("SELECT owner,id,label,active FROM circles c WHERE NOT EXISTS
+                (SELECT 1 FROM circle_info i WHERE i.owner=c.owner AND i.id=c.id) ORDER BY owner,id")?
+                .query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,bool>(3)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let me = self.identity().public_key();
+        for (owner, id, label, active) in keys {
+            self.write(|db| {
+                db.execute("INSERT INTO circle_info VALUES(?,?,'')",params![owner,id])?;
+                if active {
+                    for author in [&owner,&me] {
+                        db.execute("INSERT OR IGNORE INTO circle_people VALUES(?,?,?,'')",params![owner,id,author])?;
+                    }
+                }
+                if owner!=me {
+                    // Keep the previous subscription choice when the first full snapshot arrives.
+                    db.execute("INSERT OR IGNORE INTO circle_preferences VALUES(?,?,1,?)",params![owner,id,active])?;
+                    return Ok(());
+                }
+                let normalized=label.to_ascii_lowercase();
+                let words=normalized.split(|c:char| !c.is_ascii_alphanumeric())
+                    .filter(|part|!part.is_empty()).collect::<Vec<_>>();
+                let mut base=words.join("-");
+                if base.is_empty() { base.push_str("circle"); }
+                base.truncate(63);
+                let mut slug=base.trim_end_matches('-').to_owned();
+                let mut suffix=1u32;
+                while db.query_row("SELECT EXISTS(SELECT 1 FROM circles WHERE owner=? AND id<>? AND label=?)",
+                    params![owner,id,slug],|r|r.get::<_,bool>(0))? {
+                    suffix+=1;
+                    let prefix=base[..base.len().min(50)].trim_end_matches('-');
+                    slug=format!("{prefix}-{suffix}");
+                }
+                db.execute("INSERT INTO circle_admins VALUES(?)",[&id])?;
+                db.execute("INSERT OR IGNORE INTO circle_people SELECT ?1,id,recipient,'' FROM circle_members WHERE id=?2 AND active=1",params![owner,id])?;
+                db.execute("UPDATE circles SET label=?,sequence=max(sequence,COALESCE((SELECT max(sequence) FROM circle_members WHERE id=?),0)) WHERE owner=? AND id=?",params![slug,id,owner,id])?;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
     pub fn circles(&self) -> Result<Vec<Circle>> {
         let db = self.connection()?;
         let keys = db

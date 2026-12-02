@@ -116,6 +116,7 @@ impl Store {
         if needs_rebuild {
             store.rebuild_index()?;
         }
+        store.upgrade_circle_rosters()?;
         store.write(crate::outbox::recover)?;
         Ok(store)
     }

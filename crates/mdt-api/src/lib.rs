@@ -330,7 +330,8 @@ impl Host {
             "Local-only profiles require a loopback circle relay"
         );
         let key = format!(
-            "circle-cursor-{}",
+            "circle-cursor-{}-{}",
+            self.store.identity().public_key(),
             hex::encode(Sha256::digest(config.url.as_bytes()))
         );
         let mut cursor = self

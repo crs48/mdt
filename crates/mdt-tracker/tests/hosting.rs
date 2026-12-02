@@ -153,6 +153,21 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     }
     let http = reqwest::Client::new();
     let store = Store::open(&root.path().join("profile")).unwrap();
+    let circle = store.save_circle(None, "engineers").unwrap();
+    let sender = mdt_tracker::client::Client::new(&urls[0]).unwrap();
+    let receiver = mdt_tracker::client::Client::new(&urls[1]).unwrap();
+    let initial = store.pending_circle_mail().unwrap().pop().unwrap();
+    sender.put_mail(&initial).await.unwrap();
+    store
+        .save_circle(Some(&circle.id), "engineers-west")
+        .unwrap();
+    let current = store.pending_circle_mail().unwrap().pop().unwrap();
+    sender.put_mail(&current).await.unwrap();
+    receiver.put_mail(&initial).await.unwrap();
+    let read = mdt_core::circle_mail::ReadInbox::new(store.identity(), 0).unwrap();
+    let page = receiver.read_mail(&read).await.unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].envelope.ciphertext, current.ciphertext);
     let media_path = root.path().join("fixture.txt");
     std::fs::write(&media_path, "Portable shared media").unwrap();
     let media = store.blobs().import(&media_path).unwrap();

@@ -252,3 +252,36 @@ fn private_addresses_are_unique_per_creator_and_copied_rosters_are_independent()
     );
     assert_eq!(chris.circle_members(&union.id).unwrap().len(), 1);
 }
+
+#[test]
+fn earlier_local_rosters_keep_their_ids_and_members_without_sending_mail() {
+    let (dir, alice) = profile();
+    let owner = alice.identity().public_key();
+    let bob = mdt_core::Identity::generate().public_key();
+    let id = "K3yq7mV2_nP8sW4x";
+    drop(alice);
+    let db = rusqlite::Connection::open(dir.path().join("mdt.sqlite")).unwrap();
+    db.execute(
+        "INSERT INTO circles VALUES(?,?,?,0,1)",
+        [owner.as_str(), id, "East Bay"],
+    )
+    .unwrap();
+    db.execute("INSERT INTO circle_members VALUES(?,?,7,1)", [id, &bob])
+        .unwrap();
+    drop(db);
+    let alice = Store::open(dir.path()).unwrap();
+    let c = alice.circles().unwrap().pop().unwrap();
+    assert!(c.admin);
+    assert_eq!(c.label, "east-bay");
+    assert_eq!(c.id, id);
+    assert_eq!(alice.circle_members(id).unwrap(), vec![bob]);
+    assert!(alice.pending_circle_mail().unwrap().is_empty());
+    alice.save_circle(Some(id), "east-bay-friends").unwrap();
+    assert!(
+        alice
+            .pending_circle_mail()
+            .unwrap()
+            .iter()
+            .all(|m| m.revision > 7)
+    );
+}

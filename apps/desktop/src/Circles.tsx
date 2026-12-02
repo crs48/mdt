@@ -129,6 +129,21 @@ export function Circles({
                 <p title={c.owner}>
                   Creator {short(c.owner)} · {c.members.length} people
                 </p>
+                <details>
+                  <summary>Review invited people</summary>
+                  <p>
+                    Check the creator’s key with the person who invited you. The
+                    creator supplies the group address and member names.
+                  </p>
+                  <code>{c.owner}</code>
+                  <ul>
+                    {c.members.map((m) => (
+                      <li key={m.author} title={m.author}>
+                        {m.name || short(m.author)}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
                 {[true, false].map((active) => (
                   <Button
                     key={String(active)}
