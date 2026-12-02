@@ -13,6 +13,7 @@ fn host(root: &std::path::Path) -> Arc<Host> {
 }
 fn post(body: &str, key: &str) -> Request {
     Request::Post {
+        circle_id: None,
         body: body.into(),
         reply_to: None,
         attachments: vec![],
@@ -65,6 +66,7 @@ async fn agent_posts_reach_peer_with_media() {
     std::fs::write(&media, b"An attached file").unwrap();
     let published = a
         .call(Request::Post {
+            circle_id: None,
             body: "Post with media".into(),
             reply_to: None,
             attachments: vec![media],
@@ -127,4 +129,42 @@ async fn local_bridge_rejects_unauthenticated_requests() {
             .posts,
         0
     );
+}
+
+#[tokio::test]
+async fn circle_posts_keep_request_identity_through_renames() {
+    let root = tempfile::tempdir().unwrap();
+    let app = host(root.path());
+    let circle = app
+        .call(Request::SaveCircle {
+            id: None,
+            label: "Oakland Friends".into(),
+        })
+        .await
+        .unwrap();
+    let id = circle["id"].as_str().unwrap().to_string();
+    let req = |target: Option<String>| {
+        let mut request = post("Walk?", "circle-job");
+        if let Request::Post { circle_id, .. } = &mut request {
+            *circle_id = target;
+        }
+        request
+    };
+    let first = app.call(req(Some(id.clone()))).await.unwrap();
+    assert!(
+        first["post"]["body"]
+            .as_str()
+            .unwrap()
+            .contains("Oakland Friends")
+    );
+    app.call(Request::SaveCircle {
+        id: Some(id.clone()),
+        label: "East Bay".into(),
+    })
+    .await
+    .unwrap();
+    let retry = app.call(req(Some(id))).await.unwrap();
+    assert_eq!(retry["post"], first["post"]);
+    assert_eq!(retry["replayed"], true);
+    assert!(app.call(req(None)).await.is_err());
 }

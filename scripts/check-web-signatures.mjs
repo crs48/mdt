@@ -12,6 +12,12 @@ try {
   const post=result.data.post;
   assert.equal(post.metadata.format,'mdt.post.v2');
   await verify(post);
+  const circle = JSON.parse(execFileSync('target/debug/mdt', ['--profile',profile,'rpc','-'], {input:JSON.stringify({method:'save_circle',label:'Oakland Friends'}),encoding:'utf8'})).data;
+  const addressed = JSON.parse(execFileSync('target/debug/mdt', ['--profile',profile,'post','--stdin','--literal','--circle',circle.id], {input:'Walk?',encoding:'utf8'})).data.post;
+  assert.equal(addressed.metadata.format, post.metadata.format);
+  assert.ok(addressed.body.includes(circle.id));
+  await verify(addressed);
+  await assert.rejects(verify({...addressed,body:addressed.body.replace('Oakland Friends','Public')}));
   const article=JSON.parse(execFileSync('target/debug/mdt',['--profile',profile,'post','--stdin','--literal'],{input:'# Long article\n\n'+ 'Paragraph with **formatting**.\n\n'.repeat(2000),encoding:'utf8'})).data.post;
   assert.ok(article.body.length > 16384);
   await verify(article);

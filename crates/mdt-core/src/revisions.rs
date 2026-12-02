@@ -288,6 +288,20 @@ impl Store {
         let original = self
             .get(first.root_id())?
             .context("Original post not found")?;
+        let body = match crate::circles::Audience::read(&original.body) {
+            Some(_) if !body.starts_with(crate::circles::PREFIX) => {
+                // Preserve optional audience fields this reader does not understand.
+                let directive = original.body.lines().next().unwrap_or_default();
+                format!("{directive}\n\n{body}")
+            }
+            expected => {
+                ensure!(
+                    crate::circles::Audience::read(&body) == expected,
+                    "A revision cannot change its circle"
+                );
+                body
+            }
+        };
         let post = Document::create_revision(
             self.identity(),
             &self.name()?,

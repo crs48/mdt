@@ -168,9 +168,31 @@ pub enum Request {
         #[serde(default)]
         restart: bool,
     },
+    Circles,
+    SaveCircle {
+        id: Option<String>,
+        label: String,
+    },
+    CircleMembers {
+        id: String,
+    },
+    CircleInvitation {
+        id: String,
+        recipient: String,
+        active: bool,
+    },
+    AcceptCircle {
+        ticket: String,
+    },
+    UnsubscribeCircle {
+        owner: String,
+        id: String,
+    },
     /// Signed public post. Publishing makes it available to peers; it is not a delivery receipt.
     Post {
         body: String,
+        #[serde(default)]
+        circle_id: Option<String>,
         #[serde(default)]
         reply_to: Option<String>,
         #[serde(default)]
@@ -245,6 +267,7 @@ pub struct Host {
     import_wake: Arc<tokio::sync::Notify>,
 }
 pub struct PublishInput {
+    pub circle_id: Option<String>,
     pub body: String,
     pub reply_to: Option<String>,
     pub attachments: Vec<mdt_core::Attachment>,
@@ -615,8 +638,29 @@ impl Host {
             Request::Status => Ok(
                 json!({"author":self.store.identity().public_key(),"name":self.store.name()?,"profile":self.store.root(),"library":Catalog::open(self.store.root())?.stats(false)?,"scope":"public posts stored on this device","local_only":self.local_only}),
             ),
+            Request::Circles => Ok(serde_json::to_value(self.store.circles()?)?),
+            Request::SaveCircle { id, label } => Ok(serde_json::to_value(
+                self.store.save_circle(id.as_deref(), &label)?,
+            )?),
+            Request::CircleMembers { id } => Ok(json!(self.store.circle_members(&id)?)),
+            Request::CircleInvitation {
+                id,
+                recipient,
+                active,
+            } => Ok(json!(
+                self.store.circle_invitation(&id, &recipient, active)?
+            )),
+            Request::AcceptCircle { ticket } => {
+                self.store.accept_circle(&ticket)?;
+                Ok(Value::Null)
+            }
+            Request::UnsubscribeCircle { owner, id } => {
+                self.store.unsubscribe_circle(&owner, &id)?;
+                Ok(Value::Null)
+            }
             Request::Post {
                 body,
+                circle_id,
                 reply_to,
                 attachments,
                 idempotency_key,
@@ -646,6 +690,7 @@ impl Host {
                 let mut result = self
                     .publish(PublishInput {
                         body,
+                        circle_id,
                         reply_to,
                         attachments: media,
                         idempotency_key,
@@ -779,15 +824,18 @@ impl Host {
     pub async fn publish(&self, input: PublishInput) -> Result<Value> {
         let PublishInput {
             body,
+            circle_id,
             reply_to,
             attachments,
             idempotency_key,
             resolve_mentions,
             destinations,
         } = input;
-        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(
-            &json!({"body":body,"reply_to":reply_to,"attachments":attachments,"resolve_mentions":resolve_mentions,"destinations":destinations}),
-        )?));
+        let mut payload = json!({"body":body,"reply_to":reply_to,"attachments":attachments,"resolve_mentions":resolve_mentions,"destinations":destinations});
+        if let Some(id) = &circle_id {
+            payload["circle_id"] = json!(id);
+        }
+        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&payload)?));
         if let Some(key) = &idempotency_key
             && let Some(post) = self.store.published_request(key, &fingerprint)?
         {
@@ -804,6 +852,15 @@ impl Host {
         let plans = self
             .social
             .destinations(&body, &attachments, &destinations)?;
+        let body = if let Some(id) = circle_id {
+            ensure!(
+                reply_to.is_none(),
+                "Replies inherit the parent post's audience"
+            );
+            self.store.owned_audience(&id)?.attach(&body)?
+        } else {
+            body
+        };
         let store = self.store.clone();
         let post = tokio::task::spawn_blocking(move || {
             store.publish_once_to(

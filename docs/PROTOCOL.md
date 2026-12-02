@@ -66,6 +66,53 @@ Authorship is one key per profile in this version. Changing a name affects futur
 documents only. There is no claim that a signature proves factual truth or a
 social account identity. `source` fields are assertions signed by the importer.
 
+## Public posts addressed to circles
+
+The file version applies to the signed document as a whole. Optional audience
+information has a stable, unversioned name. Existing v1 and v2 readers can verify
+the same bytes, and writers keep the ordinary post format. Future optional fields
+inside the audience object can be ignored. Changes to the signing rules or the
+meaning of required data need a new document format and a reader for existing
+formats.
+
+An addressed post starts its signed Markdown body with one line such as
+
+```markdown
+<!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x","label":"Oakland Friends"} -->
+
+Anyone up for a walk?
+```
+
+Only the first line can carry the directive. The payload is a JSON object.
+Writers escape angle brackets inside strings and insert a blank line before the
+post text. The ID is 12 random bytes encoded as 16 unpadded base64url characters.
+Labels are nonblank, at most 80 UTF-8 bytes, and may contain spaces and Unicode.
+Renaming preserves the ID and the original signed label on previous posts.
+The current v2 format authenticates the Markdown body, including these fields.
+Its TOML header comments do not participate in the signature.
+
+The home feed matches a subscription by the original author's signing key and
+the short ID. Subscribing also makes matching posts already on the device
+eligible for the feed. The Following tab additionally applies its author filter.
+A signed reply or revision inherits its circle through its parent or original
+post. Out-of-order threads resolve when missing ancestors arrive. Direct reads,
+public replication and the web viewer use the same public document regardless
+of membership. Older clients may show it in any feed.
+
+In the desktop app, open **Network → Circles** to create or rename a circle.
+A member shares their MDT author key. The owner creates an invitation and sends
+it through a private channel of their choice. The recipient pastes it under
+**Join a circle**. Removals use the same workflow. Each signed update addresses
+one recipient and carries an increasing sequence so a delayed invitation cannot
+undo a later removal. Once subscribed, devices match posts during ordinary sync.
+Circle posts do not cross-post to services that cannot express this audience.
+
+Rosters and subscription state live in the private local profile. The public
+post contains only the ID and label. Invitations contain the selected recipient
+and are signed plaintext. Use a private channel to deliver them. Automated
+invitation delivery, OS push notifications and encrypted roster sync between
+account devices are future work.
+
 ## Immutable revisions and derived placement
 
 An original identifies its own root through its content ID and omits `revision`.

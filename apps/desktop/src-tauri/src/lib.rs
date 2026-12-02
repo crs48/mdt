@@ -64,6 +64,7 @@ struct Snapshot {
     draft: String,
     feed: FeedPage,
     contacts: Vec<Contact>,
+    circles: Vec<mdt_core::circles::Circle>,
     deliveries: Vec<Delivery>,
     media: HashMap<String, String>,
 }
@@ -91,6 +92,7 @@ async fn snapshot(
             author: store.identity().public_key(),
             draft: store.setting("draft")?.unwrap_or_default(),
             contacts: store.follows()?,
+            circles: store.circles()?,
             deliveries: store.deliveries()?,
             feed,
             media,
@@ -105,6 +107,7 @@ async fn save_setting(state: State<'_, AppState>, key: String, value: String) ->
 }
 #[tauri::command]
 async fn publish(
+    circle_id: Option<String>,
     state: State<'_, AppState>,
     body: String,
     reply_to: Option<String>,
@@ -115,6 +118,7 @@ async fn publish(
     state
         .agent
         .publish(mdt_api::PublishInput {
+            circle_id,
             body,
             reply_to,
             attachments,

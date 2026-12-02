@@ -1131,3 +1131,19 @@ input[type="checkbox"] { accent-color:var(--foreground); width:16px; min-width:1
   .plain-fallback { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; }
   @media(max-width:700px) { .write-button.hide-while-writing { display:none; } }
 }
+
+.circle-manager fieldset {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.circle-manager fieldset > button { justify-self: start; }
+.circle-manager select, .composer-heading select {
+  max-width: 100%;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
