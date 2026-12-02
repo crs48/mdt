@@ -470,7 +470,7 @@ impl Store {
         let p = Preference {
             owner: owner.into(),
             id: id.into(),
-            revision: clock.max(previous + 1),
+            revision: preference_revision(self.identity(), owner, id, clock, previous, active)?,
             active,
         };
         apply_preference(db, &p)?;
@@ -546,9 +546,50 @@ fn apply_roster(db: &Connection, r: &Roster) -> Result<()> {
     }
     Ok(())
 }
+// Two paired devices can make opposite choices at the same clock tick, especially
+// after a clock adjustment. Equal revisions must always represent the same choice.
+// Blind the tie-break bit so the relay cannot read join/leave from its parity.
+fn preference_revision(
+    identity: &Identity,
+    owner: &str,
+    id: &str,
+    clock: i64,
+    previous: i64,
+    active: bool,
+) -> Result<i64> {
+    let tick = clock.max(previous / 2 + 1);
+    let tie_key = identity.sign(&domain_bytes(
+        b"MDT private preference ordering\0",
+        &(owner, id, tick),
+    )?);
+    let mask = hex::decode(&tie_key[..2])?[0] & 1;
+    tick.checked_mul(2)
+        .and_then(|value| value.checked_add(i64::from(mask ^ u8::from(active))))
+        .context("Circle preference sequence exhausted")
+}
+
 fn apply_preference(db: &Connection, p: &Preference) -> Result<()> {
     if db.execute("INSERT INTO circle_preferences VALUES(?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET revision=excluded.revision,active=excluded.active WHERE excluded.revision>circle_preferences.revision",params![p.owner,p.id,p.revision,p.active])?>0 {
         db.execute("UPDATE circles SET active=? WHERE owner=? AND id=? AND EXISTS(SELECT 1 FROM circle_people WHERE owner=? AND id=?)",params![p.active,p.owner,p.id,p.owner,p.id])?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn paired_choices_converge_even_when_the_clock_moves_backwards() {
+        let account = Identity::generate();
+        let next = |clock, previous, active| {
+            preference_revision(&account, "owner", "circle", clock, previous, active).unwrap()
+        };
+        for clock in [50, 200] {
+            let join = next(clock, 210, true);
+            let leave = next(clock, 210, false);
+            assert!(join > 210 && leave > 210 && join != leave);
+            assert_eq!(join, next(clock, 210, true));
+            assert!(next(clock, join.max(leave), false) > join.max(leave));
+        }
+    }
 }
