@@ -11,11 +11,13 @@ export function PostContent({
   body,
   attachments,
   media,
+  groupName,
   full = false,
 }: {
   body: string;
   attachments: Attachment[];
   media?: Record<string, string>;
+  groupName?: (id: string) => string;
   full?: boolean;
 }) {
   const [expanded, setExpanded] = useState(full);
@@ -33,7 +35,9 @@ export function PostContent({
       className={long || body.startsWith("# ") ? "article-content" : undefined}
     >
       {audience && (
-        <p className="import-label">Public · For {audience.label}</p>
+        <p className="import-label">
+          Public · For {groupName?.(audience.id) ?? audience.id}
+        </p>
       )}
       <Suspense fallback={<pre className="plain-fallback">{shown}</pre>}>
         <Markdown body={shown} attachments={attachments} media={media} />

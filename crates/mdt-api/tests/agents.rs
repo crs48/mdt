@@ -138,7 +138,7 @@ async fn circle_posts_keep_request_identity_through_renames() {
     let circle = app
         .call(Request::SaveCircle {
             id: None,
-            label: "Oakland Friends".into(),
+            label: "oakland-friends".into(),
         })
         .await
         .unwrap();
@@ -151,15 +151,10 @@ async fn circle_posts_keep_request_identity_through_renames() {
         request
     };
     let first = app.call(req(Some(id.clone()))).await.unwrap();
-    assert!(
-        first["post"]["body"]
-            .as_str()
-            .unwrap()
-            .contains("Oakland Friends")
-    );
+    assert!(first["post"]["body"].as_str().unwrap().contains(&id));
     app.call(Request::SaveCircle {
         id: Some(id.clone()),
-        label: "East Bay".into(),
+        label: "east-bay".into(),
     })
     .await
     .unwrap();

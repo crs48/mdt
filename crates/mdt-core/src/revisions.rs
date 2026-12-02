@@ -292,7 +292,21 @@ impl Store {
             Some(_) if !body.starts_with(crate::circles::PREFIX) => {
                 // Preserve optional audience fields this reader does not understand.
                 let directive = original.body.lines().next().unwrap_or_default();
-                format!("{directive}\n\n{body}")
+                let raw = directive
+                    .trim_end_matches('\r')
+                    .strip_prefix(crate::circles::PREFIX)
+                    .and_then(|line| line.strip_suffix(" -->"))
+                    .context("Invalid audience directive")?;
+                let mut fields: serde_json::Map<String, serde_json::Value> =
+                    serde_json::from_str(raw)?;
+                if fields.remove("label").is_some() {
+                    let json = serde_json::to_string(&fields)?
+                        .replace('<', "\\u003c")
+                        .replace('>', "\\u003e");
+                    format!("{}{json} -->\n\n{body}", crate::circles::PREFIX)
+                } else {
+                    format!("{directive}\n\n{body}")
+                }
             }
             expected => {
                 ensure!(

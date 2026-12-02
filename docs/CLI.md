@@ -199,15 +199,13 @@ See [Substack details](SUBSTACK.md) for feed completeness and attribution.
 
 ## Circle posts
 
-Create a local circle and use the returned ID when posting:
+Create a circle, invite an MDT account, and sync pending changes with the configured tracker.
 
 ```sh
-echo '{"method":"save_circle","label":"Oakland Friends"}' | mdt rpc -
-mdt post walk.md --circle K3yq7mV2_nP8sW4x
+echo '{"method":"save_circle","label":"engineers"}' | mdt rpc -
+echo '{"method":"circle_invitation","id":"K3yq7mV2_nP8sW4x","recipient":"<member-author-key>","name":"Alex","active":true}' | mdt rpc -
+echo '{"method":"sync_circles"}' | mdt rpc -
+mdt post walk.md --circle crs.land/engineers
 ```
 
-The ID above is an example. List your own circles and subscriptions with
-`echo '{"method":"circles"}' | mdt rpc -`. Circle names and IDs appear in
-public posts. The local agent schema includes `circle_members`,
-`circle_invitation`, `accept_circle` and `unsubscribe_circle` for managing
-the private membership state. [Membership and feed behavior](PROTOCOL.md#public-posts-addressed-to-circles).
+Replace the example ID with the returned ID. A joined circle can be addressed by its ID or its local `handle/slug` address. List private invitations and rosters with `{"method":"circles"}`. Accept a pending invitation with `{"method":"choose_circle","owner":"<creator-author-key>","id":"<circle-id>","active":true}`. Only the opaque ID appears in the public audience directive. [Circle membership and delivery](PROTOCOL.md#public-posts-addressed-to-circles).

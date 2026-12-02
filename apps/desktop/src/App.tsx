@@ -1,4 +1,4 @@
-import { Circles } from "./Circles";
+import { Circles, circleAddress } from "./Circles";
 import { readAudience } from "./audience";
 import { Seeding } from "./Seeding";
 import {
@@ -160,6 +160,10 @@ export function App({
     (!!body.trim() || !!attachments.length) &&
     bytes <= 262144;
 
+  function audienceName(id: string) {
+    const joined = data?.circles.filter((c) => !c.pending && c.id === id);
+    return joined?.length === 1 ? circleAddress(joined[0]) : id;
+  }
   function navigate(next: View) {
     if (next === view) return;
     scrollPositions.current[view] = window.scrollY;
@@ -251,6 +255,30 @@ export function App({
         "Open the native MDT app with pnpm desktop to use your local identity and peer network.",
       );
   }, [refresh, setError]);
+  const knownCircles = useRef("");
+  knownCircles.current = JSON.stringify(data?.circles ?? []);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    const poll = async () => {
+      if (document.hidden) return;
+      const circles = await invoke<Snapshot["circles"]>("network_request", {
+        request: { method: "circles" },
+      });
+      if (!cancelled && JSON.stringify(circles) !== knownCircles.current)
+        await refresh();
+    };
+    const update = () => {
+      void poll().catch(() => {});
+    };
+    const timer = window.setInterval(update, 15000);
+    window.addEventListener("focus", update);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", update);
+    };
+  }, [refresh]);
   useEffect(() => {
     if (!initialized.current) return;
     draftTimer.current = setTimeout(() => {
@@ -600,6 +628,12 @@ export function App({
         {view === "feed" ? (
           <>
             <SetupProgress state={onboarding} />
+            {data?.circles.some((c) => c.pending) && (
+              <Button onClick={() => navigate("network")}>
+                Review circle invitations (
+                {data.circles.filter((c) => c.pending).length})
+              </Button>
+            )}
             <div className="feed-tabs">
               <SegmentedControl
                 aria-label="Feed filter"
@@ -636,7 +670,8 @@ export function App({
                   {articleMode ? "Write an article" : data?.name || "You"}
                 </strong>
                 <span className="composer-audience">
-                  Public{replyAudience ? " · For " + replyAudience : ""}
+                  Public
+                  {replyAudience ? " · For " + audienceName(replyAudience) : ""}
                 </span>
                 {!replyTo && (
                   <select
@@ -647,22 +682,32 @@ export function App({
                   >
                     <option value="">Everyone</option>
                     {data?.circles
-                      .filter((c) => c.owner === data.author)
+                      .filter((c) => !c.pending)
                       .map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.label}
-                          {data.circles.some(
-                            (other) =>
-                              other.owner === c.owner &&
-                              other.id !== c.id &&
-                              other.label === c.label,
-                          )
-                            ? " · " + c.id
-                            : ""}
+                        <option key={c.owner + c.id} value={c.id}>
+                          {circleAddress(c)}
                         </option>
                       ))}
                   </select>
                 )}
+                {circleId &&
+                  !replyTo &&
+                  data?.circles
+                    .filter((c) => c.id === circleId && !c.pending)
+                    .map((c) => (
+                      <details key={c.owner + c.id}>
+                        <summary>
+                          Who’s in this circle? ({c.members.length})
+                        </summary>
+                        <ul>
+                          {c.members.map((m) => (
+                            <li key={m.author} title={m.author}>
+                              {m.name || short(m.author)}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ))}
                 {expanded && !body.trim() ? (
                   <Button
                     variant="ghost"
@@ -847,6 +892,7 @@ export function App({
                     ) : null}
                     <PostContent
                       key={post.id}
+                      groupName={audienceName}
                       body={post.body}
                       attachments={post.metadata.attachments}
                       media={mediaUrls}
@@ -927,7 +973,7 @@ export function App({
                       <Button
                         variant="ghost"
                         onClick={() =>
-                          compose(post.id, readAudience(post.body)?.label)
+                          compose(post.id, readAudience(post.body)?.id)
                         }
                       >
                         <Icon name="reply" /> Reply

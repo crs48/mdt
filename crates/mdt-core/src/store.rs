@@ -68,7 +68,15 @@ impl Store {
             .open(root.join("profile.lock"))?;
         lock.try_lock_exclusive()
             .context("This MDT profile is already open")?;
-        let identity = Identity::load_or_create(&root.join("author.key"))?;
+        let linked = root.join("linked-author.key");
+        let identity = if linked.try_exists()? {
+            let seed = std::fs::read(linked)?
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("Invalid linked account key"))?;
+            Identity::from_seed(seed)
+        } else {
+            Identity::load_or_create(&root.join("author.key"))?
+        };
         let mut needs_rebuild = !root.join("mdt.sqlite").exists()
             && (root.join(".mdt/state/journal/ready.json").exists()
                 || root.join("library").exists());
@@ -179,13 +187,25 @@ impl Store {
     }
 
     pub(crate) fn connection(&self) -> Result<MutexGuard<'_, Connection>> {
+        let db = self
+            .db
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Local store lock poisoned"))?;
         ensure!(
             !self.recovery_required.load(Ordering::Acquire),
             "Durable write interrupted; reopen the profile to recover before continuing"
         );
-        self.db
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Local store lock poisoned"))
+        Ok(db)
+    }
+    pub fn finish_pairing(&self, capsule: &str, account: &str) -> Result<()> {
+        let db = self.connection()?;
+        ensure!(!self.root.join("linked-author.key").try_exists()? && !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM posts UNION ALL SELECT 1 FROM circles UNION ALL SELECT 1 FROM follows)",[],|r|r.get::<_,bool>(0))?,
+            "Pair a fresh profile before publishing, joining circles or following people");
+        let seed = self.identity.paired_identity(capsule, account)?;
+        crate::library::atomic_write(&self.root.join("linked-author.key"), &seed, false)?;
+        self.recovery_required.store(true, Ordering::Release);
+        Ok(())
     }
     pub fn identity(&self) -> &Identity {
         &self.identity
@@ -581,7 +601,7 @@ impl Store {
                 AND (a.circle_id IS NULL OR a.circle_id=anchor.circle_id)
                 AND (anchor.circle_id IS NULL OR (
                     NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=origin.author)
-                    AND EXISTS(SELECT 1 FROM circles c WHERE c.owner=origin.author AND c.id=anchor.circle_id AND c.active=1)))))
+                    AND EXISTS(SELECT 1 FROM circles c JOIN circle_people member ON member.owner=c.owner AND member.id=c.id WHERE member.author=origin.author AND c.id=anchor.circle_id AND c.active=1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=c.owner))))))
             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
             AND (?3=0 OR p.author IN (SELECT author FROM follows) OR p.author=?4)
             AND (?5 IS NULL OR p.author=?5)

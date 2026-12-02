@@ -19,8 +19,9 @@ fn public_bytes_private_membership_and_stable_ids() {
     let (_aroot, alice) = profile();
     let (_broot, bob) = profile();
     let (_croot, other) = profile();
-    let circle = alice.save_circle(None, "Oakland Friends").unwrap();
-    let second = alice.save_circle(None, "Oakland Friends").unwrap();
+    let circle = alice.save_circle(None, "oakland-friends").unwrap();
+    assert!(alice.save_circle(None, "oakland-friends").is_err());
+    let second = other.save_circle(None, "oakland-friends").unwrap();
     assert_eq!(circle.id.len(), 16);
     assert_ne!(circle.id, second.id);
     let hint = alice.owned_audience(&circle.id).unwrap();
@@ -35,10 +36,10 @@ fn public_bytes_private_membership_and_stable_ids() {
             .contains(&bob.identity().public_key())
     );
     assert!(other.accept_circle(&invite).is_err());
-    assert!(
-        bob.accept_circle(&invite.replace("Oakland", "Elsewhere"))
-            .is_err()
-    );
+    let mut tampered: serde_json::Value = serde_json::from_str(&invite).unwrap();
+    tampered["revision"] = 999.into();
+    assert!(bob.accept_circle(&tampered.to_string()).is_err());
+    assert!(!invite.contains("oakland-friends"));
     bob.receive_public(&post).unwrap();
     assert!(!in_feed(&bob, &post));
     assert_eq!(bob.get(&post.id).unwrap(), Some(post.clone()));
@@ -50,7 +51,7 @@ fn public_bytes_private_membership_and_stable_ids() {
         .unwrap();
     bob.receive_public(&impostor).unwrap();
     assert!(!in_feed(&bob, &impostor));
-    let renamed = alice.save_circle(Some(&circle.id), "East Bay").unwrap();
+    let renamed = alice.save_circle(Some(&circle.id), "east-bay").unwrap();
     assert_eq!(renamed.id, circle.id);
     let later = alice
         .publish(
@@ -64,8 +65,10 @@ fn public_bytes_private_membership_and_stable_ids() {
         .unwrap();
     bob.receive_public(&later).unwrap();
     assert!(in_feed(&bob, &later));
-    assert_eq!(Audience::read(&post.body).unwrap().label, "Oakland Friends");
-    assert_eq!(Audience::read(&later.body).unwrap().label, "East Bay");
+    assert_eq!(Audience::read(&post.body).unwrap().id, circle.id);
+    assert!(!post.body.contains("oakland-friends"));
+    assert_eq!(Audience::read(&later.body).unwrap().id, circle.id);
+    assert!(!later.body.contains("east-bay"));
     bob.rebuild_index().unwrap();
     assert!(in_feed(&bob, &later));
     alice.rebuild_index().unwrap();
@@ -87,7 +90,7 @@ fn signed_reply_chains_resolve_in_reverse_and_edits_keep_the_circle() {
     let (_aroot, alice) = profile();
     let (_broot, bob) = profile();
     let (_croot, carol) = profile();
-    let c = alice.save_circle(None, "Friends").unwrap();
+    let c = alice.save_circle(None, "friends").unwrap();
     let post = alice
         .publish(
             alice
@@ -136,7 +139,7 @@ fn signed_reply_chains_resolve_in_reverse_and_edits_keep_the_circle() {
 #[test]
 fn encoding_is_optional_bounded_and_signed() {
     let (_root, alice) = profile();
-    let c = alice.save_circle(None, "日曜日 \"friends\" --> x").unwrap();
+    let c = alice.save_circle(None, "sunday-friends").unwrap();
     let hint = alice.owned_audience(&c.id).unwrap();
     let body = hint.attach("Post").unwrap();
     assert_eq!(body.lines().next().unwrap().matches("-->").count(), 1);
@@ -148,7 +151,7 @@ fn encoding_is_optional_bounded_and_signed() {
     let file = doc.to_markdown().unwrap();
     assert_eq!(Document::from_markdown(&file).unwrap(), doc);
     assert!(Document::from_markdown(&file.replace(&c.id, "X3yq7mV2_nP8sW4x")).is_err());
-    assert!(Document::from_markdown(&file.replace("friends", "visitors")).is_err());
+    assert!(!file.contains("sunday-friends"));
     assert!(alice.save_circle(None, "Oops\nnew directive").is_err());
 }
 
@@ -156,7 +159,7 @@ fn encoding_is_optional_bounded_and_signed() {
 fn unsubscribed_posts_do_not_consume_feed_page_slots_on_upgrade() {
     let (_aroot, author) = profile();
     let (path, reader) = profile();
-    let c = author.save_circle(None, "Neighbors").unwrap();
+    let c = author.save_circle(None, "neighbors").unwrap();
     let scoped = author
         .owned_audience(&c.id)
         .unwrap()
@@ -188,4 +191,64 @@ fn unsubscribed_posts_do_not_consume_feed_page_slots_on_upgrade() {
             .chain(second.posts.iter())
             .all(|p| p.body.starts_with("Public "))
     );
+}
+
+#[test]
+fn private_addresses_are_unique_per_creator_and_copied_rosters_are_independent() {
+    let (_a, alice) = profile();
+    let (_b, bob) = profile();
+    let (_c, chris) = profile();
+    for invalid in [
+        "",
+        "Engineers",
+        "a/b",
+        "-a",
+        "a-",
+        "a--b",
+        "two words",
+        "a_b",
+        &"x".repeat(64),
+    ] {
+        assert!(alice.save_circle(None, invalid).is_err());
+    }
+    let a = alice
+        .save_named_circle(None, "engineers", "crs.land")
+        .unwrap();
+    let b = bob
+        .save_named_circle(None, "engineers", "bob.test")
+        .unwrap();
+    let to_chris = |store: &Store, id: &str| {
+        chris
+            .accept_circle(
+                &store
+                    .circle_invitation(id, &chris.identity().public_key(), true)
+                    .unwrap(),
+            )
+            .unwrap()
+    };
+    to_chris(&alice, &a.id);
+    to_chris(&bob, &b.id);
+    assert_eq!(chris.owned_audience("crs.land/engineers").unwrap().id, a.id);
+    assert_eq!(chris.owned_audience("bob.test/engineers").unwrap().id, b.id);
+    let union = chris.save_circle(None, "engineers-together").unwrap();
+    chris
+        .copy_circle_members(&union.id, &a.owner, &a.id)
+        .unwrap();
+    chris
+        .copy_circle_members(&union.id, &b.owner, &b.id)
+        .unwrap();
+    assert_eq!(chris.circle_members(&union.id).unwrap().len(), 2);
+    chris.change_member(&union.id, &a.owner, "", false).unwrap();
+    assert_eq!(
+        chris
+            .circles()
+            .unwrap()
+            .iter()
+            .find(|c| c.id == a.id)
+            .unwrap()
+            .members
+            .len(),
+        2
+    );
+    assert_eq!(chris.circle_members(&union.id).unwrap().len(), 1);
 }

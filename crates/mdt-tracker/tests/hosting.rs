@@ -391,3 +391,112 @@ fn a_local_tracker_directory_has_one_writer() {
     drop(first);
     assert!(Server::open(root.path()).is_ok());
 }
+
+#[tokio::test]
+async fn encrypted_rosters_reach_offline_members_and_paired_devices() {
+    use mdt_core::circle_mail::{ReadInbox, inbox};
+    use mdt_tracker::client::Client;
+
+    async fn upload(store: &Store, client: &Client) {
+        for mail in store.pending_circle_mail().unwrap() {
+            client.put_mail(&mail).await.unwrap();
+            client.put_mail(&mail).await.unwrap(); // retry after a lost acknowledgement
+            store.sent_circle_mail(&mail).unwrap();
+        }
+    }
+    async fn download(store: &Store, client: &Client) {
+        let cursor = store
+            .setting("inbox-cursor")
+            .unwrap()
+            .map(|v| v.parse().unwrap())
+            .unwrap_or(0);
+        let read = ReadInbox::new(store.identity(), cursor).unwrap();
+        for item in client.read_mail(&read).await.unwrap() {
+            store.receive_circle_mail(&item, "inbox-cursor").unwrap();
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let profile = |name: &str| Store::open(&tmp.path().join(name)).unwrap();
+    let alice = profile("alice");
+    let bob = profile("bob");
+    let eve = profile("eve");
+    let device = profile("device");
+    let account = bob.identity().public_key();
+    let capsule = bob
+        .identity()
+        .pair_capsule(&device.identity().public_key())
+        .unwrap();
+    assert!(
+        device
+            .finish_pairing(&capsule, &alice.identity().public_key())
+            .is_err()
+    );
+    device.finish_pairing(&capsule, &account).unwrap();
+    drop(device);
+    let device = profile("device");
+    assert_eq!(device.identity().public_key(), account);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = Client::new(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    let state = Server::open(&tmp.path().join("tracker")).unwrap();
+    let app = router(state, tmp.path().join("web"));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let c = alice
+        .save_named_circle(None, "engineers", "crs.land")
+        .unwrap();
+    alice.change_member(&c.id, &account, "Bob", true).unwrap();
+    let initial = alice
+        .pending_circle_mail()
+        .unwrap()
+        .into_iter()
+        .find(|m| m.inbox == inbox(&account))
+        .unwrap();
+    assert!(initial.open(eve.identity()).is_err());
+    upload(&alice, &client).await;
+    drop(alice); // Recipient was offline when the owner sent the invite.
+    let mut invalid = ReadInbox::new(eve.identity(), 0).unwrap();
+    invalid.author = account.clone();
+    assert!(client.read_mail(&invalid).await.is_err());
+    download(&bob, &client).await;
+    assert!(bob.circles().unwrap()[0].pending);
+    bob.choose_circle(&c.owner, &c.id, true).unwrap();
+    let hint = bob.owned_audience("crs.land/engineers").unwrap();
+    let post = bob.publish(hint.attach("Walk?").unwrap(), None).unwrap();
+    assert_eq!(
+        post.body,
+        format!("<!-- mdt.audience {{\"id\":\"{}\"}} -->\n\nWalk?", c.id)
+    );
+    upload(&bob, &client).await;
+    download(&device, &client).await;
+    assert!(!device.circles().unwrap()[0].pending);
+    assert_eq!(device.circles().unwrap()[0].members.len(), 2);
+    assert!(
+        bob.change_member(&c.id, &eve.identity().public_key(), "Eve", true)
+            .is_err()
+    );
+    let alice = profile("alice");
+    alice.receive_public(&post).unwrap();
+    assert!(alice.feed(None, false, None).unwrap().posts.contains(&post));
+    alice
+        .change_member(&c.id, &eve.identity().public_key(), "Eve", true)
+        .unwrap();
+    upload(&alice, &client).await;
+    download(&device, &client).await;
+    assert_eq!(device.circles().unwrap()[0].members.len(), 3);
+    alice.change_member(&c.id, &account, "", false).unwrap();
+    upload(&alice, &client).await;
+    client.put_mail(&initial).await.unwrap(); // Older snapshots cannot undo removal.
+    download(&bob, &client).await;
+    assert!(bob.circles().unwrap().is_empty());
+    assert!(bob.owned_audience("crs.land/engineers").is_err());
+    download(&device, &client).await;
+    assert!(device.circles().unwrap().is_empty());
+    download(&eve, &client).await;
+    assert_eq!(eve.circles().unwrap()[0].members.len(), 2);
+    assert!(
+        eve.circles().unwrap()[0]
+            .members
+            .iter()
+            .all(|m| m.author != account)
+    );
+    server.abort();
+}

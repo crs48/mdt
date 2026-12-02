@@ -1,5 +1,6 @@
 use crate::{config::Config, postgres::Postgres, registry::Registry};
 use anyhow::Result;
+use mdt_core::circle_mail::{Envelope, MailItem, ReadInbox};
 pub enum Backend {
     Sqlite(Registry),
     Postgres(Postgres),
@@ -28,6 +29,12 @@ impl Backend {
             Self::Sqlite(_) => "sqlite",
             Self::Postgres(_) => "postgres",
         }
+    }
+    pub fn put_mail(&self, m: &Envelope) -> Result<()> {
+        delegate!(self, put_mail, m)
+    }
+    pub fn read_mail(&self, r: &ReadInbox) -> Result<Vec<MailItem>> {
+        delegate!(self, read_mail, r)
     }
     pub fn ready(&self) -> Result<()> {
         delegate!(self, ready)

@@ -49,6 +49,36 @@ const TABLES: &[Table] = &[
         post_column: None,
     },
     Table {
+        name: "circle_people",
+        columns: &["owner", "id", "author", "name"],
+        keys: 3,
+        post_column: None,
+    },
+    Table {
+        name: "circle_info",
+        columns: &["owner", "id", "handle"],
+        keys: 2,
+        post_column: None,
+    },
+    Table {
+        name: "circle_admins",
+        columns: &["id"],
+        keys: 1,
+        post_column: None,
+    },
+    Table {
+        name: "circle_outgoing",
+        columns: &["slot", "revision", "data"],
+        keys: 1,
+        post_column: None,
+    },
+    Table {
+        name: "circle_preferences",
+        columns: &["owner", "id", "revision", "active"],
+        keys: 2,
+        post_column: None,
+    },
+    Table {
         name: "circle_members",
         columns: &["id", "recipient", "sequence", "active"],
         keys: 2,

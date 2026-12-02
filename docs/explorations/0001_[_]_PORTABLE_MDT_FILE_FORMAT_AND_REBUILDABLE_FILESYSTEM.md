@@ -424,7 +424,7 @@ Start with existing body/media limits. Evaluate a bounded larger metadata header
 - [ ] Produce genuine signed interoperability fixtures and media bundles.
 - [x] Implement the v1 file mirror and deterministic rebuild tool.
 - [x] Implement durable local intent/preferences/receipts and crash recovery.
-- [x] Verify optional public circle IDs and labels with the existing file signature, and rebuild private subscriptions from local state. [Circle format](../PROTOCOL.md#public-posts-addressed-to-circles)
+- [x] Verify optional public circle IDs with the existing file signature, and rebuild private subscriptions from local state. [Circle format](../PROTOCOL.md#public-posts-addressed-to-circles)
 - [ ] Implement dual-format verification and migration parity checks.
 - [x] Add the explicit publish-outbox watcher and agent command schemas.
 - [ ] Validate desktop/mobile filesystem behavior and document recovery workflows.

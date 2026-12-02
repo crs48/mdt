@@ -169,6 +169,17 @@ pub enum Request {
         restart: bool,
     },
     Circles,
+    SyncCircles,
+    ChooseCircle {
+        owner: String,
+        id: String,
+        active: bool,
+    },
+    CopyCircleMembers {
+        id: String,
+        source_owner: String,
+        source_id: String,
+    },
     SaveCircle {
         id: Option<String>,
         label: String,
@@ -177,6 +188,8 @@ pub enum Request {
         id: String,
     },
     CircleInvitation {
+        #[serde(default)]
+        name: String,
         id: String,
         recipient: String,
         active: bool,
@@ -262,7 +275,9 @@ pub struct Host {
     pub discovery: Arc<mdt_tracker::local::Discovery>,
     pub device: Arc<mdt_net::device::DeviceMonitor>,
     local_only: bool,
+    circle_sync: Mutex<()>,
     onboarding: Mutex<()>,
+    circle_wake: Arc<tokio::sync::Notify>,
     network_wake: Arc<tokio::sync::Notify>,
     import_wake: Arc<tokio::sync::Notify>,
 }
@@ -298,10 +313,57 @@ impl Host {
             local_only,
             discovery,
             device,
+            circle_sync: Mutex::new(()),
             onboarding: Mutex::new(()),
+            circle_wake: Arc::new(tokio::sync::Notify::new()),
             network_wake: Arc::new(tokio::sync::Notify::new()),
             import_wake: Arc::new(tokio::sync::Notify::new()),
         })
+    }
+    pub async fn sync_circles(&self) -> Result<()> {
+        use mdt_core::circle_mail::{PAGE, ReadInbox};
+        let _guard = self.circle_sync.lock().await;
+        let config = self.discovery.config()?;
+        let client = mdt_tracker::client::Client::new(&config.url)?;
+        ensure!(
+            !self.local_only || client.is_loopback(),
+            "Local-only profiles require a loopback circle relay"
+        );
+        let key = format!(
+            "circle-cursor-{}",
+            hex::encode(Sha256::digest(config.url.as_bytes()))
+        );
+        let mut cursor = self
+            .store
+            .setting(&key)?
+            .map(|s| s.parse())
+            .transpose()?
+            .unwrap_or(0);
+        // Read even when publication admission is at capacity.
+        for _ in 0..8 {
+            let page = client
+                .read_mail(&ReadInbox::new(self.store.identity(), cursor)?)
+                .await?;
+            let count = page.len();
+            for item in page {
+                self.store.receive_circle_mail(&item, &key)?;
+                cursor = item.cursor;
+            }
+            if count < PAGE {
+                break;
+            }
+        }
+        for _ in 0..8 {
+            let pending = self.store.pending_circle_mail()?;
+            if pending.is_empty() {
+                break;
+            }
+            for mail in pending {
+                client.put_mail(&mail).await?;
+                self.store.sent_circle_mail(&mail)?;
+            }
+        }
+        Ok(())
     }
     pub async fn node(&self) -> Result<Arc<Node>> {
         let mut node = self.node.lock().await;
@@ -639,23 +701,59 @@ impl Host {
                 json!({"author":self.store.identity().public_key(),"name":self.store.name()?,"profile":self.store.root(),"library":Catalog::open(self.store.root())?.stats(false)?,"scope":"public posts stored on this device","local_only":self.local_only}),
             ),
             Request::Circles => Ok(serde_json::to_value(self.store.circles()?)?),
-            Request::SaveCircle { id, label } => Ok(serde_json::to_value(
-                self.store.save_circle(id.as_deref(), &label)?,
-            )?),
+            Request::SyncCircles => {
+                self.store.set_setting("circle-sync", "on")?;
+                self.sync_circles().await?;
+                Ok(Value::Null)
+            }
+            Request::ChooseCircle { owner, id, active } => {
+                self.store.choose_circle(&owner, &id, active)?;
+                self.circle_wake.notify_one();
+                Ok(Value::Null)
+            }
+            Request::CopyCircleMembers {
+                id,
+                source_owner,
+                source_id,
+            } => {
+                self.store
+                    .copy_circle_members(&id, &source_owner, &source_id)?;
+                self.circle_wake.notify_one();
+                Ok(Value::Null)
+            }
+            Request::SaveCircle { id, label } => {
+                let social = self.social.snapshot()?;
+                let handle = social
+                    .settings
+                    .accounts
+                    .get("bluesky")
+                    .map(|a| a.handle.trim_start_matches('@'))
+                    .unwrap_or("");
+                let circle = self
+                    .store
+                    .save_named_circle(id.as_deref(), &label, handle)?;
+                self.circle_wake.notify_one();
+                Ok(serde_json::to_value(circle)?)
+            }
             Request::CircleMembers { id } => Ok(json!(self.store.circle_members(&id)?)),
             Request::CircleInvitation {
                 id,
                 recipient,
                 active,
-            } => Ok(json!(
-                self.store.circle_invitation(&id, &recipient, active)?
-            )),
+                name,
+            } => {
+                let mail = self.store.change_member(&id, &recipient, &name, active)?;
+                self.circle_wake.notify_one();
+                Ok(json!(mail))
+            }
             Request::AcceptCircle { ticket } => {
                 self.store.accept_circle(&ticket)?;
+                self.circle_wake.notify_one();
                 Ok(Value::Null)
             }
             Request::UnsubscribeCircle { owner, id } => {
                 self.store.unsubscribe_circle(&owner, &id)?;
+                self.circle_wake.notify_one();
                 Ok(Value::Null)
             }
             Request::Post {
@@ -921,6 +1019,7 @@ struct Frame {
 pub struct Server {
     task: JoinHandle<()>,
     background: JoinHandle<()>,
+    circle_mail: JoinHandle<()>,
     imports: JoinHandle<()>,
     path: PathBuf,
 }
@@ -929,6 +1028,7 @@ impl Drop for Server {
         self.task.abort();
         self.background.abort();
         self.imports.abort();
+        self.circle_mail.abort();
         let _ = std::fs::remove_file(&self.path);
     }
 }
@@ -990,6 +1090,29 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
         }
     });
     let weak = Arc::downgrade(&host);
+    let wake = host.circle_wake.clone();
+    let circle_mail = tokio::spawn(async move {
+        loop {
+            let Some(host) = weak.upgrade() else { break };
+            let enabled = match host.store.setting("circle-sync").ok().flatten().as_deref() {
+                Some("on") => true,
+                Some("off") => false,
+                _ => host.discovery.config().is_ok_and(|c| c.enabled),
+            };
+            if enabled
+                && (!host.device.mobile
+                    || host.device.current().is_some_and(|state| state.foreground))
+            {
+                let _ = host.sync_circles().await;
+            }
+            drop(host);
+            tokio::select! {
+                _=tokio::time::sleep(Duration::from_secs(45+rand::random::<u64>()%31))=>{},
+                _=wake.notified()=>{},
+            }
+        }
+    });
+    let weak = Arc::downgrade(&host);
     let wake = host.import_wake.clone();
     let imports = tokio::spawn(async move {
         loop {
@@ -1031,6 +1154,7 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
     Ok(Server {
         task,
         background,
+        circle_mail,
         imports,
         path,
     })

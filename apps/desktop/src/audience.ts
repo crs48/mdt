@@ -13,17 +13,10 @@ export function readAudience(body: string) {
     return;
   try {
     const fields = JSON.parse(line.slice(prefix.length, -4));
-    if (
-      typeof fields?.id !== "string" ||
-      !/^[\w-]{16}$/.test(fields.id) ||
-      typeof fields.label !== "string" ||
-      !fields.label.trim() ||
-      new TextEncoder().encode(fields.label).length > 80 ||
-      /\p{Cc}/u.test(fields.label)
-    )
+    if (typeof fields?.id !== "string" || !/^[\w-]{16}$/.test(fields.id))
       return;
     return {
-      label: fields.label as string,
+      id: fields.id as string,
       body: boundary < 0 ? "" : body.slice(boundary + 1).replace(/^\r?\n/, ""),
     };
   } catch {

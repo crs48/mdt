@@ -2,6 +2,7 @@ use crate::protocol::{
     AccountQuery, Announcement, Binding, BlueskyLink, Lookup, Match, PublicPost,
 };
 use anyhow::{Context, Result, ensure};
+use mdt_core::circle_mail::{Envelope, MailItem, PAGE, ReadInbox, inbox};
 use mdt_social::http::{SafeHttp, decode, public_url};
 use serde_json::Value;
 use url::Url;
@@ -52,6 +53,42 @@ impl Client {
             Some(token) => request.bearer_auth(token),
             None => request,
         }
+    }
+    pub fn is_loopback(&self) -> bool {
+        match self.base.host() {
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        }
+    }
+    pub async fn put_mail(&self, m: &Envelope) -> Result<()> {
+        decode(
+            self.authorize(self.http.post(self.base.join("v1/circle-mail/put")?))
+                .json(m)
+                .send()
+                .await?,
+        )
+        .await
+    }
+    pub async fn read_mail(&self, r: &ReadInbox) -> Result<Vec<MailItem>> {
+        let rows: Vec<MailItem> = decode(
+            self.http
+                .post(self.base.join("v1/circle-mail/read")?)
+                .json(r)
+                .send()
+                .await?,
+        )
+        .await?;
+        let address = inbox(&r.author);
+        ensure!(
+            rows.len() <= PAGE
+                && rows
+                    .iter()
+                    .all(|m| m.cursor > r.after && m.envelope.inbox == address)
+                && rows.windows(2).all(|w| w[0].cursor < w[1].cursor),
+            "Invalid mailbox page"
+        );
+        Ok(rows)
     }
     pub async fn info(&self) -> Result<Value> {
         decode(self.http.get(self.base.join("v1/info")?).send().await?).await

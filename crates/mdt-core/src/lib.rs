@@ -1,5 +1,6 @@
 //! MDT's UI-independent, local-first domain core.
 pub mod catalog;
+pub mod circle_mail;
 pub mod circles;
 pub mod collection;
 pub mod document;

@@ -101,6 +101,20 @@ async fn snapshot(
     .await
 }
 #[tauri::command]
+async fn pair_device(state: State<'_, AppState>, device: String) -> CommandResult<String> {
+    let store = state.store.clone();
+    blocking(move || store.identity().pair_capsule(&device)).await
+}
+#[tauri::command]
+async fn finish_pairing(
+    state: State<'_, AppState>,
+    capsule: String,
+    account: String,
+) -> CommandResult<()> {
+    let store = state.store.clone();
+    blocking(move || store.finish_pairing(&capsule, &account)).await
+}
+#[tauri::command]
 async fn save_setting(state: State<'_, AppState>, key: String, value: String) -> CommandResult<()> {
     let store = state.store.clone();
     blocking(move || store.set_setting(&key, &value)).await
@@ -564,6 +578,8 @@ pub fn run() {
                 Box::new(tauri::generate_handler![
                     snapshot,
                     save_setting,
+                    pair_device,
+                    finish_pairing,
                     publish,
                     network_request,
                     files::mobile_export,
