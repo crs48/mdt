@@ -39,11 +39,17 @@ fn agent_fetch_selects_peers_repairs_media_and_reports_traffic_on_worker_stack()
                     assert!(read > 0 && count + read < request.len());
                     count += read;
                 }
-                assert!(String::from_utf8_lossy(&request[..count]).starts_with("GET /v1/providers/"), "Tracker cache must not be used when peers can supply the media");
-                observed.fetch_add(1, Ordering::Relaxed);
-                let header = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let response = if request[..count].starts_with(b"POST /v1/circle-mail/read ") {
+                    // Network-enabled clients check their private inbox independently of content retrieval.
+                    b"[]".as_slice()
+                } else {
+                    assert!(request[..count].starts_with(b"GET /v1/providers/"), "Tracker cache must not be used when peers can supply the media");
+                    observed.fetch_add(1, Ordering::Relaxed);
+                    body.as_slice()
+                };
+                let header = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", response.len());
                 socket.write_all(header.as_bytes()).await.unwrap();
-                socket.write_all(&body).await.unwrap();
+                socket.write_all(response).await.unwrap();
             }
         });
         let reader = Arc::new(Store::open(b.path()).unwrap());
