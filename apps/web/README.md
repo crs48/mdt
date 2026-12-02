@@ -1,6 +1,6 @@
 # MDT web client
 
-ProSocial is the default MDT web experience. Open `/#feed` to try three feed rules on five fictional posts, `/#cohere` to trade rounds, or `/reader/` to open a signed MDT post. Existing `/p/<id>` links use the signature-verifying reader.
+ProSocial is the default MDT web experience. Open `/#feed` to try three feed rules on five fictional posts, `/#cohere` to trade rounds, or `/reader` to open a signed MDT post. Existing `/p/<id>` links use the signature-verifying reader.
 
 ## Try a fork
 
