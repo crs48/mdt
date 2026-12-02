@@ -28,7 +28,17 @@ export type Post = {
   };
 };
 export type Cursor = { created_at: number; id: string };
+export type Circle = {
+  id: string;
+  label: string;
+  owner: string;
+  handle: string;
+  admin: boolean;
+  pending: boolean;
+  members: { author: string; name: string }[];
+};
 export type Snapshot = {
+  circles: Circle[];
   mobile: boolean;
   name: string;
   author: string;

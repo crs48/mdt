@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { Button } from "./components/ui";
+import { readAudience } from "./audience";
 import type { Attachment } from "./types";
 const Markdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
@@ -10,14 +11,18 @@ export function PostContent({
   body,
   attachments,
   media,
+  groupName,
   full = false,
 }: {
   body: string;
   attachments: Attachment[];
   media?: Record<string, string>;
+  groupName?: (id: string) => string;
   full?: boolean;
 }) {
   const [expanded, setExpanded] = useState(full);
+  const audience = readAudience(body);
+  body = audience?.body ?? body;
   const long = body.length > 1800;
   const preview = body.slice(0, 1200);
   const boundary = preview.lastIndexOf("\n\n");
@@ -29,6 +34,11 @@ export function PostContent({
     <div
       className={long || body.startsWith("# ") ? "article-content" : undefined}
     >
+      {audience && (
+        <p className="import-label">
+          Public · For {groupName?.(audience.id) ?? audience.id}
+        </p>
+      )}
       <Suspense fallback={<pre className="plain-fallback">{shown}</pre>}>
         <Markdown body={shown} attachments={attachments} media={media} />
       </Suspense>

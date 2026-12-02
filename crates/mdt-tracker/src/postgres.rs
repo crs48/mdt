@@ -5,6 +5,7 @@ use crate::{
     protocol::{AccountQuery, Announcement, Binding, Match, SearchPage},
 };
 use anyhow::{Context, Result, ensure};
+use mdt_core::circle_mail::{Envelope, MailItem, PAGE, ReadInbox, inbox};
 use mdt_core::{Document, document::valid_id};
 use postgres_native_tls::MakeTlsConnector;
 use r2d2_postgres::{
@@ -69,6 +70,64 @@ impl Postgres {
     }
     fn pool(&self) -> &Pool {
         self.pool.as_ref().expect("PostgreSQL pool is live")
+    }
+
+    pub fn put_mail(&self, m: &Envelope) -> Result<()> {
+        m.verify()?;
+        let data = serde_json::to_string(m)?;
+        let mut db = self.pool().get()?;
+        let mut tx = db.transaction()?;
+        lock(&mut tx)?;
+        serving(&mut tx)?;
+        let previous: Option<i64> = tx
+            .query_opt(
+                "SELECT revision FROM circle_mail WHERE inbox=$1 AND slot=$2",
+                &[&m.inbox, &m.slot],
+            )?
+            .map(|r| r.get(0));
+        if previous.is_some_and(|rev| rev >= m.revision) {
+            return Ok(());
+        }
+        if previous.is_none() {
+            let count: i64 = tx
+                .query_one(
+                    "SELECT count(*) FROM (SELECT 1 FROM circle_mail WHERE inbox=$1 LIMIT 512) t",
+                    &[&m.inbox],
+                )?
+                .get(0);
+            let total: i64 = tx
+                .query_one("SELECT count(*) FROM circle_mail", &[])?
+                .get(0);
+            // Reserve the maximum envelope size for each occupied slot.
+            let capacity = (self.limits.document_bytes / 34000).min(self.limits.documents);
+            ensure!(
+                count < 512 && total < capacity,
+                "Encrypted mailbox capacity reached"
+            );
+        }
+        tx.execute(
+            "DELETE FROM circle_mail WHERE inbox=$1 AND slot=$2",
+            &[&m.inbox, &m.slot],
+        )?;
+        tx.execute(
+            "INSERT INTO circle_mail(inbox,slot,revision,data) VALUES($1,$2,$3,$4)",
+            &[&m.inbox, &m.slot, &m.revision, &data],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn read_mail(&self, r: &ReadInbox) -> Result<Vec<MailItem>> {
+        r.verify(mdt_core::now())?;
+        let address = inbox(&r.author);
+        let rows: Vec<(i64,String)> = self.pool().get()?.query("SELECT cursor,data FROM circle_mail WHERE inbox=$1 AND cursor>$2 ORDER BY cursor LIMIT $3", &[&address,&r.after,&(PAGE as i64)])?.into_iter().map(|row|(row.get(0),row.get(1))).collect();
+        rows.into_iter()
+            .map(|(cursor, data)| {
+                Ok(MailItem {
+                    cursor,
+                    envelope: serde_json::from_str(&data)?,
+                })
+            })
+            .collect()
     }
     pub fn ready(&self) -> Result<()> {
         ensure!(

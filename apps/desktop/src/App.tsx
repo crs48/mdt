@@ -1,3 +1,5 @@
+import { Circles, circleAddress } from "./Circles";
+import { readAudience } from "./audience";
 import { Seeding } from "./Seeding";
 import {
   lazy,
@@ -122,6 +124,9 @@ export function App({
   const [failedDraft, setFailedDraft] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [circleId, setCircleId] = useState("");
+  const [replyAudience, setReplyAudience] = useState("");
+  const targeted = !!(circleId || replyAudience);
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [destinations, setDestinations] = useState<string[]>([]);
@@ -151,10 +156,14 @@ export function App({
   const canPublish =
     !busy &&
     !!data &&
-    crosspostValid &&
+    (targeted || crosspostValid) &&
     (!!body.trim() || !!attachments.length) &&
     bytes <= 262144;
 
+  function audienceName(id: string) {
+    const joined = data?.circles.filter((c) => !c.pending && c.id === id);
+    return joined?.length === 1 ? circleAddress(joined[0]) : id;
+  }
   function navigate(next: View) {
     if (next === view) return;
     scrollPositions.current[view] = window.scrollY;
@@ -166,7 +175,9 @@ export function App({
       behavior: "instant",
     });
   }, [view]);
-  function compose(reply: string | null = null) {
+  function compose(reply: string | null = null, audience = "") {
+    setReplyAudience(audience);
+    if (reply) setCircleId("");
     navigate("feed");
     setComposing(true);
     setReplyTo(reply);
@@ -218,6 +229,17 @@ export function App({
           : next,
       );
       if (!initialized.current) {
+        if (next.draft) {
+          const saved = localStorage.getItem(
+            "mdt-draft-audience-" + next.author,
+          );
+          if (saved) {
+            const target = JSON.parse(saved);
+            setCircleId(target.circleId ?? "");
+            setReplyTo(target.replyTo ?? null);
+            setReplyAudience(target.replyAudience ?? "");
+          }
+        }
         setBody(next.draft);
         setSavedDraft(next.draft);
         setName(next.name);
@@ -233,6 +255,30 @@ export function App({
         "Open the native MDT app with pnpm desktop to use your local identity and peer network.",
       );
   }, [refresh, setError]);
+  const knownCircles = useRef("");
+  knownCircles.current = JSON.stringify(data?.circles ?? []);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    const poll = async () => {
+      if (document.hidden) return;
+      const circles = await invoke<Snapshot["circles"]>("network_request", {
+        request: { method: "circles" },
+      });
+      if (!cancelled && JSON.stringify(circles) !== knownCircles.current)
+        await refresh();
+    };
+    const update = () => {
+      void poll().catch(() => {});
+    };
+    const timer = window.setInterval(update, 15000);
+    window.addEventListener("focus", update);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", update);
+    };
+  }, [refresh]);
   useEffect(() => {
     if (!initialized.current) return;
     draftTimer.current = setTimeout(() => {
@@ -270,6 +316,13 @@ export function App({
       setBusy(false);
     }
   }
+  useEffect(() => {
+    if (data?.author)
+      localStorage.setItem(
+        "mdt-draft-audience-" + data.author,
+        JSON.stringify({ circleId, replyTo, replyAudience }),
+      );
+  }, [data?.author, circleId, replyTo, replyAudience]);
   async function publish() {
     clearTimeout(draftTimer.current);
     // Flush the latest text so a fast, failed publish still leaves a saved draft.
@@ -286,7 +339,8 @@ export function App({
       body,
       replyTo,
       attachments,
-      destinations,
+      destinations: targeted ? [] : destinations,
+      circleId: circleId || null,
     });
     if (publishRequest.current.content !== content)
       publishRequest.current = { content, key: crypto.randomUUID() };
@@ -297,12 +351,15 @@ export function App({
       body,
       replyTo,
       attachments,
-      destinations,
+      destinations: targeted ? [] : destinations,
+      circleId: circleId || null,
       idempotencyKey: publishRequest.current.key,
     });
-    if (destinations.length) setLastCrosspost(result.post.id);
+    if (!targeted && destinations.length) setLastCrosspost(result.post.id);
     setBody("");
     setAttachments([]);
+    setCircleId("");
+    setReplyAudience("");
     setReplyTo(null);
     setPreview(false);
     setComposing(false);
@@ -571,6 +628,12 @@ export function App({
         {view === "feed" ? (
           <>
             <SetupProgress state={onboarding} />
+            {data?.circles.some((c) => c.pending) && (
+              <Button onClick={() => navigate("network")}>
+                Review circle invitations (
+                {data.circles.filter((c) => c.pending).length})
+              </Button>
+            )}
             <div className="feed-tabs">
               <SegmentedControl
                 aria-label="Feed filter"
@@ -606,7 +669,45 @@ export function App({
                 <strong>
                   {articleMode ? "Write an article" : data?.name || "You"}
                 </strong>
-                <span className="composer-audience">Public post</span>
+                <span className="composer-audience">
+                  Public
+                  {replyAudience ? " · For " + audienceName(replyAudience) : ""}
+                </span>
+                {!replyTo && (
+                  <select
+                    aria-label="Intended audience"
+                    disabled={busy}
+                    value={circleId}
+                    onChange={(e) => setCircleId(e.target.value)}
+                  >
+                    <option value="">Everyone</option>
+                    {data?.circles
+                      .filter((c) => !c.pending)
+                      .map((c) => (
+                        <option key={c.owner + c.id} value={c.id}>
+                          {circleAddress(c)}
+                        </option>
+                      ))}
+                  </select>
+                )}
+                {circleId &&
+                  !replyTo &&
+                  data?.circles
+                    .filter((c) => c.id === circleId && !c.pending)
+                    .map((c) => (
+                      <details key={c.owner + c.id}>
+                        <summary>
+                          Who’s in this circle? ({c.members.length})
+                        </summary>
+                        <ul>
+                          {c.members.map((m) => (
+                            <li key={m.author} title={m.author}>
+                              {m.name || short(m.author)}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ))}
                 {expanded && !body.trim() ? (
                   <Button
                     variant="ghost"
@@ -623,7 +724,14 @@ export function App({
               {replyTo ? (
                 <div className="reply-label">
                   Replying to {short(replyTo)}{" "}
-                  <Button onClick={() => setReplyTo(null)}>Cancel</Button>
+                  <Button
+                    onClick={() => {
+                      setReplyTo(null);
+                      setReplyAudience("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
                 </div>
               ) : null}
               <Tabs
@@ -690,16 +798,18 @@ export function App({
                 </ul>
               ) : null}
               <div hidden={!expanded} className="composer-tools">
-                <CrosspostOptions
-                  body={body}
-                  attachments={attachments}
-                  destinations={destinations}
-                  onChange={setDestinations}
-                  onValid={setCrosspostValid}
-                  refreshKey={data}
-                  disabled={busy}
-                  onConnect={() => navigate("profile")}
-                />
+                {!targeted && (
+                  <CrosspostOptions
+                    body={body}
+                    attachments={attachments}
+                    destinations={destinations}
+                    onChange={setDestinations}
+                    onValid={setCrosspostValid}
+                    refreshKey={data}
+                    disabled={busy}
+                    onConnect={() => navigate("profile")}
+                  />
+                )}
                 <div className="composer-footer">
                   <Button
                     variant="ghost"
@@ -726,7 +836,7 @@ export function App({
                     pendingAnnouncement="Publishing post"
                     onClick={() => action(publish)}
                   >
-                    {destinations.length
+                    {!targeted && destinations.length
                       ? `Publish to ${destinations.length + 1} platforms`
                       : "Publish"}{" "}
                     <Icon name="arrow" />
@@ -782,6 +892,7 @@ export function App({
                     ) : null}
                     <PostContent
                       key={post.id}
+                      groupName={audienceName}
                       body={post.body}
                       attachments={post.metadata.attachments}
                       media={mediaUrls}
@@ -859,7 +970,12 @@ export function App({
                       }
                       onSaved={() => refresh()}
                     >
-                      <Button variant="ghost" onClick={() => compose(post.id)}>
+                      <Button
+                        variant="ghost"
+                        onClick={() =>
+                          compose(post.id, readAudience(post.body)?.id)
+                        }
+                      >
                         <Icon name="reply" /> Reply
                       </Button>
                     </PostActions>
@@ -907,6 +1023,13 @@ export function App({
               onError={setError}
               onNotice={setNotice}
             />
+            {data && (
+              <Circles
+                author={data.author}
+                circles={data.circles}
+                refresh={refresh}
+              />
+            )}
             <Seeding />
             <details className="advanced-connection">
               <summary>

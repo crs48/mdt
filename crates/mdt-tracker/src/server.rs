@@ -15,6 +15,7 @@ use axum::{
     routing::{get, post},
 };
 use http_body_util::BodyExt;
+use mdt_core::circle_mail::{Envelope, MailItem, ReadInbox};
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 use tokio::io::AsyncWriteExt;
@@ -222,6 +223,8 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .route("/v1/info",get(||async {Json(json!({"protocol":"mdt.tracker/1","presence_ttl_seconds":900,"account_ttl_seconds":86400,"private_contact_discovery":false,"x_oauth_configured":false}))}))
         .route("/v1/announce",post(announce))
         .route("/v1/accounts/bluesky",post(link_bluesky))
+        .route("/v1/circle-mail/put",post(put_mail))
+        .route("/v1/circle-mail/read",post(read_mail))
         .route("/v1/lookup",post(lookup))
         .route("/v1/peers/{author}",get(peer))
         .route("/v1/providers/{id}",get(providers))
@@ -268,6 +271,17 @@ async fn link_bluesky(
             })
             .await?,
     ))
+}
+async fn put_mail(State(state): State<Arc<Server>>, Json(m): Json<Envelope>) -> Result<()> {
+    state.write_budget().await?;
+    state.database(move |db| db.put_mail(&m)).await?;
+    Ok(Json(()))
+}
+async fn read_mail(
+    State(state): State<Arc<Server>>,
+    Json(r): Json<ReadInbox>,
+) -> Result<Vec<MailItem>> {
+    Ok(Json(state.database(move |db| db.read_mail(&r)).await?))
 }
 async fn lookup(
     State(state): State<Arc<Server>>,
@@ -538,8 +552,10 @@ async fn observe(
             .into_response();
     }
     let path = request.uri().path();
-    let write = matches!(path, "/v1/announce" | "/v1/accounts/bluesky" | "/v1/posts")
-        && request.method() == axum::http::Method::POST
+    let write = matches!(
+        path,
+        "/v1/announce" | "/v1/accounts/bluesky" | "/v1/posts" | "/v1/circle-mail/put"
+    ) && request.method() == axum::http::Method::POST
         || path.starts_with("/v1/media/") && request.method() == axum::http::Method::PUT;
     if write && let Some(expected) = &state.write_token {
         use sha2::Digest;

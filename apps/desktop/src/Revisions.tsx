@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Textarea } from "./components/ui";
+import { readAudience } from "./audience";
 import type { Post } from "./types";
 
 const Markdown = lazy(() =>
@@ -42,7 +43,7 @@ export function Revisions({
   const [opened, setOpened] = useState(initiallyOpen);
   const [history, setHistory] = useState<History>();
   const [selected, setSelected] = useState<Post>(post);
-  const [body, setBody] = useState(post.body);
+  const [body, setBody] = useState(readAudience(post.body)?.body ?? post.body);
   const [merges, setMerges] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -165,7 +166,7 @@ export function Revisions({
                             include_private: true,
                           });
                           setSelected(next);
-                          setBody(next.body);
+                          setBody(readAudience(next.body)?.body ?? next.body);
                           setMerges([]);
                           setEditing(false);
                         })

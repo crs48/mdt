@@ -288,6 +288,34 @@ impl Store {
         let original = self
             .get(first.root_id())?
             .context("Original post not found")?;
+        let body = match crate::circles::Audience::read(&original.body) {
+            Some(_) if !body.starts_with(crate::circles::PREFIX) => {
+                // Preserve optional audience fields this reader does not understand.
+                let directive = original.body.lines().next().unwrap_or_default();
+                let raw = directive
+                    .trim_end_matches('\r')
+                    .strip_prefix(crate::circles::PREFIX)
+                    .and_then(|line| line.strip_suffix(" -->"))
+                    .context("Invalid audience directive")?;
+                let mut fields: serde_json::Map<String, serde_json::Value> =
+                    serde_json::from_str(raw)?;
+                if fields.remove("label").is_some() {
+                    let json = serde_json::to_string(&fields)?
+                        .replace('<', "\\u003c")
+                        .replace('>', "\\u003e");
+                    format!("{}{json} -->\n\n{body}", crate::circles::PREFIX)
+                } else {
+                    format!("{directive}\n\n{body}")
+                }
+            }
+            expected => {
+                ensure!(
+                    crate::circles::Audience::read(&body) == expected,
+                    "A revision cannot change its circle"
+                );
+                body
+            }
+        };
         let post = Document::create_revision(
             self.identity(),
             &self.name()?,

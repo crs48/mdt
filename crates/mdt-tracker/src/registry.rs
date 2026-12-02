@@ -1,5 +1,6 @@
 use crate::protocol::{AccountQuery, Announcement, Binding, Match};
 use anyhow::{Context, Result, ensure};
+use mdt_core::circle_mail::{Envelope, MailItem, PAGE, ReadInbox, inbox};
 use mdt_core::document::valid_id;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::{
@@ -39,6 +40,8 @@ impl Registry {
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+            CREATE TABLE IF NOT EXISTS circle_mail(cursor INTEGER PRIMARY KEY AUTOINCREMENT, inbox TEXT NOT NULL, slot TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL, UNIQUE(inbox,slot));
+CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
             CREATE TABLE IF NOT EXISTS presence(author TEXT PRIMARY KEY,issued INTEGER NOT NULL,expires INTEGER NOT NULL,data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS providers(post_id TEXT NOT NULL,author TEXT NOT NULL,PRIMARY KEY(post_id,author));
             CREATE INDEX IF NOT EXISTS providers_author ON providers(author);
@@ -94,6 +97,60 @@ impl Registry {
             connection: Mutex::new(db),
             limits,
         })
+    }
+
+    pub fn put_mail(&self, m: &Envelope) -> Result<()> {
+        m.verify()?;
+        let data = serde_json::to_string(m)?;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let previous: Option<i64> = tx
+            .query_row(
+                "SELECT revision FROM circle_mail WHERE inbox=? AND slot=?",
+                params![m.inbox, m.slot],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if previous.is_some_and(|rev| rev >= m.revision) {
+            return Ok(());
+        }
+        if previous.is_none() {
+            let count: i64 = tx.query_row(
+                "SELECT count(*) FROM (SELECT 1 FROM circle_mail WHERE inbox=? LIMIT 512)",
+                [&m.inbox],
+                |r| r.get(0),
+            )?;
+            let total: i64 = tx.query_row("SELECT count(*) FROM circle_mail", [], |r| r.get(0))?;
+            // Reserve the maximum envelope size for each occupied slot.
+            let capacity = (self.limits.document_bytes / 34000).min(self.limits.documents);
+            ensure!(
+                count < 512 && total < capacity,
+                "Encrypted mailbox capacity reached"
+            );
+        }
+        tx.execute(
+            "DELETE FROM circle_mail WHERE inbox=? AND slot=?",
+            params![m.inbox, m.slot],
+        )?;
+        tx.execute(
+            "INSERT INTO circle_mail(inbox,slot,revision,data) VALUES(?,?,?,?)",
+            params![m.inbox, m.slot, m.revision, data],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn read_mail(&self, r: &ReadInbox) -> Result<Vec<MailItem>> {
+        r.verify(mdt_core::now())?;
+        let address = inbox(&r.author);
+        let rows: Vec<(i64,String)> = self.db()?.prepare("SELECT cursor,data FROM circle_mail WHERE inbox=? AND cursor>? ORDER BY cursor LIMIT ?")?.query_map(params![address,r.after,PAGE as i64],|row|Ok((row.get(0)?,row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        rows.into_iter()
+            .map(|(cursor, data)| {
+                Ok(MailItem {
+                    cursor,
+                    envelope: serde_json::from_str(&data)?,
+                })
+            })
+            .collect()
     }
     pub fn ready(&self) -> Result<()> {
         self.db()?.query_row("SELECT 1", [], |_| Ok(()))?;

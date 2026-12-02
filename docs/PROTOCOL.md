@@ -66,6 +66,30 @@ Authorship is one key per profile in this version. Changing a name affects futur
 documents only. There is no claim that a signature proves factual truth or a
 social account identity. `source` fields are assertions signed by the importer.
 
+## Public posts addressed to circles
+
+The signed document's existing `metadata.format` versions the whole file. Circle support is additive. Writers use the unversioned `mdt.audience` directive inside the signed Markdown body. Existing v1 and v2 documents retain their IDs and signatures. An older reader can display the Markdown and verify any document version it already supports. Readers ignore unknown optional audience fields. Changes to required fields or signing rules need a compatible migration and a reader for retained files.
+
+```markdown
+<!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x"} -->
+
+Anyone up for a walk?
+```
+
+Only the first line carries the directive. The ID represents 96 random bits in 16 unpadded base64url characters. A post addresses one circle. Its ID stays stable through renames. People can correlate public posts sharing an ID, and the post text or its author can give clues about its audience. Earlier experimental posts containing a label remain readable with their original signed bytes.
+
+**Private addresses.** Members can use an address such as `crs.land/engineers` from their local roster. The creator supplies their linked Bluesky handle when available. The owner’s MDT signing key identifies the creator throughout handle changes. Recipients see the owner key with the invitation and can check it with the creator. A handle in a roster is an owner-signed claim. Slugs are unique per creator, 1–63 lowercase ASCII letters or digits with optional single interior hyphens. Another creator can have an `engineers` group. The full author key also works as the address prefix. The address is a local lookup, so typing it does not query a public group directory.
+
+**Membership.** In **Network → Circles**, create a group and invite people by MDT author key. Members can inspect the full roster and publish to a joined circle. New invitations appear in the app for acceptance or dismissal. The creator's primary device serializes roster edits and increments the private roster revision. A revision carries the entire current roster, including the creator, up to 64 people. Each current account receives a separate encrypted copy. A removed member receives a removal with an empty roster. Earlier copies on former members' devices remain readable. Copying members into another circle sends new invitations to the selected people. Subsequent edits affect each roster independently.
+
+**Delivery.** Circle sync runs against the configured MDT tracker while the app or agent server is running. Network-enabled profiles check automatically. **Sync circle inbox** enables background delivery on a profile with discovery disabled. **Pause sync** stops polling on that device. The creator must connect once to upload a change. The relay retains the latest update in each recipient slot so members can retrieve it later. Devices using direct exchange can also transfer an encrypted invitation manually.
+
+The owner signs the inner roster with Ed25519. The client seals it separately to each account's converted Curve25519 public key using libsodium-compatible sealed boxes. Subscription choices are signed and sealed to the subscriber's account. The relay accepts signed, monotonically increasing replacements per opaque slot, and requires a recent signature from the receiving account to read its inbox. It stores ciphertext in a separate database table. Public posts, archive receipts, search and peer replication omit circle names and rosters. The relay can observe inbox routing, message size and timing, and can associate an inbox with its account when that account checks for updates. Operators must retain the mailbox database for offline delivery.
+
+**Paired devices.** In **Network → Circles → Pair my devices**, compare the fresh device's MDT public key on both screens. The primary device encrypts the account signing seed for that device. The fresh profile checks the primary account key when importing the capsule. Restart it and sync against the same tracker. Paired devices share the account's signing authority, roster and subscription preferences. This pairing scheme has no individual device revocation. Keep each paired profile protected.
+
+**Feed behavior.** The home feed matches the opaque ID against locally joined rosters and checks the original poster against the current member list. The Following tab additionally applies its author filter. Signed replies and revisions inherit the thread's circle. Ancestry can arrive out of order. Direct reads and public replication remain available, and older clients may show the post in any feed. Circle posts cannot cross-post through MDT to destinations that lack this audience convention.
+
 ## Immutable revisions and derived placement
 
 An original identifies its own root through its content ID and omits `revision`.
