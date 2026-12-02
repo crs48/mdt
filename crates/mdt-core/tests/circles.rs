@@ -151,3 +151,41 @@ fn encoding_is_optional_bounded_and_signed() {
     assert!(Document::from_markdown(&file.replace("friends", "visitors")).is_err());
     assert!(alice.save_circle(None, "Oops\nnew directive").is_err());
 }
+
+#[test]
+fn unsubscribed_posts_do_not_consume_feed_page_slots_on_upgrade() {
+    let (_aroot, author) = profile();
+    let (path, reader) = profile();
+    let c = author.save_circle(None, "Neighbors").unwrap();
+    let scoped = author
+        .owned_audience(&c.id)
+        .unwrap()
+        .attach("Local invite")
+        .unwrap();
+    for i in 0..55 {
+        for body in [format!("Public {i}"), scoped.clone()] {
+            let doc = Document::create(author.identity(), "Author", body, None, None).unwrap();
+            reader.receive_public(&doc).unwrap();
+        }
+    }
+    drop(reader);
+    // Simulate a populated pre-circle index. Opening it must route retained
+    // files too, without requiring a resync or changing publication state.
+    rusqlite::Connection::open(path.path().join("mdt.sqlite"))
+        .unwrap()
+        .execute_batch("DROP TABLE post_audiences")
+        .unwrap();
+    let reader = Store::open(path.path()).unwrap();
+    let first = reader.feed(None, false, None).unwrap();
+    assert_eq!(first.posts.len(), 50);
+    let second = reader.feed(Some(first.next.unwrap()), false, None).unwrap();
+    assert_eq!(second.posts.len(), 5);
+    assert!(second.next.is_none());
+    assert!(
+        first
+            .posts
+            .iter()
+            .chain(second.posts.iter())
+            .all(|p| p.body.starts_with("Public "))
+    );
+}

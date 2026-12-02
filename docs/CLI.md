@@ -195,3 +195,19 @@ See [Substack details](SUBSTACK.md) for feed completeness and attribution.
 ### Contribution-aware retrieval
 
 `fetch` ranks a bounded provider sample by measured response time and an advisory upload/download ratio. Below-one peers get more opportunities; above-one peers remain eligible. It uses hedged document requests and concurrent independent media transfers, then the existing tracker cache. `peer_selection` reports the candidates and chosen endpoints. `seeding.traffic` reports local peer payload counters and checkpoint errors; ratios are preferences, not download requirements. The desktop Dedicated seeder switch uses `full` plus `unmetered` to volunteer extra capacity. See [policy, storage, tests, and tradeoffs](PEER_SELECTION.md).
+
+
+## Circle posts
+
+Create a local circle and use the returned ID when posting:
+
+```sh
+echo '{"method":"save_circle","label":"Oakland Friends"}' | mdt rpc -
+mdt post walk.md --circle K3yq7mV2_nP8sW4x
+```
+
+The ID above is an example. List your own circles and subscriptions with
+`echo '{"method":"circles"}' | mdt rpc -`. Circle names and IDs appear in
+public posts. The local agent schema includes `circle_members`,
+`circle_invitation`, `accept_circle` and `unsubscribe_circle` for managing
+the private membership state. [Membership and feed behavior](PROTOCOL.md#public-posts-addressed-to-circles).
