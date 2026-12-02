@@ -230,10 +230,12 @@ impl Store {
     }
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         ensure!(
-            matches!(key, "name" | "draft" | "seeding_config"),
+            matches!(key, "name" | "draft" | "seeding_config" | "circle-sync"),
             "Unknown setting"
         );
-        if key == "seeding_config" {
+        if key == "circle-sync" {
+            ensure!(matches!(value, "on" | "off"), "Invalid circle sync setting");
+        } else if key == "seeding_config" {
             ensure!(value.len() <= 512, "Seeding configuration too large");
             let config: serde_json::Value = serde_json::from_str(value)?;
             ensure!(

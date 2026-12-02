@@ -163,3 +163,45 @@ async fn circle_posts_keep_request_identity_through_renames() {
     assert_eq!(retry["replayed"], true);
     assert!(app.call(req(None)).await.is_err());
 }
+
+#[tokio::test]
+async fn enabling_the_circle_inbox_persists_through_the_normal_rpc() {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    let root = tempfile::tempdir().unwrap();
+    let app = host(root.path());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut config = app.discovery.config().unwrap();
+    config.url = format!("http://{}", listener.local_addr().unwrap());
+    app.discovery.configure(config).unwrap();
+    let relay = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut input = BufReader::new(&mut socket);
+        let mut line = String::new();
+        input.read_line(&mut line).await.unwrap();
+        assert_eq!(line, "POST /v1/circle-mail/read HTTP/1.1\r\n");
+        let mut length = None;
+        loop {
+            line.clear();
+            assert!(input.read_line(&mut line).await.unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = Some(value.trim().parse::<usize>().unwrap());
+            }
+        }
+        let mut body = vec![0; length.unwrap()];
+        input.read_exact(&mut body).await.unwrap();
+        let read: mdt_core::circle_mail::ReadInbox = serde_json::from_slice(&body).unwrap();
+        read.verify(mdt_core::now()).unwrap();
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]").await.unwrap();
+    });
+    app.call(Request::SyncCircles).await.unwrap();
+    relay.await.unwrap();
+    assert_eq!(
+        app.store.setting("circle-sync").unwrap().as_deref(),
+        Some("on")
+    );
+    app.store.set_setting("circle-sync", "off").unwrap();
+    assert!(app.store.set_setting("circle-sync", "invalid").is_err());
+}
