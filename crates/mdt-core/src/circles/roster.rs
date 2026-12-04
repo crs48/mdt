@@ -308,11 +308,23 @@ impl Store {
     /// Resolve a joined circle locally. No handle lookup or roster leaves this device.
     pub fn owned_audience(&self, target: &str) -> Result<Audience> {
         let me = self.identity().public_key();
-        let (namespace, slug) = target.split_once('/').unwrap_or(("", ""));
+        let url = target.strip_prefix("https://");
+        let address = url.map_or(target, |url| url.split(['?', '#']).next().unwrap_or(url));
+        let (namespace, path) = address.split_once('/').unwrap_or(("", ""));
+        let slug = if let Some(slug) = path.strip_prefix("o/") {
+            let slug = slug.strip_suffix('/').unwrap_or(slug);
+            ensure!(slug_ok(slug), "Expected one circle slug after /o/");
+            slug
+        } else {
+            // The original bare handle/slug remains a local alias. A website's
+            // root-level URLs belong to the site, even if a circle has that name.
+            ensure!(url.is_none(), "Circle URLs use https://handle/o/slug");
+            path
+        };
         let db = self.connection()?;
         let ids: Vec<String> = db.prepare("SELECT c.id FROM circles c JOIN circle_people p ON p.owner=c.owner AND p.id=c.id
             LEFT JOIN circle_info i ON i.owner=c.owner AND i.id=c.id
-            WHERE c.active=1 AND p.author=?1 AND ((?2='' AND c.id=?3) OR (?2<>'' AND (c.owner=?2 OR i.handle=?2) AND c.label=?4)) LIMIT 2")?
+            WHERE c.active=1 AND p.author=?1 AND ((?2='' AND c.id=?3) OR (?2<>'' AND (c.owner=?2 OR i.handle=?2 COLLATE NOCASE) AND c.label=?4)) LIMIT 2")?
             .query_map(params![me,namespace,target,slug],|row|row.get(0))?.collect::<rusqlite::Result<_>>()?;
         ensure!(ids.len() == 1, "Choose one joined, unambiguous circle");
         Ok(Audience {

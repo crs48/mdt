@@ -228,8 +228,28 @@ fn private_addresses_are_unique_per_creator_and_copied_rosters_are_independent()
     };
     to_chris(&alice, &a.id);
     to_chris(&bob, &b.id);
-    assert_eq!(chris.owned_audience("crs.land/engineers").unwrap().id, a.id);
-    assert_eq!(chris.owned_audience("bob.test/engineers").unwrap().id, b.id);
+    for address in [
+        "crs.land/o/engineers",
+        "https://CRS.land/o/engineers/?ref=site#about",
+        "crs.land/engineers",
+        &format!("{}/o/engineers", a.owner),
+        &a.id,
+    ] {
+        assert_eq!(chris.owned_audience(address).unwrap().id, a.id, "{address}");
+    }
+    assert_eq!(
+        chris.owned_audience("bob.test/o/engineers").unwrap().id,
+        b.id
+    );
+    for unrelated in [
+        "https://crs.land/engineers",
+        "https://crs.land/about",
+        "https://crs.land/o/",
+        "crs.land/o/engineers/notes",
+        "other.test/o/engineers",
+    ] {
+        assert!(chris.owned_audience(unrelated).is_err(), "{unrelated}");
+    }
     let union = chris.save_circle(None, "engineers-together").unwrap();
     chris
         .copy_circle_members(&union.id, &a.owner, &a.id)
