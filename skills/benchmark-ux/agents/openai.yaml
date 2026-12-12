@@ -1,0 +1,4 @@
+interface:
+  display_name: "Benchmark UX"
+  short_description: "Iterate against reference apps with independent UX tests"
+  default_prompt: "Use $benchmark-ux to improve this app against Linear for navigation and Notion for writing."
