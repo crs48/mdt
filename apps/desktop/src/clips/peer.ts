@@ -33,12 +33,15 @@ export async function connect(
     "decrypt",
   ]);
   const owner = token ? "" : hex(random());
+  signal.throwIfAborted();
   const peer = new RTCPeerConnection({
     iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
   });
   let created = false;
   async function exchange(action: string, event = "") {
-    const request = { room, owner, action, event, after: 0 };
+    // The host already has the offer. Avoid downloading it on every poll.
+    const after = owner && action === "sync" ? 1 : 0;
+    const request = { room, owner, action, event, after };
     if (owner) return invoke<Relay>("draft_exchange", { request });
     const res = await fetch("/v1/drafts", {
       method: "POST",
@@ -63,49 +66,85 @@ export async function connect(
     },
     { once: true },
   );
-  signal.throwIfAborted();
   const incoming = new MediaStream();
+  let lostTimer: number | undefined;
+  let paired = false;
+  const failed = () => {
+    if (!signal.aborted)
+      hooks.ended(
+        paired
+          ? "Connection lost. Start a new call to reconnect."
+          : "Couldn’t connect directly. Try a different network and a fresh invite.",
+      );
+  };
   peer.ontrack = (e) => {
+    if (signal.aborted) return;
     incoming.addTrack(e.track);
     hooks.remote(incoming);
   };
   peer.onconnectionstatechange = () => {
-    if (
-      peer.connectionState === "failed" ||
-      peer.connectionState === "disconnected"
-    )
-      hooks.ended("Connection lost. Start a new call to reconnect.");
+    if (signal.aborted) return;
+    clearTimeout(lostTimer);
+    if (peer.connectionState === "failed") failed();
+    // A brief Wi-Fi handoff can recover without renegotiation.
+    else if (peer.connectionState === "disconnected")
+      lostTimer = window.setTimeout(failed, 8000);
   };
-  const deadline = window.setTimeout(
-    () =>
-      hooks.ended("Could not connect. Try another network or a new invite."),
+  let deadline = window.setTimeout(
+    () => hooks.ended("Invite expired. Create a fresh link to try again."),
     180000,
   );
-  signal.addEventListener("abort", () => clearTimeout(deadline), {
-    once: true,
-  });
+  signal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(lostTimer);
+      clearTimeout(deadline);
+    },
+    { once: true },
+  );
+  function pairing() {
+    if (paired || signal.aborted) return;
+    clearTimeout(deadline);
+    deadline = window.setTimeout(failed, 30000);
+  }
   function attach(channel: RTCDataChannel) {
     channel.binaryType = "arraybuffer";
     channel.onclose = () => {
       if (!signal.aborted) hooks.ended("Call ended");
     };
-    channel.onopen = () => {
+    const opened = () => {
+      if (paired || signal.aborted) return;
+      paired = true;
       clearTimeout(deadline);
       closeRoom();
       hooks.connected(channel);
     };
+    // Some browsers deliver the guest's datachannel event after opening.
+    channel.onopen = opened;
+    if (channel.readyState === "open") opened();
   }
   for (const track of local.getTracks()) peer.addTrack(track, local);
   if (owner) attach(peer.createDataChannel("clips"));
   else peer.ondatachannel = (e) => attach(e.channel);
 
   async function publish() {
-    await peer.setLocalDescription();
+    const description = owner
+      ? await peer.createOffer()
+      : await peer.createAnswer();
+    await peer.setLocalDescription(description);
     // Gather candidates in one envelope so the invite works with a single exchange.
-    for (let i = 0; i < 50 && peer.iceGatheringState !== "complete"; i++) {
+    for (let i = 0; i < 80 && peer.iceGatheringState !== "complete"; i++) {
+      // One public candidate is enough. A slow interface can otherwise hold
+      // up the invitation even though the useful candidates are available.
+      if (peer.localDescription?.sdp?.includes(" typ srflx ")) break;
       await new Promise((resolve) => setTimeout(resolve, 100));
       signal.throwIfAborted();
     }
+    // Sending an SDP without a route leaves both people waiting indefinitely.
+    if (!peer.localDescription?.sdp?.includes("a=candidate:"))
+      throw Error(
+        "No network route for this call. Check your firewall or switch networks and try again.",
+      );
     const iv = random().slice(0, 12);
     const data = new TextEncoder().encode(
       JSON.stringify(peer.localDescription),
@@ -116,10 +155,12 @@ export async function connect(
       data,
     );
     const event = btoa(String.fromCharCode(...iv, ...new Uint8Array(cipher)));
+    signal.throwIfAborted();
     const reply = await exchange(owner ? "create" : "sync", event);
     created = !!owner;
     if (signal.aborted) closeRoom();
     signal.throwIfAborted();
+    if (!owner && reply.events[1] !== event) throw Error("Invite already used");
     return reply;
   }
   async function receive(event: string) {
@@ -139,18 +180,29 @@ export async function connect(
     if (!base?.startsWith("https://"))
       throw Error("Configure an HTTPS tracker to invite a guest");
     hooks.invite(base + "/#call=" + hex(secret));
+    let failures = 0;
     while (!signal.aborted) {
       await new Promise((resolve) => setTimeout(resolve, 900));
       signal.throwIfAborted();
-      const { events } = await exchange("sync");
-      if (events[1]) {
-        await receive(events[1]);
+      let reply: Relay;
+      try {
+        reply = await exchange("sync");
+        failures = 0;
+      } catch (error) {
+        if (++failures >= 3) throw error;
+        continue;
+      }
+      signal.throwIfAborted();
+      if (reply.events[0]) {
+        pairing();
+        await receive(reply.events[0]);
         break;
       }
     }
   } else {
     const { events } = await exchange("sync");
     if (events.length !== 1) throw Error("Invite already used");
+    pairing();
     await receive(events[0]);
     await publish();
   }

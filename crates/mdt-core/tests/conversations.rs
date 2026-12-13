@@ -241,3 +241,132 @@ fn public_bookmark_is_unique_signed_and_withdrawable() {
     assert_eq!(alice.reactions(&ids).unwrap()[&post.id].bookmarks, 1);
     assert_eq!(alice.reactions(&ids).unwrap()[&post.id].likes, 0);
 }
+
+#[test]
+fn background_alerts_follow_arrival_and_ignore_history_replays_and_blocks() {
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let alice = Store::open(a.path()).unwrap();
+    let bob = Store::open(b.path()).unwrap();
+    let post = alice.publish("Hello".into(), None).unwrap();
+    bob.receive_public(&post).unwrap();
+    let reply = |s: &str| bob.publish(s.into(), Some(post.id.clone())).unwrap();
+    let delayed = reply("Delayed");
+    alice.receive_public(&reply("Historical")).unwrap();
+    assert!(!alice.alerts_enabled().unwrap());
+    alice.enable_alerts(true).unwrap();
+    assert_eq!(alice.take_alerts().unwrap().count(), 0);
+    alice.receive_public(&delayed).unwrap();
+    alice.receive_public(&delayed).unwrap();
+    alice
+        .publish("My own".into(), Some(post.id.clone()))
+        .unwrap();
+    for kind in [Reaction::Like, Reaction::Repost, Reaction::Bookmark] {
+        let event = bob.set_reaction(&post.id, kind, true).unwrap().remove(0);
+        alice.receive_public(&event).unwrap();
+    }
+    let quote = bob
+        .publish(format!("[Quote](mdt://post/{})\n\nYes", post.id), None)
+        .unwrap();
+    alice.receive_public(&quote).unwrap();
+    alice
+        .receive_public(&bob.publish("Unrelated".into(), None).unwrap())
+        .unwrap();
+    let batch = alice.take_alerts().unwrap();
+    assert_eq!(
+        (
+            batch.replies,
+            batch.likes,
+            batch.quotes,
+            batch.reposts,
+            batch.bookmarks
+        ),
+        (1, 1, 1, 1, 1)
+    );
+    drop(alice);
+    let alice = Store::open(a.path()).unwrap();
+    assert!(alice.alerts_enabled().unwrap());
+    assert_eq!(alice.take_alerts().unwrap().count(), 0);
+    alice.enable_alerts(false).unwrap();
+    alice.receive_public(&reply("While off")).unwrap();
+    alice.enable_alerts(true).unwrap();
+    alice.receive_public(&reply("Blocked")).unwrap();
+    alice.block(&delayed.metadata.author).unwrap();
+    assert_eq!(alice.take_alerts().unwrap().count(), 0);
+}
+
+#[test]
+fn alert_delivery_respects_schedule_snooze_and_channels() {
+    use mdt_core::{AlertPreferences, Alerts, DeliveryMode};
+    let prefs = AlertPreferences {
+        quiet: true,
+        paused_until: 100,
+        likes: DeliveryMode::Bell,
+        reposts: DeliveryMode::Off,
+        ..Default::default()
+    };
+    let events = || Alerts {
+        replies: 1,
+        likes: 2,
+        reposts: 1,
+        ..Default::default()
+    };
+    for minute in [0, 479, 1320, 1439] {
+        assert_eq!(prefs.banners(events(), false, 100, minute).count(), 0);
+    }
+    assert_eq!(prefs.banners(events(), true, 100, 480).count(), 0);
+    assert_eq!(prefs.banners(events(), false, 99, 480).count(), 0);
+    assert_eq!(prefs.banners(events(), false, 100, 480).replies, 1);
+    assert_eq!(prefs.banners(events(), false, 100, 1319).count(), 1);
+    let day = AlertPreferences {
+        start: 540,
+        end: 1020,
+        while_focused: true,
+        ..prefs
+    };
+    assert_eq!(day.banners(events(), true, 101, 540).count(), 0);
+    assert_eq!(day.banners(events(), true, 101, 1020).count(), 1);
+}
+
+#[test]
+fn notification_filters_are_local_persistent_and_consume_muted_events() {
+    use mdt_core::{AlertPreferences, DeliveryMode};
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let alice = Store::open(a.path()).unwrap();
+    let bob = Store::open(b.path()).unwrap();
+    let post = alice.publish("Question".into(), None).unwrap();
+    bob.receive_public(&post).unwrap();
+    let reply = |s: &str| bob.publish(s.into(), Some(post.id.clone())).unwrap();
+    let prefs = AlertPreferences {
+        following_only: true,
+        likes: DeliveryMode::Off,
+        replies: DeliveryMode::Bell,
+        ..Default::default()
+    };
+    alice.enable_alerts(true).unwrap();
+    alice.save_alert_preferences(&prefs).unwrap();
+    drop(alice);
+    let alice = Store::open(a.path()).unwrap();
+    assert_eq!(alice.alert_preferences().unwrap(), prefs);
+    assert_eq!(
+        bob.alert_preferences().unwrap(),
+        AlertPreferences::default()
+    );
+    alice.receive_public(&reply("First")).unwrap();
+    assert_eq!(alice.take_alerts().unwrap().count(), 0);
+    alice
+        .follow(&bob.identity().public_key(), "Bob", true)
+        .unwrap();
+    alice.receive_public(&reply("Second")).unwrap();
+    alice
+        .receive_public(&bob.set_reaction(&post.id, Reaction::Like, true).unwrap()[0])
+        .unwrap();
+    let alerts = alice.take_alerts().unwrap();
+    assert_eq!((alerts.replies, alerts.likes), (1, 0));
+    alice
+        .save_alert_preferences(&AlertPreferences::default())
+        .unwrap();
+    assert_eq!(alice.take_alerts().unwrap().count(), 0);
+    assert_eq!(alice.activity().unwrap().len(), 3);
+}

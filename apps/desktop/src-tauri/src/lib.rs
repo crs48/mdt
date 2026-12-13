@@ -1,5 +1,9 @@
+#[cfg(desktop)]
+mod alerts;
+mod captions;
 mod clips;
 mod files;
+mod notes;
 use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
     Attachment, FeedCursor, FeedPage, Store,
@@ -694,6 +698,8 @@ pub fn run() {
                 device.clone(),
             )?);
             let server = tauri::async_runtime::block_on(mdt_api::listen(agent.clone()))?;
+            #[cfg(desktop)]
+            alerts::start(app.handle(), store.clone())?;
             app.manage(AppState {
                 store,
                 social,
@@ -742,6 +748,10 @@ pub fn run() {
                     snapshot,
                     conversation,
                     activity,
+                    #[cfg(desktop)]
+                    alerts::desktop_alerts,
+                    #[cfg(desktop)]
+                    alerts::alert_preferences,
                     reactions,
                     set_reaction,
                     publish_chain,
@@ -757,6 +767,9 @@ pub fn run() {
                     clips::clip_export,
                     clips::clip_delete,
                     clips::clip_list,
+                    captions::caption_check,
+                    captions::caption_chunk,
+                    notes::clip_notes,
                     preview_link,
                     delivery_preview,
                     social_outbox,

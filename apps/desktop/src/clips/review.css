@@ -1,0 +1,328 @@
+.clips .cut-desk {
+  --peach: #ffcc9c;
+  --line: #ffffff19;
+  --sub: #b4b4bb;
+  color: #f7f6f2;
+  container-type: inline-size;
+  padding: 18px clamp(16px, 2vw, 26px);
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+}
+.cut-desk * {
+  box-sizing: border-box;
+}
+.cut-desk
+  :is(
+    .cut-title,
+    .cut-buttons,
+    .cut-people,
+    .cut-suggestions,
+    .trim-tools,
+    .trim-labels
+  ),
+.cut-desk .trim-tools label,
+.cut-desk .cut-people span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.cut-desk .cut-title {
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+.cut-desk .cut-title svg {
+  color: var(--peach);
+}
+.cut-desk .cut-title small {
+  color: var(--sub);
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.cut-desk .cut-title span,
+.cut-desk .trim-tools span {
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 450;
+  letter-spacing: normal;
+}
+.cut-desk .trim-strip {
+  padding: 18px 10px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.cut-desk .trim-labels {
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--sub);
+  gap: 0;
+}
+.cut-desk .trim-ruler {
+  position: relative;
+  height: 10px;
+  margin-top: 6px;
+}
+.cut-desk .trim-ruler span {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  background: #ffffff34;
+}
+.cut-desk .trim-track {
+  position: relative;
+  height: 44px;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  background:
+    repeating-linear-gradient(125deg, #ffffff09 0 1px, transparent 1px 6px),
+    #101012;
+  border-radius: 5px;
+}
+.cut-desk .trim-region {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  background: linear-gradient(110deg, #c781595e, #e6a37526), #1f1c1c;
+  border-block: 1.5px solid var(--peach);
+  cursor: grab;
+  color: #ffe2bf;
+  font-size: 12px;
+  font-weight: 550;
+}
+.cut-desk .trim-region:active {
+  cursor: grabbing;
+}
+.cut-desk .trim-grip {
+  position: absolute;
+  inset-block: -2px;
+  width: 14px;
+  cursor: ew-resize;
+  border-radius: 4px;
+  background: var(--peach);
+  display: grid;
+  place-items: center;
+}
+.cut-desk .trim-grip:before {
+  content: "";
+  height: 16px;
+  width: 2px;
+  border-radius: 4px;
+  background: #633f25;
+}
+.cut-desk .trim-grip:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.cut-desk .trim-start {
+  transform: translateX(-100%);
+  border-radius: 6px 1px 1px 6px;
+}
+.cut-desk .trim-end {
+  border-radius: 1px 6px 6px 1px;
+}
+.cut-desk .trim-cursor {
+  position: absolute;
+  width: 2px;
+  inset-block: -4px;
+  background: #fff;
+  pointer-events: none;
+}
+.cut-desk .trim-pins {
+  position: relative;
+  height: 8px;
+}
+.clips .cut-desk .trim-pins button {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: #ffe0b5;
+  z-index: 1;
+}
+.cut-desk .trim-tools {
+  margin: 14px -10px 0;
+  flex-wrap: wrap;
+}
+.clips .cut-desk .trim-tools label {
+  color: var(--sub);
+  font-size: 12px;
+  gap: 4px;
+  margin: 0;
+}
+.cut-desk .cut-fields {
+  display: flex;
+  gap: 18px;
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.cut-desk .cut-details {
+  display: grid;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+.cut-desk .cut-details label {
+  margin: 0;
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.clips .cut-desk :is(input, textarea) {
+  width: 100%;
+  font: inherit;
+  font-size: 13px;
+  color: #faf7f3;
+  border-radius: 7px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: #0002;
+  resize: vertical;
+  min-width: 0;
+  margin: 0;
+}
+.clips .cut-desk :is(input, textarea):focus {
+  outline: 1px solid var(--peach);
+}
+.clips .cut-desk .trim-tools input {
+  width: 76px;
+  padding: 4px 6px;
+  appearance: textfield;
+  text-align: right;
+  font-size: 12px;
+}
+.trim-tools input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.cut-desk .cut-player {
+  position: relative;
+  width: min(38%, 204px);
+  align-self: center;
+}
+.clips .cut-desk .cut-player video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: black;
+  object-fit: contain;
+}
+.cut-desk .cut-player span {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  background: #0009;
+  padding: 3px 7px;
+  border-radius: 7px;
+  font-size: 11px;
+  pointer-events: none;
+}
+.cut-desk .cut-people span {
+  gap: 5px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.cut-desk .cut-people svg {
+  border-radius: 50%;
+  border: 1px solid #ffffff42;
+  color: transparent;
+}
+.cut-desk .cut-people span[data-ok="true"] svg {
+  background: #b1dfc0;
+  color: #142f20;
+  border-color: transparent;
+}
+.cut-desk .cut-buttons {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  color: var(--sub);
+  font-size: 12px;
+}
+.cut-desk .cut-suggestions {
+  overflow-x: auto;
+  padding: 10px 0 4px;
+}
+.clips .cut-desk button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  font-weight: 500;
+  font-size: 13px;
+  color: #f7f6f2;
+  line-height: 1.35;
+  background: #ffffff05;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.clips .cut-desk button:enabled:hover {
+  filter: brightness(1.1);
+  border-color: #ffffff55;
+}
+.clips .cut-desk button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.clips .cut-desk .cut-action {
+  background: var(--peach);
+  color: #22160f;
+  border: 1px solid transparent;
+}
+.cut-desk [role="alert"] {
+  color: #ffaf98;
+  overflow-wrap: anywhere;
+}
+@container (max-width:490px) {
+  .cut-desk .trim-labels span:nth-child(even) {
+    display: none;
+  }
+  .cut-desk .trim-tools span {
+    display: block;
+    width: 100%;
+    text-align: right;
+  }
+  .cut-desk .cut-fields {
+    flex-direction: column;
+  }
+  .cut-desk .cut-player {
+    width: min(100%, 260px);
+  }
+  .cut-desk .cut-title {
+    flex-wrap: wrap;
+  }
+  .clips .cut-desk button {
+    white-space: normal;
+  }
+}
+.cut-desk .trim-labels {
+  position: relative;
+  height: 16px;
+}
+.cut-desk .trim-labels span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.cut-desk .trim-labels span:first-child {
+  transform: none;
+}

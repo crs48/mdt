@@ -1,3 +1,4 @@
+import { ActivityAlerts, useActivityAlerts } from "./ActivityAlerts";
 import { Circles, circleAddress } from "./Circles";
 import { readAudience } from "./audience";
 import { Directory, TagActivity, useDirectory } from "./Directory";
@@ -28,6 +29,7 @@ import {
 import { motion, useReducedMotion, AnimatePresence } from "motion/react";
 import {
   Bell,
+  Settings,
   Copy,
   Paperclip,
   Rows3,
@@ -168,7 +170,7 @@ export function App({
   onboarding?: OnboardingState;
   onSetup: () => void;
 }) {
-  const [inCall, setInCall] = useState(false);
+  const [inCall, setInCall] = useState("");
   const [view, setView] = useState<View>("feed");
   const [data, setData] = useState<Snapshot>();
   const [live, setLive] = useState<LiveRoom>();
@@ -256,7 +258,10 @@ export function App({
   const bytes = new TextEncoder().encode(signedBody).length;
   const articleMode = body.startsWith("# ");
   const [composeError, setComposeError] = useState("");
+  const [notificationSettings, setNotificationSettings] = useState(false);
   const [activity, setActivity] = useState(false);
+  const desktop = isTauri() && data?.mobile === false;
+  const alerts = useActivityAlerts(desktop, activity, setActivity);
   const [help, setHelp] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
@@ -581,6 +586,7 @@ export function App({
         e.altKey ||
         directory.section ||
         activity ||
+        notificationSettings ||
         social.share ||
         document.querySelector(
           "[role=menu],.quick-actions-dialog,.viewer[open]",
@@ -1138,15 +1144,26 @@ export function App({
     { view: "feed", label: "Home", icon: "feed" },
     { view: "network", label: "Network", icon: "network" },
     { view: "library", label: "Library", icon: "library" },
-    { view: "clips", label: inCall ? "Clips · In call" : "Clips", icon: "clips" },
+    { view: "clips", label: inCall ? "Clips · " + inCall : "Clips", icon: "clips" },
     { view: "vibe", label: "Vibe", icon: "vibe" },
     { view: "profile", label: "Profile", icon: "profile" },
   ];
 
   return (
     <div className="shell" data-split={split}>
-      {activity && (
+      {desktop && notificationSettings && (
+        <Sheet
+          title="Settings · Notifications"
+          close={() => setNotificationSettings(false)}
+        >
+          <ActivityAlerts expanded />
+        </Sheet>
+      )}
+      {activity && !notificationSettings && (
         <Sheet title="Activity" close={() => setActivity(false)}>
+          {desktop && (
+            <ActivityAlerts customize={() => setNotificationSettings(true)} />
+          )}
           <TagActivity
             tokens={directory.tokens}
             open={(post) => {
@@ -1156,6 +1173,7 @@ export function App({
             }}
           />
           <Activity
+            key={alerts.version}
             open={(post) => {
               setActivity(false);
               navigate("feed");
@@ -1251,6 +1269,15 @@ export function App({
           }}
         />
         <div className="sidebar-bottom">
+          {desktop && (
+            <Button
+              className="nav-item"
+              onClick={() => setNotificationSettings(true)}
+            >
+              <Settings size={16} />
+              Settings
+            </Button>
+          )}
           <Button className="nav-item" onClick={() => setHelp(true)}>
             <Icon name="keys" />
             Shortcuts <kbd>?</kbd>
@@ -1302,7 +1329,10 @@ export function App({
             {view === "feed" && (
               <Button
                 variant="ghost"
-                aria-label="Activity"
+                className={alerts.unread ? "activity-unread" : undefined}
+                aria-label={
+                  alerts.unread ? "Activity, new updates" : "Activity"
+                }
                 data-tip="Activity"
                 onClick={() => setActivity(true)}
               >
@@ -1366,6 +1396,17 @@ export function App({
                   detail: "Replies and reactions",
                   run: () => setActivity(true),
                 },
+                ...(desktop
+                  ? [
+                      {
+                        id: "notifications",
+                        label: "Notification settings",
+                        detail: "Desktop",
+                        keywords: ["alerts", "quiet hours", "snooze", "mute"],
+                        run: () => setNotificationSettings(true),
+                      },
+                    ]
+                  : []),
                 ...(wide && view === "feed"
                   ? [
                       {
@@ -2294,7 +2335,7 @@ export function App({
         ) : null}
 
         {(view === "clips" || inCall) && (
-          <div hidden={view !== "clips"}>
+          <div className="clip-root" hidden={view !== "clips"}>
             <Suspense fallback={<p className="panel">Opening Clips…</p>}>
               <Clips onActive={setInCall} />
             </Suspense>

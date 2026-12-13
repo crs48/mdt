@@ -167,6 +167,12 @@ function Home() {
   );
 }
 function App() {
+  if (location.hash.startsWith("#call="))
+    return (
+      <Suspense fallback="Opening call…">
+        <Clips token={location.hash.slice(6)} />
+      </Suspense>
+    );
   const id = location.pathname.match(/^\/p\/([0-9a-f]{64})$/)?.[1];
   return (
     <div className="public-web">
@@ -177,11 +183,7 @@ function App() {
         <a href="/v1/info">Network info</a>
       </header>
       <main>
-        {location.hash.startsWith("#call=") ? (
-          <Suspense fallback="Opening call…">
-            <Clips token={location.hash.slice(6)} />
-          </Suspense>
-        ) : location.hash.startsWith("#compose=") ? (
+        {location.hash.startsWith("#compose=") ? (
           <Suspense fallback="Opening draft…">
             <Join />
           </Suspense>

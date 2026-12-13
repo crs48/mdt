@@ -1,7 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { Video, Bookmark, Scissors, PhoneOff } from "lucide-react";
+import { Horizon } from "./Horizon";
+import Review from "./Review";
+import { Expiry, Timer, Devices, Meter, Journal, timeLabel } from "./RoomTools";
+import { checkCaptions, startCaptions, type Caption } from "./captions";
+import { analyzeTranscript, type Analysis } from "./notes";
+import {
+  Scan,
+  Eye,
+  EyeOff,
+  Mic,
+  MicOff,
+  VideoOff,
+  Video,
+  Bookmark,
+  PhoneOff,
+  LockKeyhole,
+  ArrowUpRight,
+  Copy,
+  Check,
+  Captions,
+  Circle,
+  Square,
+  Headphones,
+  X,
+  Maximize2,
+  Minimize2,
+  AudioLines,
+  Link2,
+  LoaderCircle,
+  ChevronRight,
+} from "lucide-react";
 import { z } from "zod";
 import { capture } from "./capture";
 import { connect, sendPreview } from "./peer";
@@ -15,6 +45,9 @@ const cut = z.object({
 });
 const revision = z.number().int().nonnegative();
 const session = z.object({
+  captions: z.boolean(),
+  processor: z.enum(["", "local", "claude", "codex"]),
+  requestId: z.string(),
   phase: z.enum(["live", "request", "recording", "saving", "review"]),
   duration: z.number().nonnegative(),
   marks: z.array(z.number().nonnegative()),
@@ -25,8 +58,9 @@ const session = z.object({
   guestApproved: z.boolean(),
   private: z.boolean(),
 });
-type Session = z.infer<typeof session>;
+export type Session = z.infer<typeof session>;
 const action = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("answer"), id: z.string(), allow: z.boolean() }),
   z.object({ type: z.literal("consent"), revision }),
   z.object({ type: z.literal("decline") }),
   z.object({ type: z.literal("mark") }),
@@ -35,8 +69,11 @@ const action = z.discriminatedUnion("type", [
   z.object({ type: z.literal("approve"), revision }),
   z.object({ type: z.literal("private"), revision }),
 ]);
-type Action = z.infer<typeof action>;
+export type Action = z.infer<typeof action>;
 const initial: Session = {
+  captions: false,
+  processor: "",
+  requestId: "",
   phase: "live",
   duration: 0,
   marks: [],
@@ -47,154 +84,6 @@ const initial: Session = {
   guestApproved: false,
   private: false,
 };
-function timestamp(ms: number) {
-  return (
-    Math.floor(ms / 60000) +
-    ":" +
-    String(Math.floor(ms / 1000) % 60).padStart(2, "0")
-  );
-}
-function Review({
-  state,
-  host,
-  url,
-  send,
-  render,
-  busy,
-  download,
-}: {
-  state: Session;
-  host: boolean;
-  url: string;
-  send: (a: Action) => void;
-  render: () => void;
-  busy: boolean;
-  download: () => void;
-}) {
-  const { revision, approved, guestApproved, marks, duration } = state;
-  const [draft, setDraft] = useState(state.cut);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(state.cut);
-  const length = draft.end - draft.start;
-  const valid = length > 0 && length <= 120000;
-  const ready = state.ready && !!url && !dirty;
-  return (
-    <div className="clip-review">
-      <h3>
-        <Scissors size={16} /> Review together · {timestamp(duration)} recorded
-      </h3>
-      <div className="clip-controls">
-        {marks.map((ms, i) => (
-          <button
-            key={i}
-            onClick={() =>
-              setDraft({
-                ...draft,
-                start: Math.max(0, ms - 30000),
-                end: Math.min(ms + 2000, duration),
-              })
-            }
-          >
-            Bookmark · {timestamp(ms)}
-          </button>
-        ))}
-      </div>
-      <div className="clip-controls">
-        {(["start", "end"] as const).map((field) => (
-          <label key={field}>
-            {field === "start" ? "Start" : "End"} (seconds)
-            <input
-              type="number"
-              step=".1"
-              min={0}
-              max={duration / 1000}
-              value={draft[field] / 1000}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  [field]: Math.min(
-                    duration,
-                    Math.max(0, Math.round(Number(e.target.value) * 1000)),
-                  ),
-                })
-              }
-            />
-          </label>
-        ))}
-        <span>
-          {valid ? (length / 1000).toFixed(1) + "s" : "Choose 0–120 seconds"}
-        </span>
-      </div>
-      <label>
-        Caption and credits
-        <input
-          maxLength={500}
-          placeholder="What did we discover together?"
-          value={draft.caption}
-          onChange={(e) => setDraft({ ...draft, caption: e.target.value })}
-        />
-      </label>
-      <label>
-        Account and audience
-        <input
-          maxLength={200}
-          placeholder="e.g. Chris’s YouTube · public"
-          value={draft.destination}
-          onChange={(e) => setDraft({ ...draft, destination: e.target.value })}
-        />
-      </label>
-      {dirty ? (
-        <button
-          disabled={!valid || busy}
-          onClick={() => send({ type: "edit", cut: draft, revision })}
-        >
-          Apply changes and reset approvals
-        </button>
-      ) : host && !ready ? (
-        <button disabled={busy} onClick={render}>
-          {busy ? "Preparing preview…" : "Share preview with guest"}
-        </button>
-      ) : null}
-      {ready ? (
-        <>
-          <video src={url} controls playsInline />
-          <p>
-            {state.private
-              ? "Kept private"
-              : Number(approved) +
-                Number(guestApproved) +
-                " of 2 approved"}{" "}
-            · Version {revision}
-          </p>
-          <div className="clip-controls">
-            <button
-              className="clip-primary"
-              disabled={
-                state.private ||
-                !draft.destination.trim() ||
-                (host ? approved : guestApproved)
-              }
-              onClick={() => send({ type: "approve", revision })}
-            >
-              Approve this version
-            </button>
-            <button
-              disabled={state.private}
-              onClick={() => send({ type: "private", revision })}
-            >
-              Keep private
-            </button>
-            {host && approved && guestApproved && (
-              <button onClick={download}>Export MP4</button>
-            )}
-          </div>
-        </>
-      ) : !host && !dirty ? (
-        <p>Waiting for the host to share a preview.</p>
-      ) : null}
-    </div>
-  );
-}
-
 function Recordings() {
   const [items, setItems] = useState<[string, number][]>([]);
   const [confirm, setConfirm] = useState("");
@@ -250,13 +139,16 @@ export default function Clips({
   onActive,
 }: {
   token?: string;
-  onActive?: (active: boolean) => void;
+  onActive?: (active: string) => void;
 }) {
   const host = token === undefined;
   const [state, update] = useState(initial);
   const current = useRef(initial);
   const [status, setStatus] = useState("");
   const [invite, setInvite] = useState("");
+  const [reveal, showLink] = useState(false);
+  const [fit, setFit] = useState(false);
+  const expires = useRef(0);
   const [connected, setConnected] = useState(false);
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -267,6 +159,78 @@ export default function Clips({
   const local = useRef<HTMLVideoElement>(null);
   const remote = useRef<HTMLVideoElement>(null);
   const recorder = useRef<ReturnType<typeof capture> | null>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [other, setOther] = useState<MediaStream | null>(null);
+  const [camera, setCamera] = useState(true);
+  const [preview, setPreview] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [journal, openJournal] = useState(false);
+  const [lines, setLines] = useState<Caption[]>([]);
+  const transcript = useRef<Caption[]>([]);
+  const cc = useRef<ReturnType<typeof startCaptions> | null>(null);
+  const [analysis, setAnalysis] = useState<Analysis>();
+  const [working, setWorking] = useState(false);
+  const [peerInfo, setPeerInfo] = useState({
+    name: "",
+    camera: true,
+    muted: false,
+  });
+  const [name, setName] = useState("");
+  const self = useRef({ name: "", camera: true, muted: false });
+  function announce() {
+    if (channel.current?.readyState === "open")
+      channel.current.send(
+        JSON.stringify({ type: "presence", ...self.current }),
+      );
+  }
+  async function captions() {
+    if (current.current.captions) {
+      sync({ captions: false });
+      return;
+    }
+    const active = control.current;
+    setChecking(true);
+    try {
+      await checkCaptions();
+      if (active === control.current && current.current.phase === "live")
+        sync({ captions: true });
+    } catch (e) {
+      if (active === control.current) setStatus(String(e));
+    } finally {
+      setChecking(false);
+    }
+  }
+  async function analyze(provider: "codex" | "claude" | "local") {
+    const controller = control.current;
+    setWorking(true);
+    try {
+      const result = await analyzeTranscript(
+        provider,
+        transcript.current,
+        true,
+      );
+      if (controller === control.current) setAnalysis(result);
+    } catch (e) {
+      if (controller === control.current) setStatus(String(e));
+    } finally {
+      if (controller === control.current) setWorking(false);
+    }
+  }
+  function toggle(video: boolean) {
+    if (!stream) return;
+    const tracks = video ? stream.getVideoTracks() : stream.getAudioTracks();
+    tracks.forEach((t) => (t.enabled = video ? !camera : muted));
+    if (video) {
+      setCamera(!camera);
+      self.current.camera = !camera;
+    } else {
+      setMuted(!muted);
+      self.current.muted = !muted;
+    }
+    announce();
+  }
   const project = useRef("");
   const { phase, revision } = state;
   useEffect(
@@ -294,6 +258,21 @@ export default function Clips({
     if (!controller) return;
     control.current = null;
     controller.abort();
+    void cc.current?.stop().catch(() => {});
+    cc.current = null;
+    transcript.current = [];
+    setLines([]);
+    setAnalysis(undefined);
+    setWorking(false);
+    openJournal(false);
+    setCopied(false);
+    setStream(null);
+    setOther(null);
+    setCamera(true);
+    setPreview(false);
+    setFocus(false);
+    setPeerInfo({ name: "", camera: true, muted: false });
+    self.current = { name: "", camera: true, muted: false };
     channel.current = null;
     for (const element of [local.current, remote.current]) {
       if (element?.srcObject instanceof MediaStream) {
@@ -306,9 +285,10 @@ export default function Clips({
     setUrl("");
     setInvite("");
     setConnected(false);
+    showLink(false);
     setActive(false);
     setBusy(false);
-    onActive?.(false);
+    onActive?.("");
     sync(initial);
     setStatus(message);
   }
@@ -319,8 +299,16 @@ export default function Clips({
     const duration = recording.elapsed();
     const controller = control.current;
     sync({ phase: "saving" });
+    onActive?.("In call");
     try {
-      await recording.stop();
+      const listener = cc.current;
+      cc.current = null;
+      await Promise.all([
+        recording.stop(),
+        listener?.stop().catch((e) => {
+          if (controller === control.current) setStatus(String(e));
+        }),
+      ]);
       if (controller !== control.current) return;
       const end = Math.min(
         duration,
@@ -356,6 +344,32 @@ export default function Clips({
             end,
           );
           sync({ phase: "recording" });
+          onActive?.("Recording");
+          if (s.captions) {
+            const controller = control.current;
+            try {
+              cc.current = startCaptions(
+                [
+                  local.current!.srcObject as MediaStream,
+                  remote.current!.srcObject as MediaStream,
+                ],
+                (line) => {
+                  if (controller !== control.current) return;
+                  transcript.current = [...transcript.current, line].sort(
+                    (a, b) => a.start - b.start,
+                  );
+                  setLines(transcript.current);
+                },
+                (error) => {
+                  if (controller === control.current) setStatus(error);
+                },
+              );
+              openJournal(true);
+            } catch (e) {
+              sync({ captions: false });
+              setStatus(String(e));
+            }
+          }
         } catch (error) {
           sync({ phase: "live" });
           setStatus(String(error));
@@ -366,6 +380,16 @@ export default function Clips({
         sync({ marks: [...s.marks, recorder.current.elapsed()] });
       if (event.type === "stop") void stop();
     } else if (s.phase === "review") {
+      if (
+        event.type === "answer" &&
+        !fromHost &&
+        s.processor &&
+        event.id === s.requestId
+      ) {
+        sync({ processor: "", requestId: "" });
+        if (event.allow) void analyze(s.processor);
+        else setStatus("Analysis declined. Your transcript stays here.");
+      }
       if (event.type === "edit") {
         const { start, end } = event.cut;
         if (start >= end || end > s.duration || end - start > 120000) return;
@@ -392,8 +416,10 @@ export default function Clips({
   }
   function attach(peer: RTCDataChannel) {
     channel.current = peer;
+    announce();
     setInvite("");
     setConnected(true);
+    onActive?.("In call");
     setStatus("");
     const chunks: ArrayBuffer[] = [];
     let remaining = 0,
@@ -412,6 +438,18 @@ export default function Clips({
           return;
         }
         const message = JSON.parse(data);
+        if (message.type === "presence") {
+          setPeerInfo(
+            z
+              .object({
+                name: z.string().max(40),
+                camera: z.boolean(),
+                muted: z.boolean(),
+              })
+              .parse(message),
+          );
+          return;
+        }
         if (host) handle(action.parse(message));
         else if (message.type === "preview") {
           chunks.length = 0;
@@ -436,9 +474,9 @@ export default function Clips({
     const controller = new AbortController();
     control.current = controller;
     setActive(true);
-    onActive?.(true);
+    onActive?.("Preview");
     setMuted(false);
-    setStatus("Connecting…");
+    setStatus("Opening camera and microphone…");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
@@ -449,13 +487,33 @@ export default function Clips({
         return;
       }
       local.current!.srcObject = stream;
+      setStream(stream);
+      setPreview(true);
+      setStatus("");
+    } catch (e) {
+      if (!controller.signal.aborted)
+        end("Check camera and microphone access. " + String(e));
+    }
+  }
+  async function start() {
+    const controller = control.current;
+    if (!controller || !stream) return;
+    setPreview(false);
+    setStatus("Connecting…");
+    onActive?.("Connecting");
+    expires.current = Date.now() + 180000;
+    self.current.name = name.trim();
+    try {
       await connect(stream, token, controller.signal, {
         invite: (link) => {
           setInvite(link);
-          setStatus("Waiting for your guest");
+          onActive?.("Waiting");
+          setStatus("");
         },
         remote: (stream) => {
+          if (controller.signal.aborted) return;
           remote.current!.srcObject = stream;
+          setOther(stream);
         },
         connected: attach,
         ended: end,
@@ -502,117 +560,417 @@ export default function Clips({
       setStatus(String(error));
     }
   }
+  const review = phase === "review",
+    recording = phase === "recording";
+  const remoteName = peerInfo.name || (host ? "Guest" : "Host");
+  const copy = () =>
+    navigator.clipboard.writeText(invite).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2500);
+      },
+      () => setStatus("Select the link to copy it manually."),
+    );
+  const showNotes =
+    host &&
+    journal &&
+    state.captions &&
+    (review || recording || phase === "saving");
+  const av = (
+    <>
+      <button
+        aria-label={muted ? "Unmute" : "Mute"}
+        title={muted ? "Unmute" : "Mute"}
+        className={muted ? "off" : ""}
+        onClick={() => toggle(false)}
+      >
+        {muted ? <MicOff /> : <Mic />}
+      </button>
+      <button
+        title={camera ? "Turn camera off" : "Turn camera on"}
+        aria-label={camera ? "Turn camera off" : "Turn camera on"}
+        className={camera ? "" : "off"}
+        onClick={() => toggle(true)}
+      >
+        {camera ? <Video /> : <VideoOff />}
+      </button>
+    </>
+  );
   return (
-    <section className="clips">
+    <section
+      className={
+        "clips" + (focus ? " take-screen" : "") + (review ? " cutting" : "")
+      }
+    >
       {!active && (
         <>
-          <Video size={28} />
-          <h2>{host ? "Start a private call" : "Join a private MDT call"}</h2>
-          <p>
-            {host
-              ? "Invite one friend by link. Either of you can bookmark a moment and help trim the clip."
-              : "You’ll share your camera and microphone with the host."}{" "}
-            Recording requires both people’s consent. The host keeps the source
-            locally. Review and approve exports together before hanging up.
-          </p>
-          <button className="clip-primary" onClick={join}>
-            {host ? "Host a call" : "Join call"}
-          </button>
+          <div className="call-cover">
+            <Horizon />
+            <div className="call-title">
+              <div className="call-eyebrow">
+                <AudioLines /> MDT &nbsp;/&nbsp; PRIVATE CALLS
+              </div>
+              <h2>
+                {host ? (
+                  <>
+                    Call a<br />
+                    <em>friend.</em>
+                  </>
+                ) : (
+                  <>
+                    You’re
+                    <br />
+                    <em>invited.</em>
+                  </>
+                )}
+              </h2>
+              <p>
+                {host
+                  ? "Send a link. Your friend joins in their browser, no account needed."
+                  : "Check your camera and microphone before you join the conversation."}
+              </p>
+              <button
+                className="sun-btn"
+                aria-label={host ? "Host a call" : "Join call"}
+                onClick={join}
+              >
+                <Video />
+                {host ? "Host a call" : "Join call"}
+                <ArrowUpRight />
+              </button>
+            </div>
+            <div className="cover-foot">
+              <LockKeyhole /> Recording starts only when you both agree.
+            </div>
+          </div>
           {host && <Recordings />}
         </>
       )}
-      <div role="status">{status}</div>
-      {invite && (
-        <div className="clip-controls">
-          <input
-            aria-label="Private call link"
-            readOnly
-            value={invite}
-            onFocus={(e) => e.target.select()}
-          />
-          <button
-            onClick={() =>
-              navigator.clipboard.writeText(invite).then(
-                () => setStatus("Copied · share privately with one friend"),
-                () => setStatus("Select and copy the link manually"),
-              )
-            }
-          >
-            Copy invite
+      {status && (
+        <div className="room-alert" role="status">
+          {status}
+          <button aria-label="Dismiss" onClick={() => setStatus("")}>
+            <X />
           </button>
         </div>
       )}
-      <div className="clip-videos" hidden={!active}>
-        <video ref={local} autoPlay muted playsInline />
-        <video ref={remote} autoPlay playsInline hidden={!connected} />
-      </div>
-      {active && (
-        <div className="clip-controls">
-          {connected && (
+      <div hidden={!active} className="room-shell">
+        <div className="room-bar">
+          <span>
+            <i />
+            {connected ? (
+              <>
+                <Timer />
+                {recording ? (
+                  <b className="on-air">Recording</b>
+                ) : review ? (
+                  "Still connected"
+                ) : (
+                  "In call"
+                )}
+              </>
+            ) : invite ? (
+              "Waiting for your guest"
+            ) : preview ? (
+              "Camera check"
+            ) : (
+              "Getting ready"
+            )}
+          </span>
+          <span>
+            {state.captions && recording && "Local transcript"}
+            <LockKeyhole />
+            {connected ? "Private call" : "Only you"}
+            {!review && stream && (
+              <button
+                title={fit ? "Fill frames" : "Fit full video"}
+                aria-label={fit ? "Fill frames" : "Fit full video"}
+                aria-pressed={fit}
+                onClick={() => setFit(!fit)}
+              >
+                <Scan />
+              </button>
+            )}
             <button
-              onClick={() => {
-                (local.current!.srcObject as MediaStream)
-                  .getAudioTracks()
-                  .forEach((t) => (t.enabled = muted));
-                setMuted(!muted);
-              }}
+              title={focus ? "Exit focus mode" : "Focus mode"}
+              aria-label={focus ? "Exit focus mode" : "Focus mode"}
+              onClick={() => setFocus(!focus)}
             >
-              {muted ? "Unmute" : "Mute"}
+              {focus ? <Minimize2 /> : <Maximize2 />}
             </button>
-          )}
-          {connected && host && phase === "live" && (
-            <button
-              onClick={() => sync({ phase: "request", revision: revision + 1 })}
+            {!connected && (
+              <button aria-label="Close" onClick={() => end("")}>
+                <X />
+              </button>
+            )}
+          </span>
+        </div>
+        <div className={"call-layout" + (showNotes ? " with-notes" : "")}>
+          <div className="room-body">
+            <div
+              className={
+                "call-stage" +
+                (connected ? " paired" : "") +
+                (fit ? " full-frame" : "")
+              }
             >
-              Request recording
-            </button>
-          )}
-          {phase === "request" && (
-            <>
-              <span>
-                {host
-                  ? "Waiting for consent…"
-                  : "Allow the host to save both voices and cameras locally?"}
-              </span>
-              {!host && (
-                <button onClick={() => send({ type: "consent", revision })}>
-                  Allow recording
-                </button>
+              <div className="call-feed">
+                <video
+                  ref={local}
+                  autoPlay
+                  muted
+                  playsInline
+                  style={{ opacity: camera ? 1 : 0 }}
+                />
+                {!camera && <div className="cam-off">{name[0] || "Y"}</div>}
+                <div className="who">
+                  {muted ? (
+                    <MicOff />
+                  ) : (
+                    <Meter
+                      key={stream?.getAudioTracks()[0]?.id}
+                      stream={stream}
+                    />
+                  )}
+                  {name.trim() ? name + " · You" : "You"}
+                </div>
+              </div>
+              <div hidden={!connected} className="call-feed">
+                <video
+                  ref={remote}
+                  autoPlay
+                  playsInline
+                  style={{ opacity: peerInfo.camera ? 1 : 0 }}
+                />
+                {!peerInfo.camera && (
+                  <div className="cam-off">{remoteName[0]}</div>
+                )}
+                <div className="who">
+                  {peerInfo.muted ? <MicOff /> : <Meter stream={other} />}
+                  {remoteName}
+                </div>
+              </div>
+              {!connected && (
+                <div className="green-room">
+                  {preview && stream ? (
+                    <>
+                      <div className="call-eyebrow">
+                        <Headphones /> SOUND & VIDEO
+                      </div>
+                      <h2>Ready to talk?</h2>
+                      <input
+                        placeholder="Your name (optional)"
+                        aria-label="Your name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        maxLength={40}
+                      />
+                      <Devices stream={stream} fail={setStatus} />
+                      <div className="setup-actions">
+                        {av}
+                        <button className="sun-btn" onClick={start}>
+                          {host ? "Create invite" : "Enter room"}
+                          <ChevronRight />
+                        </button>
+                      </div>
+                      <p>
+                        {host
+                          ? "Your camera and mic go live when the first person with your link joins."
+                          : "Your camera and mic go live when you enter."}
+                      </p>
+                    </>
+                  ) : invite ? (
+                    <>
+                      <div className="call-eyebrow">
+                        <Link2 /> ONE GUEST
+                      </div>
+                      <h2>Send your link.</h2>
+                      <p>
+                        Share it privately. The first person to open it and join
+                        will appear here.
+                      </p>
+                      <div className="invite-box">
+                        <input
+                          type={reveal ? "text" : "password"}
+                          autoComplete="off"
+                          aria-label="Private call link"
+                          value={invite}
+                          readOnly
+                          onFocus={(e) => e.target.select()}
+                        />
+                        <button
+                          aria-label={reveal ? "Hide link" : "Show link"}
+                          onClick={() => showLink(!reveal)}
+                        >
+                          {reveal ? <EyeOff /> : <Eye />}
+                        </button>
+                      </div>
+                      <div className="invite-time">
+                        <Expiry at={expires.current} />
+                      </div>
+                      <div className="setup-actions">
+                        {av}
+                        <button className="sun-btn" onClick={copy}>
+                          {copied ? <Check /> : <Copy />}
+                          {copied ? "Copied" : "Copy invite"}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <LoaderCircle />
+                  )}
+                </div>
               )}
-              <button onClick={() => send({ type: "decline" })}>
-                {host ? "Cancel request" : "Keep off record"}
-              </button>
-            </>
+            </div>
+            {connected && (
+              <>
+                {phase === "request" && (
+                  <div className="ask-room">
+                    <p>
+                      {host
+                        ? "Waiting for permission…"
+                        : "Allow the host to save both cameras and voices on their device?"}{" "}
+                      {state.captions && "Includes a local English transcript."}
+                    </p>
+                    <button onClick={() => send({ type: "decline" })}>
+                      {host ? "Cancel request" : "Keep off record"}
+                    </button>
+                    {!host && (
+                      <button
+                        className="sun-btn"
+                        onClick={() => send({ type: "consent", revision })}
+                      >
+                        Allow recording
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!host && state.processor && (
+                  <div className="ask-room">
+                    <p>
+                      Allow {state.processor} to analyze this transcript for
+                      notes and clip drafts?{" "}
+                      {state.processor === "local"
+                        ? "Uses the host’s local model server. Confirm it runs offline."
+                        : "The full transcript may be sent to a cloud provider."}
+                    </p>
+                    {[false, true].map((allow) => (
+                      <button
+                        key={String(allow)}
+                        onClick={() =>
+                          send({ type: "answer", allow, id: state.requestId })
+                        }
+                      >
+                        {allow ? "Allow analysis" : "Decline"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="room-dock">
+                  {av}
+                  {host && phase === "live" && (
+                    <>
+                      <button
+                        aria-pressed={state.captions}
+                        disabled={checking}
+                        title="Transcribe in English on this device with Parakeet"
+                        onClick={captions}
+                      >
+                        <Captions />
+                        {checking
+                          ? "Loading…"
+                          : state.captions
+                            ? "Transcript on"
+                            : "Transcribe"}
+                      </button>
+                      <button
+                        disabled={checking}
+                        onClick={() =>
+                          sync({ phase: "request", revision: revision + 1 })
+                        }
+                      >
+                        <Circle className="red-dot" />
+                        Request recording
+                      </button>
+                    </>
+                  )}
+                  {host && state.captions && (recording || review) && (
+                    <button
+                      aria-pressed={journal}
+                      onClick={() => openJournal(!journal)}
+                    >
+                      <AudioLines />
+                      Transcript
+                    </button>
+                  )}
+                  {recording && (
+                    <>
+                      <button
+                        className="sun-btn"
+                        onClick={() => send({ type: "mark" })}
+                      >
+                        <Bookmark />
+                        Save that bit · {state.marks.length}
+                      </button>
+                      <button onClick={() => send({ type: "stop" })}>
+                        <Square className="red-dot" />
+                        Stop recording
+                      </button>
+                    </>
+                  )}
+                  {phase === "saving" && <span>Finishing recording…</span>}
+                  <button
+                    className="hangup"
+                    aria-label="End call"
+                    title="End call"
+                    onClick={() => end("Call ended")}
+                  >
+                    <PhoneOff />
+                  </button>
+                </div>
+                {recording && state.marks.length > 0 && (
+                  <div className="mark-strip" aria-live="polite">
+                    {state.marks.slice(-5).map((m, i) => (
+                      <span key={i}>
+                        <Bookmark />
+                        {timeLabel(m)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+            {review && (
+              <Review
+                key={revision}
+                state={state}
+                host={host}
+                url={url}
+                send={send}
+                render={render}
+                busy={busy}
+                download={download}
+                projectId={project.current}
+                suggestions={analysis?.clips}
+              />
+            )}
+          </div>
+          {showNotes && (
+            <Journal
+              guest={remoteName}
+              lines={lines}
+              result={analysis}
+              waiting={working}
+              review={review}
+              provider={state.processor}
+              request={(processor) =>
+                sync({ processor, requestId: crypto.randomUUID() })
+              }
+              cancel={() => sync({ processor: "", requestId: "" })}
+            />
           )}
-          {phase === "recording" && (
-            <>
-              <strong>● Recording</strong>
-              <button onClick={() => send({ type: "mark" })}>
-                <Bookmark size={15} /> Save that bit · {state.marks.length}
-              </button>
-              <button onClick={() => send({ type: "stop" })}>
-                Stop recording
-              </button>
-            </>
-          )}
-          {phase === "saving" && <span>Saving recording…</span>}
-          <button onClick={() => end("Call ended")}>
-            <PhoneOff size={15} /> End call
-          </button>
         </div>
-      )}
-      {phase === "review" && (
-        <Review
-          key={revision}
-          state={state}
-          host={host}
-          url={url}
-          send={send}
-          render={render}
-          busy={busy}
-          download={download}
-        />
-      )}
+      </div>
     </section>
   );
 }

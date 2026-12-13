@@ -253,7 +253,7 @@ pub struct ReactionCounts {
 }
 
 impl Reaction {
-    fn body(self, target: &Document) -> String {
+    pub(crate) fn body(self, target: &Document) -> String {
         match self {
             Self::Like => format!(
                 "[Like](mdt://post/{}/{}/{})",
@@ -267,7 +267,7 @@ impl Reaction {
     }
 }
 
-fn visible_post(db: &rusqlite::Connection, id: &str) -> Result<Option<Document>> {
+pub(crate) fn visible_post(db: &rusqlite::Connection, id: &str) -> Result<Option<Document>> {
     use rusqlite::OptionalExtension;
     let mut query = db.prepare_cached(&format!(
         "SELECT p.data FROM posts p WHERE p.id=? AND {}",

@@ -1,5 +1,6 @@
 // Run with playwright-core, ffmpeg and ffprobe available. Uses two pages, synthetic media,
 // simulated IPC and tracker. MDT_SIMULATE_RTC=1 substitutes a local transport.
+// In a sandbox denying UDP/TCP sockets, MDT_EXPECT_NO_ICE=1 verifies the failure UI.
 const { chromium } = require("playwright-core");
 const { build } = require("vite");
 const { execFileSync } = require("node:child_process");
@@ -49,10 +50,18 @@ async function test() {
   try {
     const context = await browser.newContext();
     let events = [];
-    function relay({ event, action }) {
+    const pageErrors = [];
+    let analyzed = 0,
+      captioned = 0;
+    let simulateRelayFailure = true;
+    function relay({ event, action, after }) {
+      if (action === "sync" && after === 1 && simulateRelayFailure) {
+        simulateRelayFailure = false;
+        throw Error("Temporary tracker failure");
+      }
       if (action === "close") events = [];
       if (event) events.push(event);
-      return { base: "https://clips.test", events: [...events] };
+      return { base: "https://clips.test", events: events.slice(after) };
     }
     await context.route("**/*", (r) =>
       r.request().method() === "POST"
@@ -64,6 +73,24 @@ async function test() {
     );
     let exported = false;
     await context.exposeFunction("ipc", (cmd, args) => {
+      if (cmd === "caption_check") return;
+      if (cmd === "caption_chunk") {
+        if (!args.length) return "";
+        captioned++;
+        return "Keep this moment.";
+      }
+      if (cmd === "clip_notes") {
+        assert.equal(args.consent, true);
+        assert.equal(args.provider, "local");
+        assert(args.lines.length > 0);
+        analyzed++;
+        return JSON.stringify({
+          notes: ["A test note"],
+          posts: ["A draft"],
+          quotes: [0],
+          clips: [{ first: 0, last: 0, title: "Conversation highlight" }],
+        });
+      }
       if (cmd === "clip_list") return [];
       if (cmd === "draft_exchange") return relay(args.request);
       if (cmd === "clip_append")
@@ -103,8 +130,8 @@ async function test() {
     async function room(link) {
       const p = await context.newPage();
 
-      p.on("pageerror", (e) => console.error(e));
-      p.setDefaultTimeout(60000);
+      p.on("pageerror", (e) => pageErrors.push(e.message));
+      p.setDefaultTimeout(30000);
       await p.goto(link);
       await p.evaluate((simulate) => {
         function demoStream(name) {
@@ -134,7 +161,7 @@ async function test() {
           const dest = ac.createMediaStreamDestination();
           const osc = ac.createOscillator();
           const gain = ac.createGain();
-          gain.gain.value = 0.001;
+          gain.gain.value = 0.08;
           osc.connect(gain).connect(dest);
           osc.start();
           s.addTrack(dest.stream.getAudioTracks()[0]);
@@ -143,6 +170,10 @@ async function test() {
 
         navigator.mediaDevices.getUserMedia = async () =>
           demoStream(location.hash ? "Mira" : "Eli");
+        navigator.mediaDevices.enumerateDevices = async () => [
+          { deviceId: "default", kind: "audioinput", label: "Test microphone" },
+          { deviceId: "default", kind: "videoinput", label: "Test camera" },
+        ];
         if (simulate) {
           window.RTCPeerConnection = class {
             iceGatheringState = "complete";
@@ -150,7 +181,7 @@ async function test() {
             createDataChannel() {
               const bus = new BroadcastChannel("test");
               const ch = (this.ch = {
-                readyState: "open",
+                readyState: "connecting",
                 bufferedAmount: 0,
                 send(data) {
                   bus.postMessage(data);
@@ -158,7 +189,10 @@ async function test() {
               });
               this.bus = bus;
               bus.onmessage = ({ data }) => {
-                if (data === null) ch.onclose();
+                if (data?.connected) {
+                  ch.readyState = "open";
+                  this.ondatachannel({ channel: ch });
+                } else if (data === null) ch.onclose();
                 else ch.onmessage({ data });
               };
               return ch;
@@ -169,16 +203,21 @@ async function test() {
                 location.hash ? "Eli" : "Mira",
               ).getTracks())
                 this.ontrack({ track });
-              if (d.type === "answer") this.ch.onopen();
-            }
-            async setLocalDescription() {
-              this.localDescription = {
-                type: this.remote ? "answer" : "offer",
-              };
-              if (this.remote) {
-                this.ondatachannel({ channel: this.createDataChannel() });
+              if (d.type === "answer") {
+                this.ch.readyState = "open";
+                this.bus.postMessage({ connected: true });
                 this.ch.onopen();
               }
+            }
+            async createOffer() {
+              return { type: "offer", sdp: "a=candidate:test" };
+            }
+            async createAnswer() {
+              return { type: "answer", sdp: "a=candidate:test" };
+            }
+            async setLocalDescription(description) {
+              this.localDescription = description;
+              if (this.remote) this.createDataChannel();
             }
             close() {
               this.bus?.postMessage(null);
@@ -206,17 +245,54 @@ async function test() {
     const host = await room("https://clips.test/");
     const click = (page, name) => page.getByRole("button", { name }).click();
     await click(host, "Host a call");
+    await host.getByRole("button", { name: "Create invite" }).waitFor();
+    assert.equal(events.length, 0, "No invitation before preview confirmation");
+    await host.getByLabel("Your name").fill("Eli");
+    await click(host, "Turn camera off");
+    await click(host, "Turn camera on");
+    await click(host, "Create invite");
+    if (process.env.MDT_EXPECT_NO_ICE) {
+      await host.getByText(/No network route/).waitFor();
+      assert.deepEqual(pageErrors, []);
+      assert.equal(events.length, 0);
+      console.log(
+        "No ICE candidates: stopped before publishing an unusable invitation",
+      );
+      return;
+    }
     const guest = await room(
       await host.getByLabel("Private call link").inputValue(),
     );
     await click(guest, "Join call");
+    await guest.getByRole("button", { name: "Enter room" }).waitFor();
+    assert.equal(events.length, 1, "No answer before guest confirmation");
+    await guest.getByLabel("Your name").fill("Mira");
+    await click(guest, "Enter room");
+    await host.getByText("Mira", { exact: true }).waitFor();
+    await guest.getByText("Eli", { exact: true }).waitFor();
     await click(host, "Request recording");
+    await click(guest, "Keep off record");
+    await click(host, "Transcribe");
+    await host.getByText("Transcript on").waitFor();
+    assert.equal(captioned, 0);
+    await click(host, "Request recording");
+    assert(!simulateRelayFailure, "Host recovered from a failed tracker poll");
     assert(!fs.existsSync(source));
     await click(guest, "Allow recording");
     await guest.waitForTimeout(2100);
     await click(guest, "Save that bit");
     await host.getByText(/Save that bit · 1/).waitFor();
     await click(host, "Stop recording");
+    await click(host, "Ask to generate drafts");
+    await click(guest, "Decline");
+    await host.getByText(/Analysis declined/).waitFor();
+    assert.equal(analyzed, 0);
+    await click(host, "Ask to generate drafts");
+    await click(guest, "Allow analysis");
+    await host.getByText("A test note").waitFor();
+    assert.equal(analyzed, 1);
+    assert(captioned > 0);
+    assert.equal(await guest.getByText("A test note").count(), 0);
     await host
       .getByLabel("Account and audience")
       .fill("Both friends · private");
@@ -236,6 +312,7 @@ async function test() {
     await click(host, "Export MP4");
     await host.getByText("Saved MP4").waitFor();
     assert(exported);
+    assert.deepEqual(pageErrors, []);
     const streams = JSON.parse(
       execFileSync("ffprobe", [
         "-v",
