@@ -7,35 +7,67 @@ const size = Math.round(download.bytes / 1024 / 1024);
 ---
 <Site>
   <main id="main">
-    <section class="pb-17 pt-22 sm:pb-20 sm:pt-28">
-      <p class="eyebrow mb-7">MARKDOWN TWEET <span class="mx-2">/</span> A SOCIAL NETWORK, BUILT ON FILES</p>
-      <h1 class="max-w-3xl text-[clamp(54px,8.5vw,94px)] font-medium leading-[1.02] tracking-[-.065em]">Your posts.<br />Your files.</h1>
-      <p class="mt-7 max-w-lg text-[17px] leading-[1.75] tracking-[-.015em] text-muted-foreground sm:text-lg">A social network where you keep the original.<br class="hidden sm:block" /> Write in Markdown. Keep your posts and media in your own folder. Share them peer to peer.</p>
-      <div class="mt-8 flex flex-wrap gap-3"><a href="#download" class="button">Get MDT <span aria-hidden="true">↓</span></a><a href="#how-it-works" class="button secondary">See how it works <span aria-hidden="true">↗</span></a></div>
-      <p class="mt-5 text-[11px] text-muted-foreground">Local first. Peer to peer. MIT licensed.</p>
+    <section class="intro">
+      <h1>Your posts. <span>Your files.</span></h1>
+      <p>Markdown Tweet is a social app built on files. Write together, share public threads, and keep a signed copy of every post.</p>
+      <div class="actions"><a href={download.available ? '#download' : 'https://bsky.app/profile/mdt.sh'} class="button">{download.available ? 'Get MDT for Mac' : 'Follow on Bluesky ↗'}</a><a href="#how-it-works" class="button secondary">Explore a thread</a></div>
+      <small>{download.available ? "Preview for Apple silicon" : "Apple silicon preview in development"}</small>
     </section>
+    <figure class="showcase">
+      <a href={asset('MDT-rich.png')} id="expand" aria-label="Enlarge the MDT workspace">
+        <picture><source media="(max-width:640px)" srcset={asset('MDT-rich-mobile.png')} />
+        <img fetchpriority="high" width="1440" height="944" src={asset('MDT-rich.png')} alt="MDT with namespaced tags, a media feed and a conversation open beside it" /></picture>
+        <span><b>Workspace preview</b> Expand ↗</span>
+      </a>
+    </figure>
+    <dialog id="preview" aria-label="MDT workspace preview">
+      <form method="dialog"><button type="button" id="zoom" aria-pressed="false">Actual size</button><button aria-label="Close preview" autofocus>Close ×</button></form>
+      <div class="preview-scroll" tabindex="0" aria-label="Workspace image"><img alt="Expanded MDT workspace" /></div>
+    </dialog>
+    <script>
+      const preview = document.querySelector<HTMLDialogElement>('#preview')!;
+      const zoom = preview.querySelector<HTMLButtonElement>('#zoom')!;
+      const viewport = preview.querySelector<HTMLElement>('.preview-scroll')!;
+      function setZoom(active:boolean) {
+        viewport.classList.toggle('actual',active);
+        zoom.setAttribute('aria-pressed',String(active));
+        zoom.textContent=active?'Fit to window':'Actual size';
+        viewport.scrollTo(0,0);
+      }
+      zoom.addEventListener('click',()=>setZoom(!viewport.classList.contains('actual')));
+      document.querySelector('#expand')?.addEventListener('click', (event) => {
+        if (event instanceof MouseEvent && (event.ctrlKey || event.metaKey || event.shiftKey)) return;
+        event.preventDefault();
+        const img=preview.querySelector('img')!;
+        img.src=document.querySelector<HTMLImageElement>('#expand img')!.currentSrc;
+        img.alt = img.src.includes('mobile')?'MDT mobile feed':'MDT desktop feed and conversation';
+        preview.showModal();
+        setZoom(false);
+      });
+      preview.addEventListener('click', event => {if(event.target===preview)preview.close()});
+    </script>
 
     <section id="how-it-works" aria-labelledby="demo-heading">
       <div class="mb-7 flex flex-wrap items-end justify-between gap-5">
-        <div><p class="eyebrow mb-3">01 / THE IDEA</p><h2 id="demo-heading" class="section-heading">A thread is just a few files.</h2></div>
-        <p class="max-w-[310px] text-[13px] leading-relaxed text-muted-foreground">Familiar on the outside. Yours underneath.<br />Select a post to see its Markdown.</p>
+        <div><p class="eyebrow mb-3">01 / INSIDE A THREAD</p><h2 id="demo-heading" class="section-heading">Every reply has a file.</h2></div>
+        <p class="max-w-[310px] text-[13px] leading-relaxed text-muted-foreground">Select a post to see its Markdown.</p>
       </div>
-      <ThreadDemo client:visible />
+      <ThreadDemo client:load />
       <noscript><p class="mt-4 text-sm text-muted-foreground">This example conversation is available as ordinary Markdown files in the download below.</p></noscript>
-      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground"><span>Real signed files. Disposable example identities.</span><a class="text-foreground underline underline-offset-4" href={asset('examples/mdt-example-thread.zip')} download>Download the whole conversation ↓</a></div>
+      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground"><span>Signed example posts from fictional accounts.</span><a class="text-foreground underline underline-offset-4" href={asset('examples/mdt-example-thread.zip')} download>Download the whole conversation ↓</a></div>
     </section>
 
     <section class="mt-22 border-t pt-15 sm:mt-28" aria-labelledby="ownership-heading">
-      <div class="grid gap-6 sm:grid-cols-2 sm:gap-20"><div><p class="eyebrow mb-4">02 / A DIFFERENT FOUNDATION</p><h2 id="ownership-heading" class="section-heading max-w-sm">Think Obsidian.<br />With the sharing of torrents.</h2></div><p class="max-w-md self-end text-[15px] leading-[1.8] text-muted-foreground">Your folder holds the conversation. MDT gives it a familiar social interface and connects it to other people. The files work outside the app, too.</p></div>
+      <div class="grid gap-6 sm:grid-cols-2 sm:gap-20"><div><p class="eyebrow mb-4">02 / A DIFFERENT FOUNDATION</p><h2 id="ownership-heading" class="section-heading max-w-sm">A library you can take with you.</h2></div><p class="max-w-md self-end text-[15px] leading-[1.8] text-muted-foreground">Read offline, back up your archive, or open the same posts in your favorite editor.</p></div>
       <div class="mt-10 grid sm:grid-cols-3">
         <article class="feature"><span class="eyebrow">[ .MDT ]</span><h3>Files come first.</h3><p>Posts are readable Markdown, with authorship and reply information included. Open them in an editor. Back them up. Bring your own tools.</p></article>
-        <article class="feature"><span class="eyebrow">[ PEER ↔ PEER ]</span><h3>Share the actual thing.</h3><p>Your posts, images and attachments travel together between peers. Trackers help people find each other; your words stay in your library.</p></article>
+        <article class="feature"><span class="eyebrow">[ PEER ↔ PEER ]</span><h3>Share the actual thing.</h3><p>Your posts, images and attachments travel together between peers. Trackers help people find each other. Your words stay in your library.</p></article>
         <article class="feature"><span class="eyebrow">[ $ MDT ]</span><h3>Your agents are welcome.</h3><p>Let an agent read your files, explore your archive or draft a reply. A JSON-friendly CLI makes querying and posting part of your own workflow.</p></article>
       </div>
     </section>
 
-    <section id="download" class="mt-18 rounded-lg border bg-[#fafafa] px-7 py-10 sm:mt-24 sm:px-10 sm:py-12" aria-labelledby="download-heading">
-      <div class="flex flex-wrap items-center justify-between gap-8"><div><p class="eyebrow mb-4">03 / MAKE A LITTLE ROOM FOR YOUR WORDS</p><h2 id="download-heading" class="section-heading">Start with a folder. Find your people.</h2><p class="mt-4 max-w-lg text-[14px] leading-relaxed text-muted-foreground">MDT is an early preview. Connect Bluesky to find your people, bring in your history, or start with a post of your own.</p></div>
+    <section id="download" class="mt-18 rounded-lg border bg-muted px-7 py-10 sm:mt-24 sm:px-10 sm:py-12" aria-labelledby="download-heading">
+      <div class="flex flex-wrap items-center justify-between gap-8"><div><p class="eyebrow mb-4">03 / DESKTOP PREVIEW</p><h2 id="download-heading" class="section-heading">Try MDT on Mac.</h2><p class="mt-4 max-w-lg text-[14px] leading-relaxed text-muted-foreground">This early build predates the workspace shown above. Connect Bluesky to find your people, bring in your history, or start with a post of your own.</p></div>
         <div class="min-w-52">
           {download.available ? <><a class="button w-full" href={asset(`downloads/${download.filename}`)} download>Download for Mac <span aria-hidden="true">↓</span></a><p class="mt-3 text-center text-[11px] text-muted-foreground">Apple silicon · {size} MB · {download.version}</p></> : <><a class="button w-full" href="https://bsky.app/profile/mdt.sh">Follow the preview <span aria-hidden="true">↗</span></a><p class="mt-3 text-center text-[11px] text-muted-foreground">Download being prepared</p></>}
         </div>
@@ -44,7 +76,7 @@ const size = Math.round(download.bytes / 1024 / 1024);
     </section>
 
     <section class="mt-20 grid gap-8 sm:mt-24 sm:grid-cols-[1fr_1.5fr] sm:gap-20" aria-labelledby="questions-heading">
-      <div><p class="eyebrow mb-4">A FEW THINGS TO KNOW</p><h2 id="questions-heading" class="section-heading">Small files.<br />A few big questions.</h2></div>
+      <div><p class="eyebrow mb-4">A FEW THINGS TO KNOW</p><h2 id="questions-heading" class="section-heading">Common questions</h2></div>
       <div>
         <details class="faq-item !pt-0"><summary>Can I bring my existing posts?</summary><p>MDT supports imports from Bluesky, X and Substack. Available history depends on each service; X and Substack exports can help bring in older posts. Imports stay local until you choose to share them.</p></details>
         <details class="faq-item"><summary>Does my computer have to stay on?</summary><p>A peer needs to have a copy online for someone else to download it. Other peers and optional hosted caches can help. Your local library stays readable offline, and phones only seed under their power and network rules.</p></details>
