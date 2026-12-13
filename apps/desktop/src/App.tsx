@@ -29,6 +29,7 @@ import {
 import { motion, useReducedMotion, AnimatePresence } from "motion/react";
 import {
   Bell,
+  Settings,
   Copy,
   Paperclip,
   Rows3,
@@ -252,6 +253,7 @@ export function App({
   const bytes = new TextEncoder().encode(signedBody).length;
   const articleMode = body.startsWith("# ");
   const [composeError, setComposeError] = useState("");
+  const [notificationSettings, setNotificationSettings] = useState(false);
   const [activity, setActivity] = useState(false);
   const desktop = isTauri() && data?.mobile === false;
   const alerts = useActivityAlerts(desktop, activity, setActivity);
@@ -579,6 +581,7 @@ export function App({
         e.altKey ||
         directory.section ||
         activity ||
+        notificationSettings ||
         social.share ||
         document.querySelector(
           "[role=menu],.quick-actions-dialog,.viewer[open]",
@@ -1142,9 +1145,19 @@ export function App({
 
   return (
     <div className="shell" data-split={split}>
-      {activity && (
+      {desktop && notificationSettings && (
+        <Sheet
+          title="Settings · Notifications"
+          close={() => setNotificationSettings(false)}
+        >
+          <ActivityAlerts expanded />
+        </Sheet>
+      )}
+      {activity && !notificationSettings && (
         <Sheet title="Activity" close={() => setActivity(false)}>
-          {desktop && <ActivityAlerts />}
+          {desktop && (
+            <ActivityAlerts customize={() => setNotificationSettings(true)} />
+          )}
           <TagActivity
             tokens={directory.tokens}
             open={(post) => {
@@ -1250,6 +1263,15 @@ export function App({
           }}
         />
         <div className="sidebar-bottom">
+          {desktop && (
+            <Button
+              className="nav-item"
+              onClick={() => setNotificationSettings(true)}
+            >
+              <Settings size={16} />
+              Settings
+            </Button>
+          )}
           <Button className="nav-item" onClick={() => setHelp(true)}>
             <Icon name="keys" />
             Shortcuts <kbd>?</kbd>
@@ -1368,6 +1390,17 @@ export function App({
                   detail: "Replies and reactions",
                   run: () => setActivity(true),
                 },
+                ...(desktop
+                  ? [
+                      {
+                        id: "notifications",
+                        label: "Notification settings",
+                        detail: "Desktop",
+                        keywords: ["alerts", "quiet hours", "snooze", "mute"],
+                        run: () => setNotificationSettings(true),
+                      },
+                    ]
+                  : []),
                 ...(wide && view === "feed"
                   ? [
                       {

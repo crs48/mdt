@@ -747,6 +747,8 @@ pub fn run() {
                     activity,
                     #[cfg(desktop)]
                     alerts::desktop_alerts,
+                    #[cfg(desktop)]
+                    alerts::alert_preferences,
                     reactions,
                     set_reaction,
                     publish_chain,

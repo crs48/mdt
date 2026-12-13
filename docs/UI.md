@@ -271,15 +271,26 @@ push messages. Replies and other direct interactions retain their normal alerts.
 
 ### Desktop notifications
 
-Open the bell in the feed, turn on **Desktop notifications**, then choose **Send test**.
+Open **Settings → Notifications** from the sidebar or choose **Customize** in Activity.
+Turn on **Desktop notifications**, then choose **Send test**.
 If a banner is missing, check the system notification settings for MDT and any active focus mode.
 Keep the app running or minimized and enable peer sync in Network for automatic updates.
 
 After sync, MDT checks locally for new replies, likes, quotes, reposts and public bookmarks on
-your posts every 15 seconds. The bell marks new activity while MDT is focused. Away from
+your posts every 15 seconds. By default the bell marks new activity while MDT is focused. Away from
 MDT, the desktop receives grouped counts without names or post text. Clicking a supported
 system banner opens Activity. Enabling alerts skips existing history. Disabling them skips
 activity received while off. This preference stays in the local profile index.
 
 There is no push registration or separate notification service. A peer has to deliver the
 activity first. Quitting stops delivery until MDT runs again. This setting is desktop-only.
+
+Preferences save automatically on this device. Pick **Everything**, **Conversations** or
+**Bell only**, then adjust each event type. Conversations sends banners for replies and quotes,
+marks likes and reposts on the bell, and skips public bookmark alerts. Turning off an event
+leaves it in Activity. The following filter applies to both banners and the bell.
+
+Banners can be enabled while using MDT, reduced to a generic message, paused for 15 minutes
+to 24 hours, or muted during daily quiet hours in the device’s time zone. A schedule can span
+midnight. Matching start and end times silence banners all day. Pauses and quiet hours keep
+the bell active and never replay silenced banners. Send test bypasses these schedules.

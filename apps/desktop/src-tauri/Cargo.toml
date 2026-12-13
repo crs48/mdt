@@ -35,3 +35,4 @@ mdt-vibe.workspace = true
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-notification = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

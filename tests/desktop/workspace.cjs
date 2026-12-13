@@ -263,6 +263,25 @@ async function workspace(scenario, options = {}) {
             window.alertHandlers[a.event] = a.handler;
             return 1;
           }
+          if (cmd === "alert_preferences") {
+            if (a.preferences) window.alertPreferences = a.preferences;
+            return (
+              window.alertPreferences ?? {
+                replies: "banner",
+                likes: "banner",
+                quotes: "banner",
+                reposts: "banner",
+                bookmarks: "banner",
+                following_only: false,
+                private_banners: false,
+                while_focused: false,
+                quiet: false,
+                start: 1320,
+                end: 480,
+                paused_until: 0,
+              }
+            );
+          }
           if (cmd === "desktop_alerts") {
             if (a.enabled !== undefined) window.alertsEnabled = a.enabled;
             if (a.test) window.testRequested = true;

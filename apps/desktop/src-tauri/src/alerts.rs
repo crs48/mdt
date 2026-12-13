@@ -1,5 +1,6 @@
 use super::{AppState, CommandResult, blocking};
-use mdt_core::{Alerts, Store};
+use chrono::Timelike;
+use mdt_core::{AlertPreferences, Alerts, Store};
 use std::{sync::Arc, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
@@ -52,6 +53,22 @@ pub async fn desktop_alerts(
     Ok(active)
 }
 
+#[tauri::command]
+pub async fn alert_preferences(
+    state: State<'_, AppState>,
+    preferences: Option<AlertPreferences>,
+) -> CommandResult<AlertPreferences> {
+    let store = state.store.clone();
+    blocking(move || {
+        if let Some(prefs) = preferences {
+            store.save_alert_preferences(&prefs)?;
+            return Ok(prefs);
+        }
+        store.alert_preferences()
+    })
+    .await
+}
+
 pub fn start(app: &AppHandle, store: Arc<Store>) -> anyhow::Result<()> {
     app.plugin(tauri_plugin_notification::init())?;
     let handle = app.clone();
@@ -72,15 +89,32 @@ pub fn start(app: &AppHandle, store: Arc<Store>) -> anyhow::Result<()> {
                 break;
             };
             let profile = store.clone();
-            let Ok(batch) = blocking(move || profile.take_alerts()).await else {
+            let Ok(Some((batch, prefs))) = blocking(move || {
+                let batch = profile.take_alerts()?;
+                if batch.count() == 0 || !profile.alerts_enabled()? {
+                    return Ok(None);
+                }
+                Ok(Some((batch, profile.alert_preferences()?)))
+            })
+            .await
+            else {
                 continue;
             };
-            if batch.count() == 0 {
-                continue;
-            }
             let _ = window.emit("new-activity", ());
-            if !window.is_focused().unwrap_or(false) {
-                let _ = show(&handle, message(&batch));
+            let now = chrono::Local::now();
+            let banners = prefs.banners(
+                batch,
+                window.is_focused().unwrap_or(false),
+                mdt_core::now(),
+                (now.hour() * 60 + now.minute()) as u16,
+            );
+            if banners.count() > 0 {
+                let body = if prefs.private_banners {
+                    "New activity on your posts".into()
+                } else {
+                    message(&banners)
+                };
+                let _ = show(&handle, body);
             }
         }
     });

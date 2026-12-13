@@ -136,6 +136,7 @@ impl Store {
             CREATE INDEX IF NOT EXISTS feed_order ON posts(created DESC,id DESC);
             CREATE INDEX IF NOT EXISTS author_feed ON posts(author,created DESC,id DESC);
             CREATE TABLE IF NOT EXISTS post_files(post_id TEXT PRIMARY KEY,path TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS alert_preferences(id INTEGER PRIMARY KEY,data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS alert_cursor(id INTEGER PRIMARY KEY,seq INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS alert_reactions(author TEXT,post_id TEXT,kind TEXT,PRIMARY KEY(author,post_id,kind));
             CREATE TABLE IF NOT EXISTS public_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,post_id TEXT NOT NULL UNIQUE);
