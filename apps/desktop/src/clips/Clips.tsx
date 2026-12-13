@@ -7,6 +7,8 @@ import { Expiry, Timer, Devices, Meter, Journal, timeLabel } from "./RoomTools";
 import { checkCaptions, startCaptions, type Caption } from "./captions";
 import { analyzeTranscript, type Analysis } from "./notes";
 import {
+  Columns2,
+  PictureInPicture2,
   Scan,
   Eye,
   EyeOff,
@@ -15,7 +17,7 @@ import {
   VideoOff,
   Video,
   Bookmark,
-  PhoneOff,
+  Phone,
   LockKeyhole,
   ArrowUpRight,
   Copy,
@@ -36,6 +38,7 @@ import { z } from "zod";
 import { capture } from "./capture";
 import { connect, sendPreview } from "./peer";
 import "./clips.css";
+import "./live.css";
 
 const cut = z.object({
   start: z.number().int().nonnegative(),
@@ -147,6 +150,54 @@ export default function Clips({
   const [status, setStatus] = useState("");
   const [invite, setInvite] = useState("");
   const [reveal, showLink] = useState(false);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    if (!state.marks.length || state.phase !== "recording") {
+      setSaved(false);
+      return;
+    }
+    setSaved(true);
+    const timeout = setTimeout(() => setSaved(false), 1800);
+    return () => clearTimeout(timeout);
+  }, [state.marks.length, state.phase]);
+  const [corner, setCorner] = useState("");
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const moveSelf = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!drag.current || !e.isPrimary) return;
+    const el = e.currentTarget.parentElement!;
+    const bounds = el.parentElement!.getBoundingClientRect();
+    const x = Math.max(
+      8,
+      Math.min(
+        bounds.width - el.offsetWidth - 8,
+        e.clientX - bounds.left - drag.current.x,
+      ),
+    );
+    const y = Math.max(
+      8,
+      Math.min(
+        bounds.height - el.offsetHeight - 8,
+        e.clientY - bounds.top - drag.current.y,
+      ),
+    );
+    el.style.left = x + "px";
+    el.style.top = y + "px";
+  };
+  function dropSelf(e: React.PointerEvent<HTMLButtonElement>) {
+    if (!drag.current) return;
+    const el = e.currentTarget.parentElement!;
+    const parent = el.parentElement!;
+    if (e.type === "pointerup") {
+      const left = el.offsetLeft + el.offsetWidth / 2 < parent.clientWidth / 2;
+      const top = el.offsetTop + el.offsetHeight / 2 < parent.clientHeight / 2;
+      setCorner((top ? "top" : "bottom") + (left ? "-left" : "-right"));
+    }
+    drag.current = null;
+    el.style.left = "";
+    el.style.top = "";
+  }
+  const [hideSelf, setHideSelf] = useState(false);
+  const [split, setSplit] = useState(false);
   const [fit, setFit] = useState(false);
   const expires = useRef(0);
   const [connected, setConnected] = useState(false);
@@ -164,6 +215,18 @@ export default function Clips({
   const [camera, setCamera] = useState(true);
   const [preview, setPreview] = useState(false);
   const [focus, setFocus] = useState(false);
+  useEffect(() => {
+    if (!focus) return;
+    const exit = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setFocus(false);
+      }
+    };
+    window.addEventListener("keydown", exit, true);
+    return () => window.removeEventListener("keydown", exit, true);
+  }, [focus]);
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
   const [journal, openJournal] = useState(false);
@@ -284,6 +347,9 @@ export default function Clips({
     recorder.current = null;
     setUrl("");
     setInvite("");
+    setCorner("");
+    setHideSelf(false);
+    setSplit(false);
     setConnected(false);
     showLink(false);
     setActive(false);
@@ -585,6 +651,11 @@ export default function Clips({
         onClick={() => toggle(false)}
       >
         {muted ? <MicOff /> : <Mic />}
+        {connected && (
+          <span aria-hidden="true" className="mobile-label">
+            {muted ? "Unmute" : "Mute"}
+          </span>
+        )}
       </button>
       <button
         title={camera ? "Turn camera off" : "Turn camera on"}
@@ -593,6 +664,11 @@ export default function Clips({
         onClick={() => toggle(true)}
       >
         {camera ? <Video /> : <VideoOff />}
+        {connected && (
+          <span aria-hidden="true" className="mobile-label">
+            {camera ? "Cam off" : "Cam on"}
+          </span>
+        )}
       </button>
     </>
   );
@@ -654,15 +730,22 @@ export default function Clips({
           </button>
         </div>
       )}
-      <div hidden={!active} className="room-shell">
+      <div
+        hidden={!active}
+        className={"room-shell" + (connected && !review ? " live-room" : "")}
+      >
         <div className="room-bar">
           <span>
             <i />
             {connected ? (
               <>
-                <Timer />
+                <span className={recording ? "call-elapsed" : ""}>
+                  <Timer />
+                </span>
                 {recording ? (
-                  <b className="on-air">Recording</b>
+                  <b className="on-air">
+                    <span>Recording</span> <Timer />
+                  </b>
                 ) : review ? (
                   "Still connected"
                 ) : (
@@ -678,9 +761,28 @@ export default function Clips({
             )}
           </span>
           <span>
-            {state.captions && recording && "Local transcript"}
-            <LockKeyhole />
-            {connected ? "Private call" : "Only you"}
+            <span className="privacy">
+              <LockKeyhole />
+              {connected ? "Private call" : "Only you"}
+            </span>
+            {connected && !review && !split && (
+              <button
+                aria-label={hideSelf ? "Show self view" : "Hide self view"}
+                title={hideSelf ? "Show self view" : "Hide self view"}
+                onClick={() => setHideSelf(!hideSelf)}
+              >
+                {hideSelf ? <Eye /> : <EyeOff />}
+              </button>
+            )}
+            {connected && !review && (
+              <button
+                title={split ? "Spotlight your friend" : "Side by side"}
+                aria-label={split ? "Spotlight your friend" : "Side by side"}
+                onClick={() => setSplit(!split)}
+              >
+                {split ? <PictureInPicture2 /> : <Columns2 />}
+              </button>
+            )}
             {!review && stream && (
               <button
                 title={fit ? "Fill frames" : "Fit full video"}
@@ -711,10 +813,15 @@ export default function Clips({
               className={
                 "call-stage" +
                 (connected ? " paired" : "") +
+                (connected && !review && !split ? " spotlight" : "") +
                 (fit ? " full-frame" : "")
               }
             >
-              <div className="call-feed">
+              <div
+                className="call-feed"
+                data-corner={corner}
+                data-concealed={!split && connected && !review && hideSelf}
+              >
                 <video
                   ref={local}
                   autoPlay
@@ -722,6 +829,58 @@ export default function Clips({
                   playsInline
                   style={{ opacity: camera ? 1 : 0 }}
                 />
+                {connected && !review && !split && !hideSelf && (
+                  <button
+                    className="move-self"
+                    aria-label="Move self view to another corner"
+                    title="Drag to a corner or use arrow keys"
+                    onPointerDown={(e) => {
+                      if (!e.isPrimary || e.button !== 0) return;
+                      const el = e.currentTarget;
+                      const box = el.getBoundingClientRect();
+                      drag.current = {
+                        x: e.clientX - box.left,
+                        y: e.clientY - box.top,
+                      };
+                      el.setPointerCapture(e.pointerId);
+                    }}
+                    onPointerMove={moveSelf}
+                    onPointerUp={dropSelf}
+                    onPointerCancel={dropSelf}
+                    onLostPointerCapture={dropSelf}
+                    onKeyDown={(e) => {
+                      const el = e.currentTarget.parentElement!;
+                      const top =
+                          el.offsetTop < el.parentElement!.clientHeight / 2,
+                        left =
+                          el.offsetLeft < el.parentElement!.clientWidth / 2;
+                      if (!e.key.startsWith("Arrow")) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const vertical =
+                        e.key === "ArrowUp" || e.key === "ArrowDown";
+                      setCorner(
+                        ((vertical ? e.key === "ArrowUp" : top)
+                          ? "top"
+                          : "bottom") +
+                          ((vertical ? left : e.key === "ArrowLeft")
+                            ? "-left"
+                            : "-right"),
+                      );
+                    }}
+                    onClick={(e) => {
+                      if (!e.detail)
+                        setCorner(
+                          (c) =>
+                            ({
+                              "top-left": "top-right",
+                              "top-right": "bottom-right",
+                              "bottom-right": "bottom-left",
+                            })[c] || "top-left",
+                        );
+                    }}
+                  />
+                )}
                 {!camera && <div className="cam-off">{name[0] || "Y"}</div>}
                 <div className="who">
                   {muted ? (
@@ -742,6 +901,17 @@ export default function Clips({
                   playsInline
                   style={{ opacity: peerInfo.camera ? 1 : 0 }}
                 />
+                {hideSelf && !split && !review && (
+                  <span className="hidden-hint" role="status">
+                    {camera ? "Self view hidden · Camera on" : "Camera off"}
+                  </span>
+                )}
+                {saved && (
+                  <span className="save-feedback" role="status">
+                    <Check /> Marked at{" "}
+                    {timeLabel(state.marks[state.marks.length - 1] || 0)}
+                  </span>
+                )}
                 {!peerInfo.camera && (
                   <div className="cam-off">{remoteName[0]}</div>
                 )}
@@ -871,50 +1041,82 @@ export default function Clips({
                   {host && phase === "live" && (
                     <>
                       <button
+                        aria-label={
+                          checking
+                            ? "Loading…"
+                            : state.captions
+                              ? "Transcript on"
+                              : "Transcribe"
+                        }
                         aria-pressed={state.captions}
                         disabled={checking}
                         title="Transcribe in English on this device with Parakeet"
                         onClick={captions}
                       >
                         <Captions />
-                        {checking
-                          ? "Loading…"
-                          : state.captions
-                            ? "Transcript on"
-                            : "Transcribe"}
+                        <span aria-hidden="true" className="mobile-label">
+                          {state.captions ? "CC on" : "Captions"}
+                        </span>
+                        <span className="desktop-label">
+                          {checking
+                            ? "Loading…"
+                            : state.captions
+                              ? "Transcript on"
+                              : "Transcribe"}
+                        </span>
                       </button>
                       <button
+                        aria-label="Request recording"
                         disabled={checking}
                         onClick={() =>
                           sync({ phase: "request", revision: revision + 1 })
                         }
                       >
-                        <Circle className="red-dot" />
-                        Request recording
+                        <Circle className="request-icon" />
+                        <span aria-hidden="true" className="mobile-label">
+                          Record
+                        </span>
+                        <span className="desktop-label">Request recording</span>
                       </button>
                     </>
                   )}
                   {host && state.captions && (recording || review) && (
                     <button
+                      aria-label="Transcript"
                       aria-pressed={journal}
                       onClick={() => openJournal(!journal)}
                     >
                       <AudioLines />
-                      Transcript
+                      <span aria-hidden="true" className="mobile-label">
+                        Notes
+                      </span>
+                      <span className="desktop-label">Transcript</span>
                     </button>
                   )}
                   {recording && (
                     <>
                       <button
+                        aria-label={"Save that bit · " + state.marks.length}
                         className="sun-btn"
                         onClick={() => send({ type: "mark" })}
                       >
-                        <Bookmark />
-                        Save that bit · {state.marks.length}
+                        {saved ? <Check /> : <Bookmark />}
+                        <span aria-hidden="true" className="mobile-label">
+                          {saved ? "Saved" : "Save"}
+                        </span>
+                        <span className="desktop-label">
+                          Save that bit · {state.marks.length}
+                        </span>
                       </button>
-                      <button onClick={() => send({ type: "stop" })}>
+                      <button
+                        aria-label="Stop recording"
+                        onClick={() => send({ type: "stop" })}
+                      >
                         <Square className="red-dot" />
-                        Stop recording
+                        <span aria-hidden="true" className="mobile-label">
+                          Stop rec
+                        </span>
+                        <span className="desktop-label">Stop recording</span>
                       </button>
                     </>
                   )}
@@ -925,19 +1127,12 @@ export default function Clips({
                     title="End call"
                     onClick={() => end("Call ended")}
                   >
-                    <PhoneOff />
+                    <Phone style={{ transform: "rotate(135deg)" }} />
+                    <span aria-hidden="true" className="mobile-label">
+                      End
+                    </span>
                   </button>
                 </div>
-                {recording && state.marks.length > 0 && (
-                  <div className="mark-strip" aria-live="polite">
-                    {state.marks.slice(-5).map((m, i) => (
-                      <span key={i}>
-                        <Bookmark />
-                        {timeLabel(m)}
-                      </span>
-                    ))}
-                  </div>
-                )}
               </>
             )}
             {review && (
@@ -957,6 +1152,7 @@ export default function Clips({
           </div>
           {showNotes && (
             <Journal
+              close={() => openJournal(false)}
               guest={remoteName}
               lines={lines}
               result={analysis}

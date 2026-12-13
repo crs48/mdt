@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  X,
+  ArrowDown,
   Check,
   Copy,
   Mic,
@@ -163,6 +165,7 @@ function Snippet({ text }: { text: string }) {
   );
 }
 export function Journal({
+  close,
   guest,
   lines,
   result,
@@ -172,6 +175,7 @@ export function Journal({
   provider,
   cancel,
 }: {
+  close: () => void;
   guest: string;
   lines: Caption[];
   result?: Analysis;
@@ -183,24 +187,53 @@ export function Journal({
 }) {
   const [choice, choose] = useState<"codex" | "claude" | "local">("local");
   const scroll = useRef<HTMLDivElement>(null);
+  const [paused, setPaused] = useState(false);
   useEffect(() => {
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [lines]);
+    const box = scroll.current;
+    if (!box || paused) return;
+    const follow = () => {
+      box.scrollTop = box.scrollHeight;
+    };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [lines, paused]);
   return (
     <div className="call-journal">
       <h3>
-        <AudioLines /> English transcript
+        <AudioLines /> Transcript{" "}
+        <button
+          aria-label="Close transcript"
+          title="Close transcript"
+          onClick={close}
+        >
+          <X />
+        </button>
       </h3>
-      <div className="journal-lines" ref={scroll}>
+      <div
+        className="journal-lines"
+        ref={scroll}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setPaused(el.scrollHeight - el.scrollTop - el.clientHeight > 32);
+        }}
+      >
         {lines.length === 0 && <p>Listening on this device…</p>}
         {lines.map((l, i) => (
-          <div key={i}>
+          <div key={i} data-speaker={l.speaker}>
             <b>{l.speaker === "host" ? "You" : guest}</b>{" "}
             <time>{timeLabel(l.start)}</time>
             <p>{l.text}</p>
           </div>
         ))}
       </div>
+      {paused && (
+        <button className="latest" onClick={() => setPaused(false)}>
+          <ArrowDown />
+          Jump to latest
+        </button>
+      )}
       {review && lines.length > 0 && (
         <>
           <h3>Session notes</h3>

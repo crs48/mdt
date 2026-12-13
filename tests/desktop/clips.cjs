@@ -270,6 +270,31 @@ async function test() {
     await click(guest, "Enter room");
     await host.getByText("Mira", { exact: true }).waitFor();
     await guest.getByText("Eli", { exact: true }).waitFor();
+    const move = host.getByRole("button", {
+      name: "Move self view to another corner",
+    });
+    await move.press("ArrowLeft");
+    assert.match(
+      await host.locator(".call-feed").first().getAttribute("data-corner"),
+      /-left$/,
+    );
+    await click(host, "Hide self view");
+    assert(
+      await host
+        .locator(".call-feed")
+        .first()
+        .evaluate(
+          (e) => e.querySelector("video").srcObject.getVideoTracks()[0].enabled,
+        ),
+    );
+    await click(host, "Show self view");
+    await click(host, "Side by side");
+    assert.equal(await move.count(), 0);
+    await click(host, "Spotlight your friend");
+    await move.waitFor();
+    await click(host, "Focus mode");
+    await host.keyboard.press("Escape");
+    assert.equal(await host.locator(".take-screen").count(), 0);
     await click(host, "Request recording");
     await click(guest, "Keep off record");
     await click(host, "Transcribe");
@@ -282,6 +307,10 @@ async function test() {
     await guest.waitForTimeout(2100);
     await click(guest, "Save that bit");
     await host.getByText(/Save that bit · 1/).waitFor();
+    await click(host, "Close transcript");
+    assert.equal(await host.locator(".call-journal").count(), 0);
+    await host.getByRole("button", { name: "Transcript", exact: true }).click();
+    await host.locator(".call-journal").waitFor();
     await click(host, "Stop recording");
     await click(host, "Ask to generate drafts");
     await click(guest, "Decline");
