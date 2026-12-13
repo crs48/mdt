@@ -1,3 +1,4 @@
+import { readAudience } from "./audience";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
@@ -35,7 +36,7 @@ export const validName = /^[a-z0-9][a-z0-9.-]{0,62}\/[a-z0-9][a-z0-9-]{0,39}$/;
 const marker =
   /^(\[Quote\]\(mdt:\/\/post\/[a-f0-9]{64}\)\n\n)?<!--mdt-display:(.*?)-->\n\n/;
 export function strip(body: string) {
-  return body.replace(marker, "$1");
+  return (readAudience(body)?.body ?? body).replace(marker, "$1");
 }
 const encoded = (v: unknown) =>
   JSON.stringify(v).replace(
@@ -74,7 +75,7 @@ export function decorate(body: string, display: Display) {
   return body;
 }
 export function readDisplay(raw: string): Display {
-  const m = marker.exec(raw);
+  const m = marker.exec(readAudience(raw)?.body ?? raw);
   if (!m) return {};
   try {
     const { credits, cards, layout } = JSON.parse(m[2]);

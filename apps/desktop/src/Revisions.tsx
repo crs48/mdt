@@ -1,7 +1,3 @@
-import { readAudience } from "./audience";
-function unwrapped(text: string) {
-  return readAudience(text)?.body ?? text;
-}
 import { strip, readDisplay, type Choices } from "./display";
 import { ComposerEditor, prepare } from "./ComposerEditor";
 function settings(body: string): Choices {
@@ -52,8 +48,8 @@ export function Revisions({
   const [opened, setOpened] = useState(initiallyOpen);
   const [history, setHistory] = useState<History>();
   const [selected, setSelected] = useState<Post>(post);
-  const [options, configure] = useState(() => settings(unwrapped(post.body)));
-  const [body, setBody] = useState(strip(unwrapped(post.body)));
+  const [options, configure] = useState(() => settings(post.body));
+  const [body, setBody] = useState(strip(post.body));
   const [merges, setMerges] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -177,8 +173,8 @@ export function Revisions({
                             include_private: true,
                           });
                           setSelected(next);
-                          setBody(strip(unwrapped(next.body)));
-                          configure(settings(unwrapped(next.body)));
+                          setBody(strip(next.body));
+                          configure(settings(next.body));
                           setMerges([]);
                           setEditing(false);
                         })
@@ -207,13 +203,11 @@ export function Revisions({
               {selected.id !== post.id ? (
                 <Suspense
                   fallback={
-                    <pre className="plain-fallback">
-                      {strip(unwrapped(selected.body))}
-                    </pre>
+                    <pre className="plain-fallback">{strip(selected.body)}</pre>
                   }
                 >
                   <Markdown
-                    body={unwrapped(selected.body)}
+                    body={selected.body}
                     attachments={selected.metadata.attachments}
                   />
                 </Suspense>
@@ -225,7 +219,7 @@ export function Revisions({
                 </p>
               ) : null}
               {author === post.metadata.author &&
-              !readDisplay(unwrapped(post.body)).credits &&
+              !readDisplay(post.body).credits &&
               !history.withdrawn ? (
                 <>
                   {!editing ? (

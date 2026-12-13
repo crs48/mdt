@@ -307,7 +307,7 @@ async function workspace(scenario, options = {}) {
             });
           }
           if (cmd === "network_request" && a.request.method === "circles")
-            return [];
+            return window.testCircles ?? [];
           if (cmd === "network_request")
             return {
               setup: { completed: true, imports: "complete" },
@@ -373,6 +373,7 @@ async function workspace(scenario, options = {}) {
             return {
               author: author(5),
               name: names[5],
+              circles: window.testCircles ?? [],
               draft: "",
               contacts,
               media,
@@ -410,7 +411,10 @@ async function workspace(scenario, options = {}) {
                 platform,
                 status: "sent",
               }));
-            let post = make(5, a.body, 0, a.replyTo);
+            const audience = a.circleId
+              ? `<!-- mdt.audience ${JSON.stringify({ id: a.circleId })} -->\n\n`
+              : "";
+            let post = make(5, audience + a.body, 0, a.replyTo);
             post.metadata.attachments = a.attachments;
             for (const file of a.attachments)
               post.body +=

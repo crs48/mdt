@@ -1,3 +1,4 @@
+import { readAudience } from "./audience";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -270,7 +271,7 @@ function RenderContent({
     : files;
   return (
     <>
-      {strip(body).trim() && (
+      {(strip(body).trim() || readAudience(body)) && (
         <PostContent
           groupName={tools.groupName}
           body={body}
