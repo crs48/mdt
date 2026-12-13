@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+const Clips = lazy(() => import("../../desktop/src/clips/Clips"));
 const Join = lazy(() => import("./Join"));
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -176,7 +177,11 @@ function App() {
         <a href="/v1/info">Network info</a>
       </header>
       <main>
-        {location.hash.startsWith("#compose=") ? (
+        {location.hash.startsWith("#call=") ? (
+          <Suspense fallback="Opening call…">
+            <Clips token={location.hash.slice(6)} />
+          </Suspense>
+        ) : location.hash.startsWith("#compose=") ? (
           <Suspense fallback="Opening draft…">
             <Join />
           </Suspense>

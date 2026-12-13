@@ -36,6 +36,7 @@ import {
   House,
   UsersRound,
   LibraryBig,
+  Clapperboard,
   UserRound,
   SquareTerminal,
   Plus,
@@ -96,6 +97,7 @@ import { PostContent } from "./PostContent";
 import { PostActions } from "./PostActions";
 import { QuickActions } from "./QuickActions";
 import { SetupProgress, type OnboardingState } from "./Onboarding";
+const Clips = lazy(() => import("./clips/Clips"));
 const Vibe = lazy(() => import("./Vibe"));
 import type { Attachment, Cursor, Post, Snapshot } from "./types";
 
@@ -111,8 +113,9 @@ type ThreadPart = {
   text: string;
   files: Attachment[];
 };
-type View = "feed" | "network" | "library" | "profile" | "vibe";
+type View = "clips" | "feed" | "network" | "library" | "profile" | "vibe";
 type IconName =
+  | "clips"
   | "search"
   | "refresh"
   | "keys"
@@ -129,6 +132,7 @@ type IconName =
   | "check"
   | "reply";
 const icons = {
+  clips: Clapperboard,
   feed: House,
   network: UsersRound,
   library: LibraryBig,
@@ -164,6 +168,7 @@ export function App({
   onboarding?: OnboardingState;
   onSetup: () => void;
 }) {
+  const [inCall, setInCall] = useState(false);
   const [view, setView] = useState<View>("feed");
   const [data, setData] = useState<Snapshot>();
   const [live, setLive] = useState<LiveRoom>();
@@ -1133,6 +1138,7 @@ export function App({
     { view: "feed", label: "Home", icon: "feed" },
     { view: "network", label: "Network", icon: "network" },
     { view: "library", label: "Library", icon: "library" },
+    { view: "clips", label: inCall ? "Clips · In call" : "Clips", icon: "clips" },
     { view: "vibe", label: "Vibe", icon: "vibe" },
     { view: "profile", label: "Profile", icon: "profile" },
   ];
@@ -1289,7 +1295,7 @@ export function App({
                     ? "Library"
                     : view === "vibe"
                       ? "Vibe"
-                      : "Profile"}
+                      : view === "clips" ? "Clips" : "Profile"}
             </h1>
           </div>
           <div className="page-actions">
@@ -2287,6 +2293,13 @@ export function App({
           </>
         ) : null}
 
+        {(view === "clips" || inCall) && (
+          <div hidden={view !== "clips"}>
+            <Suspense fallback={<p className="panel">Opening Clips…</p>}>
+              <Clips onActive={setInCall} />
+            </Suspense>
+          </div>
+        )}
         {view === "vibe" ? (
           <Suspense fallback={<p className="panel">Loading Vibe…</p>}>
             <Vibe mobile={data?.mobile ?? false} />

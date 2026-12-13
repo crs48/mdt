@@ -1,0 +1,94 @@
+.clips {
+  margin: 24px auto;
+  max-width: 860px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  border-radius: 12px;
+  padding: clamp(14px, 3vw, 32px);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.clips h2 {
+  font-size: 20px;
+  margin: 8px 0;
+}
+.clips p {
+  max-width: 60ch;
+  margin: 10px 0 18px;
+  color: var(--muted-foreground);
+}
+.clips :is(button, h3, .clip-controls) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.clips button,
+.clips input {
+  border-radius: 6px;
+  border: 1px solid var(--input);
+  padding: 6px 10px;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+.clips button:enabled:hover {
+  border-color: var(--ring);
+  cursor: pointer;
+}
+.clips button:disabled {
+  opacity: 0.55;
+}
+.clips .clip-primary {
+  background: var(--primary);
+  color: white;
+}
+.clips [role="status"]:not(:empty) {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.clips .clip-controls {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.clips .clip-controls > input {
+  flex: 1;
+  min-width: 150px;
+}
+.clips .clip-controls strong {
+  color: var(--destructive);
+}
+.clips .clip-videos:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+}
+.clips video {
+  width: 100%;
+  border-radius: 8px;
+  background: black;
+  max-height: 320px;
+  aspect-ratio: 16/9;
+}
+.clips .clip-review video {
+  aspect-ratio: 1;
+  max-height: 420px;
+}
+.clips .clip-review {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+  margin-top: 18px;
+}
+.clips label {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+  color: var(--muted-foreground);
+}
+.clips label input {
+  color: var(--foreground);
+  min-width: 0;
+}
+.clips input[type="number"] {
+  width: 120px;
+}

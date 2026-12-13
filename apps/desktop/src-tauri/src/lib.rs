@@ -1,3 +1,4 @@
+mod clips;
 mod files;
 use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
@@ -751,6 +752,11 @@ pub fn run() {
                     network_request,
                     files::mobile_export,
                     draft_exchange,
+                    clips::clip_append,
+                    clips::clip_render,
+                    clips::clip_export,
+                    clips::clip_delete,
+                    clips::clip_list,
                     preview_link,
                     delivery_preview,
                     social_outbox,
