@@ -268,3 +268,18 @@ Tagged content is public. Anyone can use a tag. Browsing a tag does not enable
 alerts. A signature verifies the issuing key and recipient, without independently
 proving the issuer owns the handle. Tag alerts are local Activity entries, not
 push messages. Replies and other direct interactions retain their normal alerts.
+
+### Desktop notifications
+
+Open the bell in the feed, turn on **Desktop notifications**, then choose **Send test**.
+If a banner is missing, check the system notification settings for MDT and any active focus mode.
+Keep the app running or minimized and enable peer sync in Network for automatic updates.
+
+After sync, MDT checks locally for new replies, likes, quotes, reposts and public bookmarks on
+your posts every 15 seconds. The bell marks new activity while MDT is focused. Away from
+MDT, the desktop receives grouped counts without names or post text. Clicking a supported
+system banner opens Activity. Enabling alerts skips existing history. Disabling them skips
+activity received while off. This preference stays in the local profile index.
+
+There is no push registration or separate notification service. A peer has to deliver the
+activity first. Quitting stops delivery until MDT runs again. This setting is desktop-only.

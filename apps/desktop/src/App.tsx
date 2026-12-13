@@ -1,3 +1,4 @@
+import { ActivityAlerts, useActivityAlerts } from "./ActivityAlerts";
 import { Circles, circleAddress } from "./Circles";
 import { readAudience } from "./audience";
 import { Directory, TagActivity, useDirectory } from "./Directory";
@@ -252,6 +253,8 @@ export function App({
   const articleMode = body.startsWith("# ");
   const [composeError, setComposeError] = useState("");
   const [activity, setActivity] = useState(false);
+  const desktop = isTauri() && data?.mobile === false;
+  const alerts = useActivityAlerts(desktop, activity, setActivity);
   const [help, setHelp] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
@@ -1141,6 +1144,7 @@ export function App({
     <div className="shell" data-split={split}>
       {activity && (
         <Sheet title="Activity" close={() => setActivity(false)}>
+          {desktop && <ActivityAlerts />}
           <TagActivity
             tokens={directory.tokens}
             open={(post) => {
@@ -1150,6 +1154,7 @@ export function App({
             }}
           />
           <Activity
+            key={alerts.version}
             open={(post) => {
               setActivity(false);
               navigate("feed");
@@ -1296,7 +1301,10 @@ export function App({
             {view === "feed" && (
               <Button
                 variant="ghost"
-                aria-label="Activity"
+                className={alerts.unread ? "activity-unread" : undefined}
+                aria-label={
+                  alerts.unread ? "Activity, new updates" : "Activity"
+                }
                 data-tip="Activity"
                 onClick={() => setActivity(true)}
               >

@@ -227,7 +227,10 @@ async function workspace(scenario, options = {}) {
         }),
       );
       localStorage.setItem("mdt-editor", "markdown");
+      window.alertHandlers = {};
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
       window.__TAURI_INTERNALS__ = {
+        transformCallback: (callback) => callback,
         convertFileSrc: (path) => path,
         invoke: async (cmd, a = {}) => {
           if (!initialized) {
@@ -256,6 +259,15 @@ async function workspace(scenario, options = {}) {
               ),
               media: {},
             };
+          if (cmd === "plugin:event|listen") {
+            window.alertHandlers[a.event] = a.handler;
+            return 1;
+          }
+          if (cmd === "desktop_alerts") {
+            if (a.enabled !== undefined) window.alertsEnabled = a.enabled;
+            if (a.test) window.testRequested = true;
+            return !!window.alertsEnabled;
+          }
           if (cmd === "activity")
             return [posts.find((p) => p.metadata.reply_to)];
           if (cmd === "reactions")
@@ -373,6 +385,7 @@ async function workspace(scenario, options = {}) {
             return {
               author: author(5),
               name: names[5],
+              mobile: false,
               circles: window.testCircles ?? [],
               draft: "",
               contacts,

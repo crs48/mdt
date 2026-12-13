@@ -379,3 +379,60 @@ dialog.viewer {
     padding-inline: 5px;
   }
 }
+
+.activity-alerts {
+  margin: 6px 18px 10px;
+  padding: 10px 0 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.activity-alerts > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+.activity-alerts strong {
+  margin-right: auto;
+}
+.activity-alerts p {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 4px 0 0;
+}
+.activity-alerts [role="switch"] {
+  padding: 2px;
+  background: var(--muted-foreground);
+  border-radius: 14px;
+  flex: 0 0 32px;
+  cursor: pointer;
+}
+.activity-alerts [role="switch"]::before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--background);
+}
+.activity-alerts [role="switch"][aria-checked="true"] {
+  background: var(--primary);
+}
+.activity-alerts [role="switch"][aria-checked="true"]::before {
+  transform: translateX(14px);
+}
+.activity-unread {
+  position: relative;
+}
+.activity-unread::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  background: var(--primary);
+  box-shadow: 0 0 0 2px var(--background);
+  border-radius: 50%;
+}

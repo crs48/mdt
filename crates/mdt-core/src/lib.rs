@@ -1,4 +1,6 @@
 //! MDT's UI-independent, local-first domain core.
+mod alerts;
+pub use alerts::Alerts;
 pub mod catalog;
 pub mod circle_mail;
 pub mod circles;

@@ -1,3 +1,5 @@
+#[cfg(desktop)]
+mod alerts;
 mod files;
 use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
@@ -693,6 +695,8 @@ pub fn run() {
                 device.clone(),
             )?);
             let server = tauri::async_runtime::block_on(mdt_api::listen(agent.clone()))?;
+            #[cfg(desktop)]
+            alerts::start(app.handle(), store.clone())?;
             app.manage(AppState {
                 store,
                 social,
@@ -741,6 +745,8 @@ pub fn run() {
                     snapshot,
                     conversation,
                     activity,
+                    #[cfg(desktop)]
+                    alerts::desktop_alerts,
                     reactions,
                     set_reaction,
                     publish_chain,

@@ -241,3 +241,56 @@ fn public_bookmark_is_unique_signed_and_withdrawable() {
     assert_eq!(alice.reactions(&ids).unwrap()[&post.id].bookmarks, 1);
     assert_eq!(alice.reactions(&ids).unwrap()[&post.id].likes, 0);
 }
+
+#[test]
+fn background_alerts_follow_arrival_and_ignore_history_replays_and_blocks() {
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let alice = Store::open(a.path()).unwrap();
+    let bob = Store::open(b.path()).unwrap();
+    let post = alice.publish("Hello".into(), None).unwrap();
+    bob.receive_public(&post).unwrap();
+    let reply = |s: &str| bob.publish(s.into(), Some(post.id.clone())).unwrap();
+    let delayed = reply("Delayed");
+    alice.receive_public(&reply("Historical")).unwrap();
+    assert!(!alice.alerts_enabled().unwrap());
+    alice.enable_alerts(true).unwrap();
+    assert_eq!(alice.take_alerts().unwrap().count(), 0);
+    alice.receive_public(&delayed).unwrap();
+    alice.receive_public(&delayed).unwrap();
+    alice
+        .publish("My own".into(), Some(post.id.clone()))
+        .unwrap();
+    for kind in [Reaction::Like, Reaction::Repost, Reaction::Bookmark] {
+        let event = bob.set_reaction(&post.id, kind, true).unwrap().remove(0);
+        alice.receive_public(&event).unwrap();
+    }
+    let quote = bob
+        .publish(format!("[Quote](mdt://post/{})\n\nYes", post.id), None)
+        .unwrap();
+    alice.receive_public(&quote).unwrap();
+    alice
+        .receive_public(&bob.publish("Unrelated".into(), None).unwrap())
+        .unwrap();
+    let batch = alice.take_alerts().unwrap();
+    assert_eq!(
+        (
+            batch.replies,
+            batch.likes,
+            batch.quotes,
+            batch.reposts,
+            batch.bookmarks
+        ),
+        (1, 1, 1, 1, 1)
+    );
+    drop(alice);
+    let alice = Store::open(a.path()).unwrap();
+    assert!(alice.alerts_enabled().unwrap());
+    assert_eq!(alice.take_alerts().unwrap().count(), 0);
+    alice.enable_alerts(false).unwrap();
+    alice.receive_public(&reply("While off")).unwrap();
+    alice.enable_alerts(true).unwrap();
+    alice.receive_public(&reply("Blocked")).unwrap();
+    alice.block(&delayed.metadata.author).unwrap();
+    assert_eq!(alice.take_alerts().unwrap().count(), 0);
+}
