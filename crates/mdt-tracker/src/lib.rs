@@ -16,3 +16,6 @@ pub mod protocol;
 pub mod registry;
 #[cfg(feature = "server")]
 pub mod server;
+
+#[cfg(feature = "server")]
+mod drafts;

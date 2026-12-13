@@ -31,19 +31,91 @@ flowchart LR
 The SDK is pinned to `0.1.0-beta.17`. Upgrade core and React together and recheck
 native WebKit behavior, keyboard navigation, notifications, and disabled actions.
 
-## Monochrome social layout
+## Social workspace
 
-Use only black, white, and neutral gray in application chrome. Keep backgrounds
-white, primary actions black, secondary actions outlined, and separators subtle.
-No tinted avatars, colored status accents, gradients, serif display fonts,
-illustrations, or marketing sidebars. User-authored content and attached media
-retain their original content.
+The desktop client uses a charcoal navigation rail, a brighter reading surface,
+small marks derived from author signing keys, and indigo for primary actions and focus. Keep post text
+and media prominent. The mobile layout moves navigation and compose to the
+bottom. The standalone web reader keeps its own theme.
 
-Desktop uses a left navigation column, centered timeline, feed tabs, inline
-composer, and compact post rows with an avatar gutter. Mobile uses a sticky page
-header, fixed bottom navigation, and a black compose button above the safe area.
-Use the existing functional reply/export/follow actions; do not add fake like or
-repost controls solely to resemble another network.
+Follow Linear’s [2026 refresh](https://linear.app/now/behind-the-latest-design-refresh)
+for compact tabs, consistent header actions and restrained separators. The
+[peek interaction](https://linear.app/docs/custom-views) opens a conversation
+with Space. The [search shortcut](https://linear.app/docs/search) filters loaded
+posts and authors locally. Loading another page extends the set of matches.
+
+| Shortcut | Action |
+| --- | --- |
+| C | Start or resume a draft |
+| / | Search the loaded feed |
+| J / K | Select the next or previous post |
+| Space | Peek at the selected conversation |
+| R | Reply to the selected post |
+| L | Like publicly or withdraw your like |
+| Q | Quote a post with commentary |
+| B | Toggle a local bookmark |
+| D | Switch between reading and compact views |
+| ↑ / ↓ then Enter | Select and open a search result |
+| Command/Ctrl + K | Open quick actions |
+| Command/Ctrl + Enter | Publish from the composer |
+| ? | Show keyboard help |
+| Escape | Dismiss the current overlay or search |
+
+Search supports `from:mira`, `via:bluesky`, `has:link`, `has:media` and
+`is:reply`. Combine these with a phrase. Search and Saved are limited to
+loaded posts in the current feed. Bookmarks stay on this device per identity.
+Escape restores the filters and reading position from before search.
+
+## Threads, sharing and media
+
+Choose **Add another post** to compose up to 25 linked posts. Each part has its
+own Markdown, preview and attachments. The chain commits together on this device.
+A peer may receive the individual files in a different order. Open a post to see
+its author’s continuation, direct replies and quotes. Select a branch to read it.
+**Activity** lists up to 100 recent public interactions with your posts from the
+local library. A display name can change. Check the signing key in post details.
+
+The heart publishes a signed like. The two arrows open Repost, Quote, Bookmark publicly and Copy
+MDT link. Pasting that link into search finds the exact post among loaded results.
+The bookmark button and B toggle a private device save under the active identity’s public key.
+The number beside the icon counts only explicit signed public bookmarks known to this device.
+Use the two arrows to publish or withdraw one. Withdrawal cannot erase copies already shared.
+Use `is:bookmark`, `is:like`, `is:quote`, `is:repost`, `is:reply`, `has:image`, `has:video`,
+`has:audio` or `has:file` to filter the loaded feed.
+
+Select an image to enlarge it. Escape closes the enlarged view first. Audio
+and video use native controls and depend on available codecs. Other files
+can be saved once received. Refresh after a peer transfers missing files.
+Limits are 32 files per post, 50 MiB per file and 100 MiB total per post.
+
+A thread or quote is public on MDT only. Single posts keep their existing
+crossposting options. Extra thread parts, quote drafts, attachments and reply
+drafts live in the current session. The standalone draft retains its text,
+layout and link choices across restarts.
+
+### Writing and reading rich posts
+
+Rich text is the starting mode. Use the toolbar or keyboard shortcuts to
+format text. Switch to Markdown for source editing. Extended syntax such as
+tables and task lists stays in source mode to preserve it. Preview shows the
+rendered post. Choose a layout per part. Custom accepts a name such as
+`example.org/essay` and a built-in presentation style.
+
+After attaching files, put the cursor in the text and choose a file under
+**Insert here**. Unplaced files appear below the text. The feed initially
+shows one media item or rich card. **Show more** expands the rest, including
+the quoted post's media. The conversation shows the full post.
+
+The composer selects the first web link for a rich preview. Check or uncheck
+individual URLs to choose up to 12 distinct cards per part. Preparing an HTTPS
+preview sends a request from the author's device to the site and may fetch its
+icon and image. It can happen before publishing. An unavailable preview falls
+back to the URL. Large posts may omit images or card data to fit the body limit.
+
+Scrolling through the feed uses the signed snapshot. **Load YouTube**, **Load
+Spotify**, **Load Vimeo** and **Load X post** contact the indicated provider in
+a sandboxed frame. **Close** removes the frame. The original link remains
+available if playback is restricted or the provider declines to embed.
 
 ## Interaction polish
 
@@ -52,12 +124,12 @@ particularly intentional defaults (02:36), keyboard-friendly pickers (10:23),
 and immediate local interactions (14:56). Linear's
 [UI redesign notes](https://linear.app/now/how-we-redesigned-the-linear-ui)
 also emphasize reducing noise and testing complete views. Apply these principles
-to MDT's social timeline; retain the familiar feed and monochrome appearance.
+to MDT's social timeline.
 
-- The empty composer is compact. Focusing it reveals Markdown preview, attachments,
+- New post opens a dialog with Markdown preview, attachments,
   and publishing. Draft text, reply context, attachments, and destinations survive
-  tab navigation within the running app. Only draft **text** is persisted across
-  app restarts; the save indicator says “Text saved” accordingly.
+  tab navigation within the running app. Each reply has its own session draft. Only the
+  standalone post’s text persists across app restarts.
 - The destination summary always names selected platforms when composing. Expand
   it to choose accounts. Validation issues and X's paid API notice remain visible
   even when those choices are collapsed. Do not silently enable crossposting.
@@ -67,7 +139,7 @@ to MDT's social timeline; retain the familiar feed and monochrome appearance.
 - Command/Ctrl+Enter publishes from the composer. Wait for the signed local file
   to commit before showing success. Peer availability and remote crosspost results
   are separate. A cache refresh error must never imply that publication failed.
-- Keep reply visible on post rows. The more menu contains export, follow/unfollow,
+- Reveal reply on hover or keyboard focus. Keep it visible on touch screens. The more menu contains export, follow/unfollow,
   and details/history, including revisions and withdrawals. Signatures prove the
   signing key, not identity or factual truth; retain that explanation in details.
 - Returning to a tab restores its scroll position. Older posts append without
@@ -113,3 +185,86 @@ flowchart LR
 Browser checks use sample posts and mocked native commands; they do not publish
 real social posts or prove end-to-end provider delivery. Native phone keyboard,
 touch, accessibility-service, and device lifecycle checks remain necessary.
+
+## Power user walkthrough
+
+Use `output/MDT-power-preview.mp4` for the 60-second desktop walkthrough. The
+sample data and simulated provider responses exercise the production frontend
+without sending public posts. The first 20 seconds cover saving, scanning and
+replying. The next 20 cover Markdown preview and the Bluesky destination. The
+last 20 cover quick actions, local search, keyboard help and conversation peek.
+
+The [Community Archive](https://www.community-archive.org/docs) and
+[Bear Liu’s review of Linear](https://newsletter.bearliu.com/p/linear) informed
+the emphasis on finding past writing and learning shortcuts during ordinary use.
+The references for motion included the transcript of the design conversation
+above. The comparison is a design judgment on these flows.
+
+### Iteration log
+
+| Pass | Change and observed outcome |
+| --- | --- |
+| 1 | Separate reply drafts by parent. Switching to a new post and back retained each text. |
+| 2 | Keep the conversation after replying. Following retained its loaded rows. |
+| 3 | Unify keyboard selection. Enter opened the chosen result and Write restored typing. |
+| 4 | Scope matches and show surrounding text. Exiting search revealed a 295 px position error. |
+| 5 | Clear search state together. The return test recovered its prior position. Rechecked type and icon hierarchy with Inter and Lucide. |
+| 6 | Give authors stable marks and simplify reply metadata. Saving and filtering isolated the selected post. |
+| 7 | Add 44 px compact rows. Toggling density retained the selected post in a short feed. |
+| 8 | Connect nested messages and animate conversation entry and exit with Motion. Dismissal returned to the active row. |
+| 9 | Expose the destination and projected text. Checked the separate-post warning for replies. |
+| 10 | Add plain-text copy to Preview. Fast activation exposed a race with lazy rendering. |
+| 11 | Reuse rendered content for copy. Checked clipboard text and combined search operators. |
+| 12 | Delay the first shortcut tip and show adjacent tips immediately. Checked sequential hover. |
+| 13 | Move mobile compose into navigation. Checked overflow from 320 to 1440 px. |
+| 14 | Remove inaccurate row height estimates. In a 100-post feed row 77 returned to y=376.95 and moved to y=377 in compact mode. |
+| 15 | Stabilize destination validation. Publish previously moved 60 px while typing and stayed at y=528 in the two-account check. |
+| 16 | Reveal the match inside long posts. Verified highlighted text, continued typing after pagination and row focus on return. |
+| 17 | Move search focus to the mounted input. Added a regression for typing immediately after choosing Search posts with Enter. |
+| 18 | After recording, restore a separate selection range for each draft. Reopening a reply now preserves the insertion point inside existing text. |
+
+Run the Chromium regression in `tests/desktop/workspace.cjs` after a production
+build. Check native keyboard behavior and live provider delivery separately.
+
+### Write together
+
+BlockNote powers the rich editor. Type / for headings, lists, checklists,
+quotes and code. Choose **Write together** on a standalone MDT draft, then
+**Copy invite link**. The browser guest chooses a public display name.
+The link grants read and edit access to anyone who has it. Use a private
+channel to send it. Keep the host composer open until publication.
+
+Only the text and inline attachment references are shared live. The host
+controls local attachment bytes, layout, preview fetching and publication.
+When starting a session the host's existing link choices are retained.
+New guest links need explicit preview selection by the host. Extra thread
+parts, replies, crossposts and extended source-only Markdown use solo editing.
+
+Open **Line credits** to review attribution before signing. Edits in transit
+can miss the final lock. Wait for both sides to show Live. A change already
+accepted by the tracker will block a stale publish and prompt another review.
+After publication everyone can read the credits. Names are self-reported,
+and the host signs the final result. Ending a session without publishing
+returns to the solo composer. The local text draft can survive a restart,
+but the live invitation and attribution history do not resume automatically.
+
+### Tags and People
+
+The desktop rail shows up to eight tags by local post count, then eight people by
+recent two-way reply activity, with recent authors and followed accounts filling
+empty places. Select either section heading or use Quick actions to search the
+full directory, including posts outside the loaded page. Enter opens the first
+match. Escape clears the feed filter. Selecting a tag and starting an empty post
+prefills its name. Existing drafts keep their text.
+
+Use a standalone hashtag such as `#crs.land/o/builders`. The namespace is the
+owner's Bluesky handle. Connect Bluesky to create tags or generate invitations
+in Tags. Choose Myself for your own alerts. To invite a friend, choose their
+MDT identity and share the signed invitation privately. The recipient can paste
+it under Accept an invitation, check the sender's signing key and accept.
+The bell marks tags with alerts in Activity. Mute removes the local invitation.
+
+Tagged content is public. Anyone can use a tag. Browsing a tag does not enable
+alerts. A signature verifies the issuing key and recipient, without independently
+proving the issuer owns the handle. Tag alerts are local Activity entries, not
+push messages. Replies and other direct interactions retain their normal alerts.

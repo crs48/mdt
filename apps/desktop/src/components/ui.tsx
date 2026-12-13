@@ -40,8 +40,20 @@ export function Button({
 export function Avatar({ name }: { name: string }) {
   // Adjacent text names the author; don't announce their initial a second time.
   return (
-    <SdkAvatar className="avatar" aria-hidden="true">
-      <AvatarFallback>{name.slice(0, 1).toUpperCase() || "M"}</AvatarFallback>
+    <SdkAvatar
+      data-tone={Array.from(name).reduce((n, c) => n + c.charCodeAt(0), 0) % 6}
+      className="avatar"
+      aria-hidden="true"
+    >
+      <AvatarFallback>
+        {name
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((word) => Array.from(word)[0])
+          .join("")
+          .toUpperCase() || "M"}
+      </AvatarFallback>
     </SdkAvatar>
   );
 }

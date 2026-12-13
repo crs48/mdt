@@ -68,24 +68,126 @@ struct Snapshot {
     deliveries: Vec<Delivery>,
     media: HashMap<String, String>,
 }
+fn media_paths(
+    app: &AppHandle,
+    store: &Store,
+    posts: &[mdt_core::Document],
+) -> anyhow::Result<HashMap<String, String>> {
+    let mut media = HashMap::new();
+    for attachment in posts.iter().flat_map(|p| &p.metadata.attachments) {
+        if store.blobs().available(attachment) {
+            let path = store.blobs().path(&attachment.hash)?;
+            app.asset_protocol_scope().allow_file(&path)?;
+            media.insert(attachment.hash.clone(), path.to_string_lossy().into_owned());
+        }
+    }
+    Ok(media)
+}
+
+#[tauri::command]
+async fn conversation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    related: bool,
+) -> CommandResult<serde_json::Value> {
+    let store = state.store.clone();
+    blocking(move || {
+        let posts = store.conversation(&ids, related)?;
+        let media = media_paths(&app, &store, &posts)?;
+        Ok(serde_json::json!({"posts":posts,"media":media}))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn activity(state: State<'_, AppState>) -> CommandResult<Vec<mdt_core::Document>> {
+    let store = state.store.clone();
+    blocking(move || store.activity()).await
+}
+
+#[tauri::command]
+async fn reactions(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CommandResult<HashMap<String, mdt_core::ReactionCounts>> {
+    let store = state.store.clone();
+    blocking(move || store.reactions(&ids)).await
+}
+
+#[tauri::command]
+async fn set_reaction(
+    state: State<'_, AppState>,
+    id: String,
+    kind: mdt_core::Reaction,
+    enabled: bool,
+) -> CommandResult<Vec<mdt_core::Document>> {
+    let store = state.store.clone();
+    blocking(move || store.set_reaction(&id, kind, enabled)).await
+}
+
+#[tauri::command]
+async fn publish_chain(
+    state: State<'_, AppState>,
+    parts: Vec<String>,
+    parent: Option<String>,
+    attachments: Vec<Vec<Attachment>>,
+    idempotency_key: String,
+) -> CommandResult<Vec<mdt_core::Document>> {
+    let store = state.store.clone();
+    blocking(move || store.publish_chain(parts, parent, attachments, &idempotency_key)).await
+}
+
+#[tauri::command]
+async fn directory(state: State<'_, AppState>) -> CommandResult<mdt_core::directory::Directory> {
+    let store = state.store.clone();
+    blocking(move || store.directory()).await
+}
+#[tauri::command]
+fn tag_invite(
+    state: State<'_, AppState>,
+    slug: String,
+    recipient: String,
+) -> CommandResult<String> {
+    let snapshot = state.social.snapshot().map_err(|e| e.to_string())?;
+    let owner = snapshot
+        .settings
+        .accounts
+        .get("bluesky")
+        .ok_or("Connect Bluesky to create tags")?;
+    state
+        .store
+        .tag_invite(&owner.handle, &slug, &recipient)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn verify_tag_invite(state: State<'_, AppState>, token: String) -> CommandResult<String> {
+    state
+        .store
+        .verify_tag_invite(&token)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn tag_activity(
+    state: State<'_, AppState>,
+    invites: Vec<String>,
+) -> CommandResult<Vec<mdt_core::Document>> {
+    let store = state.store.clone();
+    blocking(move || store.tag_activity(&invites)).await
+}
 #[tauri::command]
 async fn snapshot(
     app: AppHandle,
     state: State<'_, AppState>,
     cursor: Option<FeedCursor>,
     following: bool,
+    author: Option<String>,
+    tag: Option<String>,
 ) -> CommandResult<Snapshot> {
     let store = state.store.clone();
     blocking(move || {
-        let feed = store.feed(cursor, following, None)?;
-        let mut media = HashMap::new();
-        for attachment in feed.posts.iter().flat_map(|p| &p.metadata.attachments) {
-            if store.blobs().available(attachment) {
-                let path = store.blobs().path(&attachment.hash)?;
-                app.asset_protocol_scope().allow_file(&path)?;
-                media.insert(attachment.hash.clone(), path.to_string_lossy().into_owned());
-            }
-        }
+        let feed = store.filtered_feed(cursor, following, author.as_deref(), tag.as_deref())?;
+        let media = media_paths(&app, &store, &feed.posts)?;
         Ok(Snapshot {
             mobile: cfg!(mobile),
             name: store.name()?,
@@ -142,6 +244,55 @@ async fn publish(
         })
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn draft_exchange(
+    state: State<'_, AppState>,
+    request: serde_json::Value,
+) -> CommandResult<serde_json::Value> {
+    async fn send(
+        state: &AppState,
+        request: serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        let base = mdt_social::http::public_url(&state.agent.discovery.config()?.url)?;
+        let response = state
+            .social
+            .http
+            .0
+            .post(base.join("/v1/drafts")?)
+            .json(&request)
+            .send()
+            .await?;
+        anyhow::ensure!(
+            response.status().is_success(),
+            "Draft relay returned {}",
+            response.status()
+        );
+        let bytes = mdt_social::http::read_limited(response, 3 * 1024 * 1024).await?;
+        let mut result: serde_json::Value = serde_json::from_slice(&bytes)?;
+        result["base"] = base.origin().ascii_serialization().into();
+        Ok(result)
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(10), send(&state, request))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn preview_link(
+    state: State<'_, AppState>,
+    url: String,
+) -> CommandResult<mdt_social::unfurl::Preview> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    tokio::time::timeout(std::time::Duration::from_secs(6), async {
+        let _permit = SLOTS.acquire().await.map_err(|e| e.to_string())?;
+        mdt_social::unfurl::preview(&state.social.http, &url)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -300,10 +451,17 @@ async fn attach(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
-) -> CommandResult<Attachment> {
-    let input = blocking(move || files::input(&app, path, mdt_core::media::MAX_BLOB)).await?;
+) -> CommandResult<serde_json::Value> {
+    let picker = app.clone();
+    let input = blocking(move || files::input(&picker, path, mdt_core::media::MAX_BLOB)).await?;
     let store = state.store.clone();
-    blocking(move || store.blobs().import(&input.path)).await
+    blocking(move || {
+        let attachment = store.blobs().import(&input.path)?;
+        let path = store.blobs().path(&attachment.hash)?;
+        app.asset_protocol_scope().allow_file(&path)?;
+        Ok(serde_json::json!({"attachment":attachment,"path":path}))
+    })
+    .await
 }
 #[tauri::command]
 async fn export_post(
@@ -576,13 +734,24 @@ pub fn run() {
         .invoke_handler({
             let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
                 Box::new(tauri::generate_handler![
+                    directory,
+                    tag_invite,
+                    verify_tag_invite,
+                    tag_activity,
                     snapshot,
+                    conversation,
+                    activity,
+                    reactions,
+                    set_reaction,
+                    publish_chain,
                     save_setting,
                     pair_device,
                     finish_pairing,
                     publish,
                     network_request,
                     files::mobile_export,
+                    draft_exchange,
+                    preview_link,
                     delivery_preview,
                     social_outbox,
                     deliver_post,

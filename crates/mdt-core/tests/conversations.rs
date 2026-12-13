@@ -1,0 +1,243 @@
+use mdt_core::{Document, Reaction, Store};
+use tempfile::tempdir;
+
+#[test]
+fn public_likes_are_signed_unique_reversible_and_rebuildable() {
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let alice = Store::open(a.path()).unwrap();
+    let bob = Store::open(b.path()).unwrap();
+    let post = alice.publish("A question".into(), None).unwrap();
+    bob.receive_public(&post).unwrap();
+    let ids = vec![post.id.clone()];
+    let count = |s: &Store| s.reactions(&ids).unwrap()[&post.id].likes;
+    let like = bob
+        .set_reaction(&post.id, Reaction::Like, true)
+        .unwrap()
+        .remove(0);
+    assert!(
+        bob.set_reaction(&post.id, Reaction::Like, true)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        bob.post_path(&like.id).unwrap().starts_with(
+            bob.post_path(&post.id)
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("likes")
+        )
+    );
+    let mut fake = like.clone();
+    fake.metadata.author = post.metadata.author.clone();
+    assert!(alice.receive_public(&fake).is_err());
+    assert!(
+        bob.public_page(0)
+            .unwrap()
+            .posts
+            .iter()
+            .any(|p| p.id == like.id)
+    );
+    alice.receive_public(&like).unwrap();
+    assert!(alice.activity().unwrap().contains(&like));
+    assert!(alice.conversation(&ids, true).unwrap().contains(&like));
+    let duplicate =
+        Document::create(bob.identity(), "New name", like.body.clone(), None, None).unwrap();
+    alice.receive_public(&duplicate).unwrap();
+    bob.receive_public(&duplicate).unwrap();
+    assert_eq!(count(&alice), 1);
+    alice.set_reaction(&post.id, Reaction::Like, true).unwrap();
+    alice.rebuild_index().unwrap();
+    assert_eq!(count(&alice), 2);
+    let removed = bob.set_reaction(&post.id, Reaction::Like, false).unwrap();
+    assert_eq!(removed.len(), 2);
+    for notice in removed {
+        alice.receive_public(&notice).unwrap();
+    }
+    assert_eq!(count(&alice), 1);
+    assert_eq!(count(&bob), 0);
+    let again = bob
+        .set_reaction(&post.id, Reaction::Like, true)
+        .unwrap()
+        .remove(0);
+    alice.receive_public(&again).unwrap();
+    assert_eq!(count(&alice), 2);
+    alice.block(&like.metadata.author).unwrap();
+    assert_eq!(count(&alice), 1);
+}
+#[test]
+fn thread_is_atomic_ordered_and_retryable() {
+    let dir = tempdir().unwrap();
+    let s = Store::open(dir.path()).unwrap();
+    let publish = |parts: Vec<&str>| {
+        s.publish_chain(
+            parts.into_iter().map(String::from).collect(),
+            None,
+            vec![],
+            "test",
+        )
+    };
+    assert!(publish(vec!["first", " "]).is_err());
+    assert!(s.feed(None, false, None).unwrap().posts.is_empty());
+    let posts = publish(vec!["first", "second", "third"]).unwrap();
+    assert_eq!(publish(vec!["first", "second", "third"]).unwrap(), posts);
+    assert!(publish(vec!["changed", "second"]).is_err());
+    for pair in posts.windows(2) {
+        assert_eq!(pair[1].metadata.reply_to.as_ref(), Some(&pair[0].id));
+    }
+    let root = &posts[0].id;
+    let repost = s
+        .set_reaction(root, Reaction::Repost, true)
+        .unwrap()
+        .remove(0);
+    let quote = s
+        .publish(format!("[Quote](mdt://post/{root})\n\nMy take"), None)
+        .unwrap();
+    let related = || s.conversation(std::slice::from_ref(root), true).unwrap();
+    assert!(related().contains(&quote));
+    assert!(related().contains(&repost));
+    assert!(related().contains(&posts[1]));
+    assert!(related().contains(&posts[2]));
+    assert_eq!(
+        s.reactions(std::slice::from_ref(root)).unwrap()[root].replies,
+        1
+    );
+    assert_eq!(
+        s.reactions(std::slice::from_ref(root)).unwrap()[root].reposts,
+        1
+    );
+    s.set_reaction(root, Reaction::Repost, false).unwrap();
+    assert!(!related().contains(&repost));
+    s.withdraw(root, String::new()).unwrap();
+    assert!(
+        s.conversation(std::slice::from_ref(root), false)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn chain_media_binds_to_one_post_and_reaches_peer_in_order() {
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let alice = Store::open(a.path()).unwrap();
+    let bob = Store::open(b.path()).unwrap();
+    let path = a.path().join("notes.txt");
+    std::fs::write(&path, "notes").unwrap();
+    let file = alice.blobs().import(&path).unwrap();
+    let posts = alice
+        .publish_chain(
+            vec!["first".into(), String::new(), "third".into()],
+            None,
+            vec![vec![], vec![file.clone()], vec![]],
+            "with-files",
+        )
+        .unwrap();
+    assert!(posts[0].metadata.attachments.is_empty());
+    assert_eq!(posts[1].metadata.attachments, vec![file.clone()]);
+    assert!(posts[1].body.contains(&format!("media/{}", file.hash)));
+    assert!(posts[2].metadata.attachments.is_empty());
+    let page = alice.public_page(0).unwrap();
+    assert_eq!(page.posts, posts);
+    for post in page.posts.iter().rev() {
+        bob.receive_public(post).unwrap();
+    }
+    assert_eq!(
+        bob.conversation(&[posts[0].id.clone()], true)
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(!bob.blobs().available(&file));
+    bob.blobs().import(&path).unwrap();
+    assert!(bob.blobs().available(&file));
+}
+
+#[test]
+fn signed_display_survives_peer_transfer_and_detects_edits() {
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let author = Store::open(a.path()).unwrap();
+    let peer = Store::open(b.path()).unwrap();
+    let body = r#"<!--mdt-display:{"layout":{"name":"example.org/essay","style":"article"},"cards":[{"url":"https://example.org/","title":"Original"}]}-->
+
+**Read** [this](https://example.org/)"#;
+    let post = author.publish(body.into(), None).unwrap();
+    assert_eq!(post.body, body);
+    let mut forged = post.clone();
+    forged.body = forged.body.replace("Original", "Changed");
+    assert!(peer.receive_public(&forged).is_err());
+    peer.receive_public(&post).unwrap();
+    assert_eq!(peer.public_page(0).unwrap().posts[0].body, body);
+}
+
+#[test]
+fn shared_publication_locks_line_credits_even_after_transfer() {
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let author = Store::open(a.path()).unwrap();
+    let peer = Store::open(b.path()).unwrap();
+    let body = r#"<!--mdt-display:{"credits":{"authors":["Taylor","Noa"],"lines":[[0,1],[],[1]]}}-->
+
+Meet at six.
+
+Bring tea."#;
+    author.set_setting("draft", "old").unwrap();
+    let publish = || {
+        author
+            .publish_chain(vec![body.to_owned()], None, vec![vec![]], "shared")
+            .unwrap()
+    };
+    let shared = publish().remove(0);
+    assert_eq!(publish()[0].id, shared.id);
+    assert!(author.setting("draft").unwrap().is_none());
+    assert!(shared.is_collaborative());
+    assert!(
+        author
+            .revise(vec![shared.id.clone()], "New text".into(), vec![], None)
+            .is_err()
+    );
+    let mut forged = shared.clone();
+    forged.body = forged.body.replace("Noa", "Eli");
+    assert!(peer.receive_public(&forged).is_err());
+    peer.receive_public(&shared).unwrap();
+    assert_eq!(peer.public_page(0).unwrap().posts[0].body, body);
+}
+
+#[test]
+fn public_bookmark_is_unique_signed_and_withdrawable() {
+    let a = tempdir().unwrap();
+    let b = tempdir().unwrap();
+    let alice = Store::open(a.path()).unwrap();
+    let bob = Store::open(b.path()).unwrap();
+    let post = alice.publish("Keep this".into(), None).unwrap();
+    bob.receive_public(&post).unwrap();
+    let ids = vec![post.id.clone()];
+    let event = bob
+        .set_reaction(&post.id, Reaction::Bookmark, true)
+        .unwrap()
+        .remove(0);
+    assert!(
+        bob.set_reaction(&post.id, Reaction::Bookmark, true)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(bob.reactions(&ids).unwrap()[&post.id].bookmarked);
+    alice.receive_public(&event).unwrap();
+    assert_eq!(alice.activity().unwrap()[0].id, event.id);
+    let counts = alice.reactions(&ids).unwrap();
+    assert_eq!(counts[&post.id].bookmarks, 1);
+    assert!(!counts[&post.id].bookmarked);
+    alice
+        .set_reaction(&post.id, Reaction::Bookmark, true)
+        .unwrap();
+    assert_eq!(alice.reactions(&ids).unwrap()[&post.id].bookmarks, 2);
+    let undo = bob
+        .set_reaction(&post.id, Reaction::Bookmark, false)
+        .unwrap()
+        .remove(0);
+    alice.receive_public(&undo).unwrap();
+    assert_eq!(alice.reactions(&ids).unwrap()[&post.id].bookmarks, 1);
+    assert_eq!(alice.reactions(&ids).unwrap()[&post.id].likes, 0);
+}

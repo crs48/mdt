@@ -1,3 +1,18 @@
+import {
+  Hash,
+  House,
+  Search,
+  SquarePen,
+  Keyboard,
+  LibraryBig,
+  UsersRound,
+  Rows3,
+  PanelRight,
+  Bookmark,
+  UserRound,
+  SquareTerminal,
+  FileInput,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import {
   Command,
@@ -24,6 +39,27 @@ export type QuickAction = {
   run: () => void;
 };
 
+function ActionIcon({ id }: { id: string }) {
+  const Icon =
+    (
+      {
+        tags: Hash,
+        people: UsersRound,
+        feed: House,
+        search: Search,
+        compose: SquarePen,
+        keys: Keyboard,
+        library: LibraryBig,
+        network: UsersRound,
+        density: Rows3,
+        reader: PanelRight,
+        bookmarks: Bookmark,
+        profile: UserRound,
+        vibe: SquareTerminal,
+      } as Record<string, typeof House>
+    )[id] ?? FileInput;
+  return <Icon size={15} strokeWidth={1.6} />;
+}
 export function QuickActions({ actions }: { actions: QuickAction[] }) {
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(0);
@@ -36,6 +72,7 @@ export function QuickActions({ actions }: { actions: QuickAction[] }) {
       open={open}
       onOpenChange={(next) => {
         if (next) {
+          if (document.querySelector("dialog[open]")) return;
           restoreFocus.current = true;
           setSession((value) => value + 1);
           returnFocus.current =
@@ -56,18 +93,6 @@ export function QuickActions({ actions }: { actions: QuickAction[] }) {
         className="ui-button quick-actions-trigger"
         shortcut="mod+k"
       >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          aria-hidden="true"
-        >
-          <circle cx="10.5" cy="10.5" r="6.5" />
-          <path d="m16 16 5 5" />
-        </svg>
         <span>Quick actions</span>
         <DialogShortcut className="key-hint" />
       </DialogTrigger>
@@ -117,8 +142,13 @@ export function QuickActions({ actions }: { actions: QuickAction[] }) {
                 keywords={action.keywords}
                 className="quick-action"
               >
+                <ActionIcon id={action.id} />
                 <span>{action.label}</span>
-                <small>{action.detail}</small>
+                {action.detail.length === 1 ? (
+                  <kbd>{action.detail}</kbd>
+                ) : (
+                  <small>{action.detail}</small>
+                )}
               </CommandItem>
             ))}
           </CommandList>
