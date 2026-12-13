@@ -1,3 +1,4 @@
+import { feedPrompt, type Recipe, type Proposal } from "./Morning";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -22,7 +23,17 @@ import {
   type Snapshot,
 } from "./vibe-client";
 
-export default function Vibe({ mobile = false }: { mobile?: boolean }) {
+export default function Vibe({
+  mobile = false,
+  feedMode,
+  setFeedMode,
+  onProposal,
+}: {
+  mobile?: boolean;
+  feedMode: boolean;
+  setFeedMode: (v: boolean) => void;
+  onProposal: (p: Proposal) => void;
+}) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [code, setCode] = useState("");
@@ -117,9 +128,18 @@ export default function Vibe({ mobile = false }: { mobile?: boolean }) {
     let answer = "";
     try {
       await invoke("vibe_configure", { config: snapshot.config });
+      const base = feedMode
+        ? await invoke<Recipe>("morning_recipe")
+        : undefined;
+      const input = base
+        ? [
+            ...history.slice(0, -1),
+            { ...user, content: feedPrompt(base) + "\n" + user.content },
+          ]
+        : history;
       answer = await chat(
         snapshot,
-        history,
+        input,
         abort.signal,
         (text) => {
           answer = text;
@@ -130,6 +150,10 @@ export default function Vibe({ mobile = false }: { mobile?: boolean }) {
           setCode(html);
         },
       );
+      if (base && !abort.signal.aborted) {
+        const draft = answer.match(/```mdt-feed\s*([\s\S]*?)```/i);
+        if (draft) onProposal({ base, plan: draft[1].trim() });
+      }
       const html = extractView(answer);
       if (html) setCode(html);
       if (!answer)
@@ -432,7 +456,11 @@ export default function Vibe({ mobile = false }: { mobile?: boolean }) {
               aria-label="Message to AI"
               value={prompt}
               onValueChange={setPrompt}
-              placeholder="Ask about your posts or describe a view…"
+              placeholder={
+                feedMode
+                  ? "How should Morning change?"
+                  : "Ask about your posts or describe a view…"
+              }
               disabled={busy}
               maxLength={16000}
               onKeyDown={(e) => {
@@ -443,6 +471,14 @@ export default function Vibe({ mobile = false }: { mobile?: boolean }) {
               }}
             />
             <div className="vibe-actions">
+              <Button
+                variant={feedMode ? "secondary" : "ghost"}
+                disabled={busy}
+                aria-pressed={feedMode}
+                onClick={() => setFeedMode(!feedMode)}
+              >
+                {feedMode ? "Editing Morning" : "Edit Morning"}
+              </Button>
               <Button
                 variant="ghost"
                 disabled={busy || !messages.length}

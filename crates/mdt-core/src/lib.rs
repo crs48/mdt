@@ -16,6 +16,7 @@ pub mod identity;
 mod journal;
 pub mod library;
 pub mod media;
+pub mod morning;
 pub mod outbox;
 pub mod portable;
 pub mod queue;

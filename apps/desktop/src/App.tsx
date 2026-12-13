@@ -1,3 +1,4 @@
+import { MorningEditor, explain, type Recipe, type Proposal } from "./Morning";
 import { ActivityAlerts, useActivityAlerts } from "./ActivityAlerts";
 import { Circles, circleAddress } from "./Circles";
 import { readAudience } from "./audience";
@@ -203,6 +204,9 @@ export function App({
   const [localFiles, setLocalFiles] = useState<Record<string, string>>({});
   const [circleId, setCircleId] = useState("");
   const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [morningSelected, setMorning] = useState(false);
+  const [proposal, setProposal] = useState<Proposal>();
+  const [editInVibe, setEditInVibe] = useState(false);
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [destinations, setDestinations] = useState<string[]>([]);
@@ -222,7 +226,8 @@ export function App({
   const snapshotRequest = useRef(0);
   const [person, setPerson] = useState("");
   const [tag, setTag] = useState("");
-  const scope = JSON.stringify([following, person, tag]);
+  const morning = morningSelected && !person && !tag;
+  const scope = JSON.stringify([following, person, tag, morning]);
   const currentFilter = useRef(scope);
   useLayoutEffect(() => {
     currentFilter.current = scope;
@@ -275,6 +280,11 @@ export function App({
   }
   const searchInput = useRef<HTMLInputElement>(null);
   const posts = data?.feed.posts ?? [];
+  const [feedUpdate, setFeedUpdate] = useState("");
+  const ranking = useMemo(
+    () => new Map(data?.morning?.entries.map((e) => [e.id, e])),
+    [data?.morning],
+  );
   const [savedOnly, setSavedOnly] = useState(false);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
   useEffect(() => {
@@ -371,7 +381,7 @@ export function App({
               feed: {
                 ...current.feed,
                 posts: [
-                  ...added,
+                  ...(current.morning ? [] : added),
                   ...current.feed.posts.filter((item) => !removed.has(item.id)),
                 ],
               },
@@ -488,6 +498,7 @@ export function App({
     filter();
     setSavedOnly(false);
     setFollowing(false);
+    setMorning(false);
   }
   function filter(author = "", namespace = "") {
     setTag(namespace);
@@ -778,6 +789,7 @@ export function App({
       const request = ++snapshotRequest.current;
       const next = await invoke<Snapshot>("snapshot", {
         cursor,
+        morning,
         following,
         author: person || null,
         tag: tag || null,
@@ -792,6 +804,16 @@ export function App({
           ? {
               ...next,
               media: { ...current.media, ...next.media },
+              morning: next.morning
+                ? {
+                    ...next.morning,
+                    first: current.morning?.first ?? next.morning.first,
+                    entries: [
+                      ...(current.morning?.entries ?? []),
+                      ...next.morning.entries,
+                    ],
+                  }
+                : null,
               feed: {
                 ...next.feed,
                 posts: [
@@ -806,7 +828,10 @@ export function App({
             }
           : next,
       );
-      if (!cursor) setSessionPosts([]);
+      if (!cursor) {
+        setSessionPosts([]);
+        setFeedUpdate("");
+      }
       if (!initialized.current) {
         const [text, opts] = restore(next.draft);
         if (next.draft) {
@@ -824,7 +849,7 @@ export function App({
         initialized.current = true;
       }
     },
-    [following, scope, person, tag],
+    [following, scope, person, tag, morning],
   );
   useEffect(() => {
     if (restoreFeed.current) {
@@ -855,6 +880,103 @@ export function App({
     }, 350);
     return () => clearTimeout(draftTimer.current);
   }, [body, draftText, replyTo, setError]);
+
+  useEffect(() => {
+    if (!morning || !data?.morning || view !== "feed") return;
+    const edition = data.morning;
+    let active = true;
+    let pending = false;
+    const poll = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const removed = new Set<string>();
+        const posts = data.feed.posts;
+        for (let i = 0; i < Math.max(posts.length, 1); i += 1000) {
+          const status = await invoke<{
+            generation: string;
+            removed: string[];
+            first: string[];
+          }>("morning_status", {
+            ids: posts.slice(i, i + 1000).map((p) => p.id),
+          });
+          if (!active) return;
+          status.removed.forEach((id) => removed.add(id));
+          if (status.generation !== edition.generation) {
+            const first = edition.first;
+            const count = status.first.filter(
+              (id) => !first.includes(id),
+            ).length;
+            setFeedUpdate(
+              count
+                ? count + " new in first group"
+                : JSON.stringify(status.first) !== JSON.stringify(first)
+                  ? "Feed updated"
+                  : "",
+            );
+          }
+        }
+        if (removed.size) {
+          setData((current) =>
+            current?.morning === edition
+              ? {
+                  ...current,
+                  feed: {
+                    ...current.feed,
+                    posts: current.feed.posts.filter((p) => !removed.has(p.id)),
+                  },
+                }
+              : current,
+          );
+          setPeek((p) => (p && removed.has(p.id) ? undefined : p));
+          setTrail((previous) => previous.filter((p) => !removed.has(p.id)));
+        }
+      } catch {
+        if (active) setFeedUpdate("Refresh to retry");
+      } finally {
+        pending = false;
+      }
+    };
+    void poll();
+    const interval = window.setInterval(poll, 5000);
+    window.addEventListener("focus", poll);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", poll);
+    };
+  }, [morning, data, view]);
+
+  async function refreshWithSync() {
+    await refresh();
+    if (!morning) return;
+    const status = await invoke<{
+      busy: boolean;
+      config: { enabled: boolean; sync_connections: boolean };
+    }>("network_request", { request: { method: "network_status" } });
+    if (
+      status.config.enabled &&
+      status.config.sync_connections &&
+      !status.busy
+    ) {
+      const result = await invoke<{ status: string; detail: string }>(
+        "network_request",
+        { request: { method: "discover" } },
+      );
+      if (result.status === "needs_attention") setError(result.detail);
+      await refresh();
+    }
+  }
+
+  function appliedMorning() {
+    setProposal(undefined);
+    setEditInVibe(false);
+    filter();
+    setSavedOnly(false);
+    setMorning(true);
+    setFollowing(false);
+    if (morning) void refresh().catch((e) => setError(String(e)));
+  }
 
   const knownCircles = useRef("");
   knownCircles.current = JSON.stringify(data?.circles ?? []);
@@ -985,6 +1107,7 @@ export function App({
     setSessionPosts((previous) => [...published, ...previous]);
     if (parent)
       setPeek(parts.length ? result.post : (source ?? postIndex.get(parent)));
+    else if (morning) setPeek(result.post);
     else {
       setData((current) =>
         current
@@ -1145,6 +1268,22 @@ export function App({
 
   return (
     <div className="shell" data-split={split}>
+      {proposal && (
+        <MorningEditor
+          proposal={proposal}
+          close={() => setProposal(undefined)}
+          applied={appliedMorning}
+          vibe={
+            view === "feed"
+              ? () => {
+                  setProposal(undefined);
+                  setEditInVibe(true);
+                  navigate("vibe");
+                }
+              : undefined
+          }
+        />
+      )}
       {desktop && notificationSettings && (
         <Sheet
           title="Settings · Notifications"
@@ -1462,7 +1601,7 @@ export function App({
                 disabled={busy}
                 aria-label="Refresh"
                 data-tip="Refresh"
-                onClick={() => action(() => refresh())}
+                onClick={() => action(refreshWithSync)}
               >
                 <motion.span
                   animate={busy && !motionOff ? { rotate: 360 } : { rotate: 0 }}
@@ -1488,7 +1627,11 @@ export function App({
               </Button>
             )}
 
-            <div className="feed-tabs" data-following={following}>
+            <div
+              className="feed-tabs"
+              data-morning={morning}
+              data-following={following}
+            >
               {searching ? (
                 <div className="find">
                   {(savedOnly || following || person || tag) && (
@@ -1564,10 +1707,13 @@ export function App({
                 <>
                   <SegmentedControl
                     aria-label="Feed filter"
-                    value={following ? "following" : "all"}
+                    value={
+                      morning ? "morning" : following ? "following" : "all"
+                    }
                     onValueChange={(value) => {
                       filter();
                       setFollowing(value === "following");
+                      setMorning(value === "morning");
                     }}
                   >
                     <SegmentedControlItem value="all">
@@ -1575,6 +1721,12 @@ export function App({
                     </SegmentedControlItem>
                     <SegmentedControlItem value="following">
                       Following
+                    </SegmentedControlItem>
+                    <SegmentedControlItem
+                      value="morning"
+                      className="morning-tab"
+                    >
+                      Morning
                     </SegmentedControlItem>
                   </SegmentedControl>
                   <button
@@ -2130,6 +2282,33 @@ export function App({
                 onError={setError}
               />
             )}
+            {morning && data?.morning && (
+              <div className="morning-bar">
+                <small>
+                  Following · Ranked{" "}
+                  {new Date(data.morning.updated * 1000).toLocaleTimeString()}
+                </small>
+                {feedUpdate && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => action(() => refresh())}
+                  >
+                    {feedUpdate} ↑
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    action(async () => {
+                      const base = await invoke<Recipe>("morning_recipe");
+                      setProposal({ base, plan: base.plan });
+                    })
+                  }
+                >
+                  Customize
+                </Button>
+              </div>
+            )}
             <div className="feed" aria-label="Posts" key={scope}>
               {data && visible.length ? (
                 visible.map((post) => (
@@ -2219,6 +2398,12 @@ export function App({
                       />
                     ) : (
                       <RichPost post={post} tools={tools} />
+                    )}
+                    {morning && ranking.has(post.id) && (
+                      <details className="morning-why">
+                        <summary>Why this post?</summary>Following ·{" "}
+                        {explain(ranking.get(post.id)!)}
+                      </details>
                     )}
                     <PostActions
                       post={post}
@@ -2330,7 +2515,12 @@ export function App({
 
         {view === "vibe" ? (
           <Suspense fallback={<p className="panel">Loading Vibe…</p>}>
-            <Vibe mobile={data?.mobile ?? false} />
+            <Vibe
+              mobile={data?.mobile ?? false}
+              feedMode={editInVibe}
+              setFeedMode={setEditInVibe}
+              onProposal={setProposal}
+            />
           </Suspense>
         ) : null}
         {view === "network" ? (

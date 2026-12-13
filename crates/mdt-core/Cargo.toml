@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+mdt-algo.workspace = true
 anyhow.workspace = true
 base64 = "0.22"
 serde.workspace = true

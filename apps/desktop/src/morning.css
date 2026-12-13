@@ -1,0 +1,125 @@
+.feed-tabs[data-morning="true"] > div:not(.find)::before {
+  translate: 176px;
+}
+.morning-bar,
+.morning-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.morning-bar {
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.morning-bar small {
+  margin-right: auto;
+}
+.morning-bar small,
+.morning-editor small,
+.morning-why {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.55;
+}
+.morning-why {
+  margin: 6px 0;
+}
+.morning-why summary,
+.morning-editor summary {
+  cursor: pointer;
+}
+.morning-editor,
+.morning-results {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.morning-editor {
+  padding: 16px;
+  font-size: 14px;
+}
+.morning-editor p {
+  margin: 0;
+}
+.morning-editor textarea,
+.morning-editor pre {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--muted);
+  color: inherit;
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+  overflow: auto;
+  max-height: 34vh;
+}
+.morning-editor textarea {
+  height: 220px;
+  resize: vertical;
+}
+.morning-editor [role="alert"] {
+  color: var(--destructive);
+}
+.morning-results {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.morning-change {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.morning-change small {
+  display: block;
+}
+@media (max-width: 600px) {
+  .feed-tabs:has([value="morning"]),
+  .feed-tabs:has(.morning-tab) {
+    flex-wrap: wrap;
+  }
+  .feed-tabs [data-slot="segmented-control-item"].morning-tab {
+    width: 86px;
+  }
+}
+.morning-editor fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.morning-rules {
+  background: var(--muted);
+  padding: 12px;
+  border-radius: 10px;
+  display: grid;
+  gap: 8px;
+}
+.morning-rule,
+.morning-rules label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.morning-rules label {
+  flex: 1;
+  justify-content: space-between;
+}
+.morning-rules input {
+  background: var(--background);
+  border: 1px solid var(--border);
+  color: inherit;
+  padding: 6px 8px;
+  border-radius: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.morning-rules input[type="number"] {
+  max-width: 80px;
+  font-variant-numeric: tabular-nums;
+}
