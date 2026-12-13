@@ -45,10 +45,10 @@ fn head(html: &str, base: &Url) -> Preview {
                     }
                 }
                 "title" => {
-                    if let Some(n) = node.children.borrow().first() {
-                        if let NodeData::Text { contents } = &n.data {
-                            fields.insert("title".into(), contents.borrow().to_string());
-                        }
+                    if let Some(n) = node.children.borrow().first()
+                        && let NodeData::Text { contents } = &n.data
+                    {
+                        fields.insert("title".into(), contents.borrow().to_string());
                     }
                 }
                 "link"
