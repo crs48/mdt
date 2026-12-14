@@ -54,14 +54,28 @@ import {
 } from "./vibe-client";
 import { feedPrompt, pretty, type Proposal, type Recipe } from "./Morning";
 import type { Post } from "./types";
-import PostFromChat, { type Writing } from "./PostFromChat";
-import Feedback, {
+import {
+  postText,
+  postPrompts,
+  type Transfer,
+  type Writing,
+} from "./PostFromChat";
+import {
   feedbackRequest,
-  addNote,
+  feedbackTag,
+  publicBody,
+  publishFeedback,
+  feedbackPrompts,
   scrub,
   type Report,
   type FeedbackContext,
 } from "./Feedback";
+import {
+  Choices,
+  Suggestions,
+  readElements,
+  type Elements,
+} from "./ChatElements";
 import "./dock.css";
 
 type Crumb = {
@@ -71,10 +85,17 @@ type Crumb = {
   label: string;
   ids?: string[];
 };
-type Session = Conversation & {
+type Turn = Message & {
+  local?: boolean;
+  preview?: string;
+  elements?: Elements;
+};
+const regular = (messages: Turn[]) => messages.filter((m) => !m.local);
+type Session = Omit<Conversation, "messages"> & {
+  messages: Turn[];
   report?: Report;
   previousPrompt?: string;
-  postIndex?: number;
+  transfer?: Transfer;
   target?: string | null;
   context: Crumb[];
   prompt: string;
@@ -395,7 +416,20 @@ export default function Vibe({
               });
             if (scene?.scope?.includes("rules"))
               attached.push({ kind: "rules", label: "Morning rules" });
-            return { ...t, scene, prompt: "", context: attached, manual: true };
+            return {
+              ...t,
+              messages: t.messages.map((m) => {
+                const elements =
+                  m.role === "assistant" ? readElements(m.content) : undefined;
+                return elements
+                  ? { ...m, content: visibleAnswer(m.content), elements }
+                  : m;
+              }),
+              scene,
+              prompt: "",
+              context: attached,
+              manual: true,
+            };
           }),
         );
       })
@@ -419,7 +453,7 @@ export default function Vibe({
   }, [!!snapshot, focus]);
   const saved = JSON.stringify(
     sessions
-      .filter((t) => t.messages.length || t.code || t.manual)
+      .filter((t) => regular(t.messages).length || t.code || t.manual)
       .map(({ id, name, messages, code, scene, context }) => ({
         location: scene
           ? JSON.stringify({
@@ -439,7 +473,23 @@ export default function Vibe({
           : "",
         id,
         name,
-        messages: messages.filter((m) => m.content).slice(-80),
+        messages: regular(messages)
+          .filter((m) => m.content)
+          .slice(-80)
+          .map(({ role, content, attribution, elements }) => {
+            const encoded = elements
+              ? content + "\n```mdt-ui\n" + JSON.stringify(elements) + "\n```"
+              : content;
+            return {
+              role,
+              content:
+                encoded.length !== content.length &&
+                new TextEncoder().encode(encoded).length <= 65536
+                  ? encoded
+                  : content,
+              attribution,
+            };
+          }),
         code,
       })),
   );
@@ -475,24 +525,6 @@ export default function Vibe({
     const el = chatLog.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [viewing, current?.messages, current?.report, mode]);
-  useLayoutEffect(() => {
-    // Keep keyboard shortcuts local when an inline action replaces its button.
-    if (mode === "chat" && current?.report && !current.report.busy && !mobile) {
-      const field = input.current;
-      if (
-        field &&
-        !field.closest(".vd-panel")?.contains(document.activeElement)
-      ) {
-        field.focus({ preventScroll: true });
-      }
-    }
-  }, [
-    current?.report?.phase,
-    current?.report?.editing,
-    current?.report?.busy,
-    mode,
-    mobile,
-  ]);
   const configure = (patch: Partial<Config>) =>
     setSnapshot((v) => (v ? { ...v, config: { ...v.config, ...patch } } : v));
   function stopTitle(id: string) {
@@ -509,7 +541,7 @@ export default function Vibe({
     const source =
       first ??
       JSON.stringify({
-        conversation: t.messages
+        conversation: regular(t.messages)
           .slice(-6)
           .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) })),
         context: t.context.map((c) => c.label),
@@ -546,58 +578,344 @@ export default function Vibe({
       }
     }
   }
-  function beginFeedback(t: Session, text?: string) {
-    if (t.busy || t.report?.busy) return;
-    const note = scrub(
-      (text ?? "").replace(/^\/feedback\s*/i, ""),
-      feedback.names,
-    );
-    follow.current = true;
-    patch(t.id, {
-      previousPrompt: t.report
-        ? t.previousPrompt
-        : text === undefined
-          ? t.prompt
-          : "",
-      report: addNote(feedback.area, note, t.report),
-      prompt: "",
-      postIndex: undefined,
-    });
-    input.current?.focus();
+  function suggestions(t: Session): string[] {
+    if (t.busy || t.prompt.trim()) return [];
+    if (t.report) return feedbackPrompts(t.report, modelName, !disabled);
+    if (t.transfer) return postPrompts(t.transfer, writing);
+    if (disabled) return ["Give feedback"];
+    const last = regular(t.messages).at(-1);
+    if (last?.role === "assistant" && last.content) {
+      const choices = last.elements?.choices ?? [];
+      return [
+        ...choices.map((_, i) => "Use option " + (i + 1)),
+        writing.target?.startsWith("quote:")
+          ? "Use in quote"
+          : writing.target
+            ? "Use in reply"
+            : "Use as post",
+        ...(last.elements?.suggestions ?? []),
+        "Make it shorter",
+        "More casual",
+        "Give feedback",
+      ];
+    }
+    if (t.target !== undefined)
+      return t.target
+        ? ["Draft a reply", "Help me find the right tone"]
+        : ["Draft a post", "Help me brainstorm"];
+    const has = (kind: Crumb["kind"]) => t.context.some((c) => c.kind === kind);
+    return [
+      ...(has("rules") ? ["Explain my feed"] : []),
+      "Draft a post",
+      "Give feedback",
+      ...(has("post") ? ["Draft a reply"] : []),
+      ...(has("page") ? ["Show photo posts", "Find common themes"] : []),
+      "Build a timeline",
+    ];
   }
-  function endFeedback(t: Session) {
-    if (t.report?.busy) return;
-    patch(t.id, {
-      report: undefined,
-      prompt: t.previousPrompt ?? "",
-      previousPrompt: undefined,
-    });
-    input.current?.focus();
-  }
-  function suggest(t: Session, prompt: string) {
-    patch(t.id, { prompt });
-    input.current?.focus();
-  }
-  async function send(t: Session) {
-    const q = t.prompt.trim();
-    follow.current = true;
+
+  // Only a person submitting a message can run these actions. Model output
+  // can propose text, never invoke a privileged action or supply its payload.
+  async function send(t: Session, suggestion?: string) {
+    const q = (suggestion ?? t.prompt).trim();
     if (!snapshot || !q || t.busy || controllers.current.has(t.id)) return;
-    if (t.report || feedbackRequest(q)) {
-      beginFeedback(t, q);
+    follow.current = true;
+    input.current?.focus({ preventScroll: true });
+    const r = t.report;
+    const safe =
+      r || feedbackRequest(q) || t.transfer?.editing === "history"
+        ? scrub(q, feedback.names)
+        : q;
+    const local = (
+      content: string,
+      changes: Partial<Session> = {},
+      preview?: string,
+    ) => {
+      const pair: Turn[] = [
+        { role: "user", content: safe, local: true },
+        { role: "assistant", content, local: true, preview },
+      ];
+      patch(t.id, {
+        messages: [...t.messages, ...pair],
+        prompt: "",
+        busy: false,
+        ...changes,
+      });
+    };
+    if (r || feedbackRequest(q)) {
+      const state: Report = r ?? {
+        area: feedback.area,
+        text: "",
+        phase: "start",
+      };
+      const respond = (
+        content: string,
+        changes: Partial<Report> = {},
+        preview?: string,
+      ) => {
+        local(
+          content,
+          {
+            report: { ...state, ...changes },
+            transfer: undefined,
+            previousPrompt: r ? t.previousPrompt : suggestion ? t.prompt : "",
+          },
+          preview,
+        );
+      };
+      if (
+        r &&
+        (q === "End feedback" ||
+          q === "Back to chat" ||
+          (q === "Show feedback" && r.phase === "done"))
+      ) {
+        local(
+          r.phase === "done"
+            ? "Your feedback is on MDT. We can pick up where we left off."
+            : "I’ve left feedback out of our regular conversation.",
+          {
+            report: undefined,
+            previousPrompt: undefined,
+            prompt: t.previousPrompt ?? "",
+          },
+        );
+        if (q === "Show feedback") {
+          select("");
+          feedback.openChannel(feedbackTag);
+        }
+        return;
+      }
+      if (state.phase === "done") {
+        respond(
+          "Your feedback was already posted. Choose Back to chat to continue.",
+        );
+        return;
+      }
+      if (q === "Publish publicly") {
+        if (!r || r.phase !== "confirmed" || !r.request) {
+          respond("Review the post and check for private details first.");
+          return;
+        }
+        local("Posting to MDT…", { busy: true });
+        try {
+          await publishFeedback(r.request);
+          respond(
+            "Posted to #" +
+              feedbackTag +
+              " under your MDT identity. It’s saved locally and ready to share.",
+            { phase: "done" },
+          );
+          feedback.refresh();
+        } catch {
+          respond(
+            "I couldn’t confirm publication. Retry the same post to avoid duplicates.",
+          );
+        }
+        return;
+      }
+      if (q === "I checked for private details" && r?.phase === "review") {
+        respond(
+          "Ready to publish this exact version publicly as " +
+            feedback.author +
+            "?",
+          { phase: "confirmed" },
+        );
+        return;
+      }
+      if (q === "Review post" && r?.text) {
+        const body = publicBody(r);
+        respond(
+          "Here’s the public post. It will be signed as " +
+            feedback.author +
+            ". Check for private details. Copies may persist.",
+          {
+            phase: "review",
+            request:
+              r.request?.body === body ? r.request : { body, key: uid() },
+          },
+          body,
+        );
+        return;
+      }
+      if (q === "Edit feedback" && r?.text) {
+        respond("What should the new version say? Send the replacement here.", {
+          phase: "edit",
+        });
+        return;
+      }
+      if (q === "Keep my wording" && r?.phase === "edit") {
+        respond("I kept your previous version.", { phase: "notes" }, r.text);
+        return;
+      }
+      const intro =
+        state.phase === "start" &&
+        /^(?:give feedback|report a bug|suggest a feature|\/feedback)[.!]?$/i.test(
+          q,
+        );
+      const draft = r?.phase === "notes" && q === "Send to " + modelName;
+      const shorter = r?.phase === "draft" && q === "Make it shorter";
+      if (intro || draft || shorter) {
+        const fallback =
+          q === "Report a bug"
+            ? "What did you do, and what happened instead of what you expected?"
+            : q === "Suggest a feature"
+              ? "What would you like to do in MDT, and what would it help with?"
+              : "What could work better in MDT?";
+        if (disabled) {
+          respond(fallback);
+          return;
+        }
+        const id = uid();
+        local("Thinking…", {
+          busy: true,
+          report: state,
+          previousPrompt: r ? t.previousPrompt : suggestion ? t.prompt : "",
+        });
+        try {
+          const answer = await invoke<string>("vibe_feedback", {
+            id,
+            provider: snapshot.config.provider,
+            notes: intro ? safe : state.text,
+            task: intro ? "question" : shorter ? "shorten" : "draft",
+          });
+          if (answer.length > 12000) throw Error();
+          const text = scrub(answer, feedback.names);
+          if (!text || text.length > 6000) throw Error();
+          if (intro) respond(text);
+          else
+            respond(
+              "Here’s a draft. What would you change?",
+              { text, phase: "draft" },
+              text,
+            );
+        } catch {
+          respond(
+            intro
+              ? fallback
+              : "I couldn’t draft that. Try again or review your own wording.",
+          );
+        }
+        return;
+      }
+      const note = safe.replace(/^\/feedback\s*/i, "");
+      const text =
+        state.phase === "edit"
+          ? note
+          : [state.text, note].filter(Boolean).join("\n\n");
+      if (!text || text.length > 6000) {
+        respond("Please send a shorter note, up to 6,000 characters in total.");
+        return;
+      }
+      respond(
+        "I removed recognizable personal details locally. Check for anything I missed." +
+          (disabled
+            ? ""
+            : " Only these notes will go to " +
+              modelName +
+              " if you choose to send them."),
+        { text, phase: "notes" },
+        state.text && state.phase !== "edit" ? text : undefined,
+      );
       return;
     }
-    patch(t.id, { postIndex: undefined });
+    const messages = regular(t.messages);
+    const index = messages.length - 1;
+    const answer = messages[index];
+    const option = q.match(/^Use option ([123])$/);
+    const chosen = option
+      ? answer?.elements?.choices[Number(option[1]) - 1]
+      : undefined;
+    const use =
+      answer?.role === "assistant" &&
+      answer.content &&
+      (chosen || ["Use as post", "Use in reply", "Use in quote"].includes(q));
+    if (
+      use ||
+      (t.transfer && postPrompts(t.transfer, writing).includes(q)) ||
+      t.transfer?.editing
+    ) {
+      const p: Transfer = use
+        ? { index, draft: chosen?.text, target: writing.target }
+        : { ...t.transfer! };
+      if (
+        p.target !== writing.target ||
+        (t.target !== undefined && t.target !== writing.target)
+      ) {
+        local("Reopen the original composer to use this draft.", {
+          transfer: undefined,
+        });
+        return;
+      }
+      if (p.editing) {
+        if (q !== "Keep my wording")
+          p[p.editing] = p.editing === "history" ? scrub(q, feedback.names) : q;
+        p.editing = undefined;
+      } else if (q === "Keep chatting") {
+        local("I left your editor unchanged. What should we try next?", {
+          transfer: undefined,
+        });
+        return;
+      } else if (q === "Edit wording" || q === "Edit chat history") {
+        p.editing = q === "Edit wording" ? "draft" : "history";
+        local(
+          "Send the replacement " +
+            (p.editing === "history" ? "excerpt" : "wording") +
+            " here. I’ll show the updated draft.",
+          { transfer: p },
+        );
+        return;
+      } else if (q === "Credit the model" || q === "Remove credit")
+        p.credit = q === "Credit the model";
+      else if (q === "Include chat history" || q === "Remove chat history")
+        p.share = q === "Include chat history";
+      else if (q === "Replace current draft" || q === "Append to draft")
+        p.replace = q === "Replace current draft";
+      const { result } = postText(p, messages, feedback.names, writing);
+      if (q === "Continue in editor" && !t.transfer?.editing) {
+        if (writing.blocked) {
+          local("Open an individual post or reply editor first.");
+          return;
+        }
+        if (t.transfer?.preview === result) {
+          writing.insert(result);
+          local(
+            "I moved the draft into your editor. You can still change it before publishing.",
+            { transfer: undefined },
+          );
+          select("");
+          return;
+        }
+      }
+      p.preview = result;
+      local(
+        (p.share
+          ? "Review the conversation excerpt for private details. "
+          : "") +
+          (writing.current && !p.replace
+            ? "I’ll append this to your existing draft."
+            : "Here’s what will go into the editor."),
+        { transfer: p },
+        result,
+      );
+      return;
+    }
+    if (disabled) {
+      local("Choose a model in settings to continue.");
+      return;
+    }
+    patch(t.id, { transfer: undefined });
     const id = t.id,
       job = new AbortController();
     controllers.current.set(id, job);
     const user: Message = { role: "user", content: q };
-    const history = [...t.messages, user].slice(-79);
+    const history = [...t.messages, user].slice(-239);
+    let elements: Elements | undefined;
     let attribution: Attribution | undefined;
-    const append = (content: string): Message[] => [
+    const append = (content: string): Turn[] => [
       ...history,
-      { role: "assistant", content, attribution },
+      { role: "assistant", content, attribution, elements },
     ];
-    const naming = !t.messages.length && !t.manual;
+    const naming = !messages.length && !t.manual;
     patch(id, {
       messages: append(""),
       prompt: "",
@@ -666,6 +984,9 @@ export default function Vibe({
         return [];
       });
       const content = [
+        q === "Draft a post"
+          ? "Ask what I want to write about in one short question before drafting."
+          : "",
         t.target !== undefined
           ? "Help compose a Markdown " +
             (t.target?.startsWith("quote:")
@@ -695,7 +1016,17 @@ export default function Vibe({
         .join("\n\n");
       const answer = await chat(
         snapshot,
-        [...history.slice(-30, -1), { role: "user", content }],
+        [
+          ...messages.slice(-29).map((m) => ({
+            role: m.role,
+            content:
+              m.content +
+              (m.elements?.choices.length
+                ? "\n" + JSON.stringify(m.elements.choices)
+                : ""),
+          })),
+          { role: "user", content },
+        ],
         job.signal,
         (text) => {
           if (job.signal.aborted) return;
@@ -733,6 +1064,9 @@ export default function Vibe({
         (credit) => {
           attribution = credit;
         },
+        (value) => {
+          elements = value;
+        },
       );
       if (job.signal.aborted) return;
       const draft =
@@ -752,11 +1086,18 @@ export default function Vibe({
       if (canFind || canEdit)
         preview({ ...scene, search: query ?? scene.search }, false);
       finished = true;
-      const html = extractView(answer);
+      elements = readElements(answer) ?? elements;
+      const html = extractView(visibleAnswer(answer));
       patch(id, {
         messages: append(
           visibleAnswer(answer) ||
-            (draft ? "Review the changes in your feed." : "Feed updated."),
+            (elements?.choices.length
+              ? "Which version do you prefer?"
+              : draft
+                ? "Review the changes in your feed."
+                : query !== undefined
+                  ? "Feed updated."
+                  : "What would you like to do next?"),
         ),
         unread: active.current !== id,
         ...(html ? { code: html } : {}),
@@ -767,7 +1108,15 @@ export default function Vibe({
         patch(id, (t) => ({
           error: String(e),
           prompt: t.prompt || q,
-          messages: t.messages,
+          messages: [
+            ...t.messages.slice(0, -1),
+            {
+              role: "assistant",
+              local: true,
+              content:
+                "I couldn’t finish that response. Try sending the message again.",
+            },
+          ],
         }));
       }
     } finally {
@@ -834,6 +1183,8 @@ export default function Vibe({
         ? "Claude"
         : "Codex";
   const disabled = !config || (config.provider === "local" && !config.model);
+  const modelName =
+    config?.provider === "local" ? "your local model" : provider;
   const icon = (
     name: string,
     child: React.ReactNode,
@@ -889,9 +1240,8 @@ export default function Vibe({
           e.preventDefault();
           if (menu) setMenu(false);
           else if (mode !== "chat") show("chat");
-          else if (t?.report) endFeedback(t);
-          else if (t?.postIndex !== undefined)
-            patch(t.id, { postIndex: undefined });
+          else if (t?.report) void send(t, "End feedback");
+          else if (t?.transfer) void send(t, "Keep chatting");
           else select("");
         }
       }}
@@ -986,7 +1336,7 @@ export default function Vibe({
               <button
                 onClick={() => {
                   setMenu(false);
-                  if (!t.report) beginFeedback(t);
+                  if (!t.report) void send(t, "Give feedback");
                 }}
               >
                 <MessagesSquare /> Give feedback
@@ -1267,8 +1617,8 @@ export default function Vibe({
                 {t.report ? (
                   <button
                     aria-label="End feedback"
-                    disabled={!!t.report.busy}
-                    onClick={() => endFeedback(t)}
+                    disabled={t.busy}
+                    onClick={() => void send(t, "End feedback")}
                   >
                     <MessagesSquare /> Feedback <X />
                   </button>
@@ -1352,115 +1702,21 @@ export default function Vibe({
                             provider +
                             "."}
                     </p>
-                    {t.target === undefined && (
-                      <button
-                        onClick={() => {
-                          patch(t.id, {
-                            prompt:
-                              "Draft a Markdown post about … Return only the post.",
-                          });
-                          requestAnimationFrame(() => {
-                            const field = input.current;
-                            if (!field) return;
-                            field.focus();
-                            const at = field.value.indexOf("…");
-                            if (at >= 0) field.setSelectionRange(at, at + 1);
-                          });
-                        }}
-                      >
-                        Draft a post
-                      </button>
-                    )}
-                    {t.target !== undefined && (
-                      <p>
-                        Describe your idea or paste rough notes. You can refine
-                        the result here before moving it to the editor.
-                      </p>
-                    )}
-                    {t.target === undefined && (
-                      <button
-                        onClick={() => {
-                          beginFeedback(t);
-                        }}
-                      >
-                        Give feedback
-                      </button>
-                    )}
-                    {disabled ? (
+                    {disabled && (
                       <button onClick={() => show("settings")}>
                         Choose a model
                       </button>
-                    ) : t.target !== undefined ? null : (
-                      <>
-                        {t.context.some(
-                          (c) => c.kind === "page" && c.count,
-                        ) && (
-                          <button
-                            onClick={() =>
-                              void send({
-                                ...t,
-                                prompt: "Show posts with photos",
-                              })
-                            }
-                          >
-                            Show photo posts
-                          </button>
-                        )}
-                        {t.context.some((c) => c.kind === "post") && (
-                          <button
-                            onClick={() =>
-                              patch(t.id, {
-                                prompt:
-                                  "Help me draft a thoughtful reply to the selected post.",
-                              })
-                            }
-                          >
-                            Draft a reply
-                          </button>
-                        )}
-                        {t.context.some(
-                          (c) => c.kind === "page" && c.count,
-                        ) && (
-                          <button
-                            onClick={() =>
-                              patch(t.id, {
-                                prompt:
-                                  "What themes connect the posts in this feed sample?",
-                              })
-                            }
-                          >
-                            Find common themes
-                          </button>
-                        )}
-                        {t.context.some((c) => c.kind === "rules") && (
-                          <button
-                            onClick={() =>
-                              patch(t.id, {
-                                prompt:
-                                  "Explain how my Morning feed is ranked.",
-                              })
-                            }
-                          >
-                            Explain my feed
-                          </button>
-                        )}
-                        <button
-                          onClick={() =>
-                            patch(t.id, {
-                              prompt:
-                                "Build an HTML timeline of my posts using window.mdt.search with pagination.",
-                            })
-                          }
-                        >
-                          Build a timeline
-                        </button>
-                      </>
                     )}
                   </div>
                 ) : (
                   t.messages.map((m, i) => (
                     <article key={i} data-speaker={m.role}>
-                      {m.role === "user" ? (
+                      {m.local ? (
+                        <>
+                          <span className="vd-local">{m.content}</span>
+                          {m.preview && <pre>{m.preview}</pre>}
+                        </>
+                      ) : m.role === "user" ? (
                         m.content
                       ) : (
                         <Markdown
@@ -1483,111 +1739,11 @@ export default function Vibe({
                           {m.content || "Thinking…"}
                         </Markdown>
                       )}
-                      {m.role === "assistant" &&
-                        m.content &&
-                        !t.busy &&
-                        !t.report && (
-                          <>
-                            <div className="vd-suggestions">
-                              <button
-                                aria-expanded={t.postIndex === i}
-                                onClick={(e) => {
-                                  patch(t.id, {
-                                    postIndex:
-                                      t.postIndex === i ? undefined : i,
-                                  });
-                                  const el = e.currentTarget;
-                                  requestAnimationFrame(() =>
-                                    el.scrollIntoView({ block: "start" }),
-                                  );
-                                }}
-                              >
-                                {t.postIndex === i
-                                  ? "Hide options"
-                                  : writing.target?.startsWith("quote:")
-                                    ? "Use in quote"
-                                    : writing.target
-                                      ? "Use in reply"
-                                      : "Use as post"}
-                              </button>
-                              {i === t.messages.length - 1 && !t.prompt && (
-                                <>
-                                  <button
-                                    onClick={() =>
-                                      suggest(
-                                        t,
-                                        "Make it shorter while keeping my main point.",
-                                      )
-                                    }
-                                  >
-                                    Shorter
-                                  </button>
-                                  <button
-                                    onClick={() =>
-                                      suggest(
-                                        t,
-                                        "Make it sound more conversational.",
-                                      )
-                                    }
-                                  >
-                                    More casual
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                            {t.postIndex === i && (
-                              <PostFromChat
-                                key={t.id}
-                                messages={t.messages}
-                                index={i}
-                                names={feedback.names}
-                                writing={writing}
-                                target={t.target}
-                                close={() => {
-                                  patch(t.id, { postIndex: undefined });
-                                  select("");
-                                }}
-                              />
-                            )}
-                          </>
-                        )}
+                      {!!m.elements?.choices.length && (
+                        <Choices choices={m.elements.choices} />
+                      )}
                     </article>
                   ))
-                )}
-                {t.report && (
-                  <Feedback
-                    {...feedback}
-                    report={t.report}
-                    provider={config.provider}
-                    enabled={!disabled}
-                    pending={!!t.prompt.trim()}
-                    update={(changes) => {
-                      follow.current = true;
-                      patch(t.id, (session) =>
-                        session.report
-                          ? { report: { ...session.report, ...changes } }
-                          : {},
-                      );
-                    }}
-                    edit={() => {
-                      patch(t.id, {
-                        prompt: t.report!.text,
-                        report: {
-                          ...t.report!,
-                          phase: "notes",
-                          editing: true,
-                          error: "",
-                          confirmed: false,
-                        },
-                      });
-                      input.current?.focus();
-                    }}
-                    suggest={(text) => suggest(t, text)}
-                    openChannel={(channel) => {
-                      select("");
-                      feedback.openChannel(channel);
-                    }}
-                  />
                 )}
                 {!t.report && t.scene?.draft && (
                   <button
@@ -1603,20 +1759,22 @@ export default function Vibe({
                   <button onClick={() => show("view")}>Open HTML draft</button>
                 )}
               </div>
+              <Suggestions
+                items={suggestions(t)}
+                send={(message) => void send(t, message)}
+              />
               <div className="vd-compose">
                 <textarea
                   ref={input}
                   aria-label="Message to AI"
                   rows={2}
                   value={t.prompt}
-                  disabled={!!t.report?.busy || t.report?.phase === "done"}
-                  maxLength={
-                    t.report ? Math.max(6000, t.report.text.length) : 9000
-                  }
+                  disabled={!!t.report && !!t.busy}
+                  maxLength={t.report ? 6000 : 9000}
                   placeholder={
                     t.report
-                      ? t.report.phase === "done"
-                        ? "Feedback sent"
+                      ? t.report.phase === "edit"
+                        ? "Send replacement text…"
                         : t.report.text
                           ? "Add a detail…"
                           : "What happened?"
@@ -1647,14 +1805,7 @@ export default function Vibe({
                     {provider}
                     <ChevronDown />
                   </button>
-                  {t.report ? (
-                    <button
-                      disabled={!!t.report.busy}
-                      onClick={() => endFeedback(t)}
-                    >
-                      {t.report.phase === "done" ? "Back to chat" : "Cancel"}
-                    </button>
-                  ) : (
+                  {!t.report && (
                     <>
                       {icon(
                         t.context.some((c) => c.kind === "library")
@@ -1675,7 +1826,7 @@ export default function Vibe({
                       )}
                     </>
                   )}
-                  {t.busy
+                  {t.busy && !t.report
                     ? icon("Stop response", <StopCircle />, () => {
                         controllers.current.get(t.id)?.abort();
                         patch(t.id, {
@@ -1686,7 +1837,7 @@ export default function Vibe({
                         "Send",
                         <ArrowUp />,
                         () => void send(t),
-                        !!t.report?.busy ||
+                        !!t.busy ||
                           (!t.report &&
                             disabled &&
                             !feedbackRequest(t.prompt)) ||
@@ -1732,27 +1883,31 @@ export default function Vibe({
               if (el) el.scrollTop = el.scrollHeight;
             }}
           >
-            {peek.messages.length ? (
-              peek.messages.slice(-6).map((m, i) => (
-                <article key={i} data-speaker={m.role}>
-                  <Markdown
-                    allowedElements={[
-                      "p",
-                      "strong",
-                      "em",
-                      "code",
-                      "li",
-                      "ul",
-                      "pre",
-                    ]}
-                    unwrapDisallowed
-                  >
-                    {m.content || "Thinking…"}
-                  </Markdown>
-                </article>
-              ))
+            {regular(peek.messages).length ? (
+              regular(peek.messages)
+                .slice(-6)
+                .map((m, i) => (
+                  <article key={i} data-speaker={m.role}>
+                    <Markdown
+                      allowedElements={[
+                        "p",
+                        "strong",
+                        "em",
+                        "code",
+                        "li",
+                        "ul",
+                        "pre",
+                      ]}
+                      unwrapDisallowed
+                    >
+                      {m.content || "Thinking…"}
+                    </Markdown>
+                  </article>
+                ))
             ) : (
-              <p>{peek.prompt || "No messages yet"}</p>
+              <p>
+                {peek.report ? "Feedback" : peek.prompt || "No messages yet"}
+              </p>
             )}
           </div>
           <button>

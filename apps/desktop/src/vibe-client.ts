@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { ToolLoopAgent, isStepCount, tool } from "ai";
+import { elementsSchema, type Elements } from "./ChatElements";
 import { z } from "zod";
 export type Config = {
   provider: "local" | "claude" | "codex";
@@ -116,6 +117,7 @@ export async function chat(
   onView: (html: string) => void,
   library = false,
   onAttribution?: (credit: Attribution) => void,
+  onElements?: (elements: Elements) => void,
 ) {
   const { config } = snapshot;
   messages = messages.map(({ role, content }) => ({ role, content }));
@@ -196,10 +198,27 @@ export async function chat(
       },
     }),
   };
+  const presentation = onElements
+    ? {
+        present_options: tool({
+          description:
+            "Show up to three follow-up messages or alternative drafts alongside your answer. Continue with a short text reply.",
+          inputSchema: elementsSchema,
+          execute: async (elements) => {
+            onElements(elements);
+            return { shown: true };
+          },
+        }),
+      }
+    : undefined;
   const agent = new ToolLoopAgent({
     model: provider(config.model),
     instructions: snapshot.instructions,
-    tools: config.tools && library ? tools : undefined,
+    tools: config.tools
+      ? library
+        ? { ...tools, ...presentation }
+        : presentation
+      : undefined,
     stopWhen: isStepCount(6),
     maxOutputTokens: 4096,
     maxRetries: 0,

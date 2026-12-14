@@ -1,6 +1,5 @@
-import { useState } from "react";
 import type { Message, Attribution } from "./vibe-client";
-import { Button } from "./components/ui";
+
 import { scrub } from "./Feedback";
 
 export type Writing = {
@@ -30,45 +29,57 @@ function creditFor(info?: Attribution) {
   );
 }
 
-export default function PostFromChat({
-  messages,
-  index,
-  names,
-  writing,
-  target,
-  close,
-}: {
-  messages: Message[];
+export type Transfer = {
   index: number;
-  names: string[];
-  writing: Writing;
-  target?: string | null;
-  close: () => void;
-}) {
-  const answer = messages[index];
-  const [draft, edit] = useState(answer.content);
-  const [credit, setCredit] = useState(false);
-  const [share, setShare] = useState(false);
-  const [replace, setReplace] = useState(false);
-  // Match the visible turns used for this answer. Never attach system instructions,
-  // source posts, private imports, tool calls, or turns after the chosen reply.
-  const [history, setHistory] = useState(() =>
+  target: string | null;
+  preview?: string;
+  credit?: boolean;
+  share?: boolean;
+  replace?: boolean;
+  editing?: "draft" | "history";
+  draft?: string;
+  history?: string;
+};
+export function postPrompts(p: Transfer, writing: Writing) {
+  if (p.editing) return ["Keep my wording"];
+  return [
+    "Continue in editor",
+    p.credit ? "Remove credit" : "Credit the model",
+    ...(p.index > 0
+      ? [p.share ? "Remove chat history" : "Include chat history"]
+      : []),
+    ...(writing.current
+      ? [p.replace ? "Append to draft" : "Replace current draft"]
+      : []),
+    "Edit wording",
+    ...(p.share ? ["Edit chat history"] : []),
+    "Keep chatting",
+  ];
+}
+export function postText(
+  p: Transfer,
+  messages: Message[],
+  names: string[],
+  writing: Writing,
+) {
+  const answer = messages[p.index];
+  const draft = p.draft ?? answer.content;
+  const history =
+    p.history ??
     messages
-      .slice(Math.max(0, index - 30), index)
+      .slice(Math.max(0, p.index - 30), p.index)
       .map(
         (m) =>
           (m.role === "user" ? "Me" : "Vibe") + ": " + scrub(m.content, names),
       )
-      .join("\n\n"),
-  );
-  const label = creditFor(answer.attribution);
-  const transcript = share ? scrub(history, names) : "";
-  const addition = [
+      .join("\n\n");
+  const result = [
+    p.replace ? "" : writing.current,
     draft.trim(),
-    credit ? "Assisted by " + label : "",
-    transcript
+    p.credit ? "Assisted by " + creditFor(answer.attribution) : "",
+    p.share
       ? "Conversation excerpt\n\n" +
-        transcript
+        scrub(history, names)
           .split("\n")
           .map((line) => "> " + line)
           .join("\n")
@@ -76,83 +87,5 @@ export default function PostFromChat({
   ]
     .filter(Boolean)
     .join("\n\n");
-  const result =
-    writing.current && !replace
-      ? writing.current + "\n\n" + addition
-      : addition;
-  const mismatch = target !== undefined && target !== writing.target;
-  return (
-    <div className="vd-post">
-      <details>
-        <summary>Edit wording</summary>
-        <textarea
-          aria-label="AI draft"
-          value={draft}
-          onChange={(e) => edit(e.target.value)}
-        />
-      </details>
-      <label>
-        <input
-          type="checkbox"
-          checked={credit}
-          onChange={(e) => setCredit(e.target.checked)}
-        />{" "}
-        Credit {label}
-      </label>
-      {index > 0 && (
-        <label>
-          <input
-            type="checkbox"
-            checked={share}
-            onChange={(e) => setShare(e.target.checked)}
-          />{" "}
-          Include chat history
-        </label>
-      )}
-      {share && (
-        <>
-          <p>
-            These earlier turns will be visible to readers. Remove anything
-            private. Automatic redaction can miss details.
-          </p>
-          <textarea
-            aria-label="Shared conversation"
-            value={history}
-            onChange={(e) => setHistory(e.target.value)}
-          />
-        </>
-      )}
-      {writing.current && (
-        <label>
-          <input
-            type="checkbox"
-            checked={replace}
-            onChange={(e) => setReplace(e.target.checked)}
-          />{" "}
-          Replace current draft instead of appending
-        </label>
-      )}
-      <details open={share || credit}>
-        <summary>Final Markdown</summary>
-        <pre>{result}</pre>
-      </details>
-      {mismatch || writing.blocked ? (
-        <p role="alert">
-          {mismatch
-            ? "Reopen the original composer to use this draft."
-            : "Open an individual post or reply editor to insert this draft."}
-        </p>
-      ) : (
-        <Button
-          disabled={!draft.trim() || (share && !transcript)}
-          onClick={() => {
-            writing.insert(result);
-            close();
-          }}
-        >
-          Continue in editor
-        </Button>
-      )}
-    </div>
-  );
+  return { draft, history, result };
 }

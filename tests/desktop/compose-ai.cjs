@@ -20,6 +20,10 @@ workspace(async (_, p) => {
         const q = args.messages.at(-1).content;
         if (q.startsWith("Give this conversation")) return "Walk";
         window.ai.push(args);
+        if (q.endsWith("Draft a post"))
+          return "What would you like to write about?";
+        if (q.endsWith("Post about walking"))
+          return 'Two possible directions.\n```mdt-ui\n{"suggestions":["Try a playful tone"],"choices":[{"title":"Casual","text":"A walk sounds great."},{"title":"Specific","text":"Lake walk at ten?"}]}\n```';
         return {
           text:
             window.ai.length === 1 ? "Count me in." : "A walk sounds great.",
@@ -56,18 +60,18 @@ workspace(async (_, p) => {
   assert.match(req.messages[0].content, /invitation to take a walk/);
   assert.match(req.messages[0].content, /close the app/);
   assert.doesNotMatch(req.messages[0].content, /ferry across/);
-  await click("Shorter");
-  assert.match(await chat.inputValue(), /shorter/);
-  assert.equal(await p.evaluate(() => window.ai.length), 1);
-  await send("More specific");
-  await button("Use in reply").nth(1).click();
-  await chat.waitFor();
-  await p.locator("[role=log] .vd-post").waitFor();
-  const credit = p.getByLabel(/Credit Claude/);
-  assert.equal(await credit.isChecked(), false);
-  await credit.check();
-  await p.getByLabel("Include chat history").check();
-  const preview = await p.locator(".vd-post pre").innerText();
+  await click("Make it shorter");
+  await button("Use in reply").waitFor();
+  assert.equal(await chat.inputValue(), "");
+  assert.equal(await p.evaluate(() => window.ai.length), 2);
+  assert.match(
+    await p.evaluate(() => window.ai[1].messages.at(-1).content),
+    /Make it shorter$/,
+  );
+  await click("Use in reply");
+  await click("Credit the model");
+  await click("Include chat history");
+  const preview = await p.locator(".vd-log pre").last().innerText();
   assert.match(preview, /My own words/);
   assert.match(preview, /claude-test-2/);
   assert.match(preview, /Me: Say yes/);
@@ -76,7 +80,7 @@ workspace(async (_, p) => {
     preview,
     /example|close the app|invitation|Attached context|claude-test-1/,
   );
-  await p.getByLabel(/Replace current draft/).check();
+  await click("Replace current draft");
   await click("Continue in editor");
   assert.doesNotMatch(await editor.inputValue(), /My own words/);
   assert.match(await editor.inputValue(), /A walk sounds great/);
@@ -90,8 +94,12 @@ workspace(async (_, p) => {
   await p.waitForSelector("dialog.sheet", { state: "detached" });
   await click("New AI chat");
   await click("Draft a post");
+  await p.getByText("What would you like to write about?").waitFor();
   await send("Post about walking");
-  await click("Use as post");
+  await p.locator(".vd-choices").getByText("Lake walk at ten?").waitFor();
+  assert.equal(await button("Try a playful tone").count(), 1);
+  assert.doesNotMatch(await p.getByRole("log").innerText(), /mdt-ui/);
+  await click("Use option 1");
   await click("Continue in editor");
   await editor.waitFor();
   assert.equal(await editor.inputValue(), "A walk sounds great.");

@@ -10,20 +10,26 @@ Choose **Draft a post** in a new chat or **Ask Vibe** in the individual editor. 
 
 The removable **Thread** chip includes the target and up to seven available ancestors in reading order, with at most 2,000 characters of text per post. Private imports follow your data settings. Thread excerpts are held in memory for that chat. Removing the chip stops further attachment but earlier answers may still mention those posts.
 
-Refine the wording in chat. Suggestions such as **Shorter** fill in the message box so you can change the request before sending. Choose **Use as post** or **Use in reply** on the response you prefer. Options expand under the message. Edit it, then choose **Continue in editor**. Existing text stays in place unless you choose to replace it. You control publication, audience and cross-posting in the normal composer.
+The suggestion row sits directly above the message box. Tap a prompt to send its exact text immediately. Scroll sideways for more suggestions or type your own message. The row hides while you type. Vibe can offer several drafts. Choose **Use option 1** or **Use option 2** to preview a particular version.
 
-Two independent options add visible Markdown to your draft. Both start off.
+**Use as post** and **Use in reply** start a draft preview. **Edit wording** asks for replacement text. Use **Continue in editor** to transfer the reviewed version. Existing text stays in place unless you request **Replace current draft**. Publication, audience and cross-posting stay in the normal composer.
 
-- **Credit** names the provider and model for the selected answer when available. A requested model may be an alias. If the provider supplies no ID and none was configured, Vibe says the ID is unavailable. The credit is editable, not a verified signature from the model.
-- **Include chat history** adds an editable excerpt of up to 30 preceding visible messages used for the answer. The excerpt leaves out hidden instructions, attachments, tool results and later messages. Review the text for sensitive details before sharing. Redaction is approximate.
+Two optional requests add visible Markdown. Both start off.
+
+- **Credit the model** names the provider and model for the selected answer when available. A requested model may be an alias. If there is no ID, the credit says so. This is editable text.
+- **Include chat history** adds an excerpt of up to 30 preceding messages. **Edit chat history** lets you replace it. Hidden instructions, attached context, tool results, local confirmations and later messages stay out. Review the text before sharing. Redaction is approximate.
 
 ## Public feedback
 
-Choose **Give feedback** in a new chat or the chat title menu. Start a message with `/feedback` or “Help me report a bug” to start giving feedback in the same conversation. The Feedback chip keeps earlier messages out of your report. Select it to discard the report and resume ordinary chat. Ordinary chat messages follow the chat context settings below.
+Send **Give feedback**, start with `/feedback`, or ask “Help me report a bug.” Vibe can ask a follow-up using a generic starter prompt. The app redacts identifying details from your notes locally. **Send to** the selected model submits the reviewed notes without previous messages, attached posts or library access. **Review post** also works without a model. **Edit feedback** lets you replace your notes. Each edit resets publication consent.
 
-Use the regular message box to describe the issue or add details. Each message is redacted locally. Check the result before selecting **Send to** your chosen model. Use **Edit** to replace the notes in the same input. Feedback turns are temporary and excluded from saved chat history. The request excludes chat history, attached posts, files and library tools. **Review post** works without a model. Check both previews for details the automatic filters missed, including names, locations and identifying circumstances. Leave security vulnerabilities and secrets out of public reports.
+Check the preview, send **I checked for private details**, then **Publish publicly** to sign the post with your regular MDT identity. It includes the app version, desktop or mobile, and general screen. Leave secrets and security vulnerabilities out of public reports. Anyone can use `#mdt.sh/o/feedback`. **Show feedback** opens locally available reports. Normal sync rules apply.
 
-**Publish publicly** signs the reviewed text with your regular MDT identity. It includes the app version, desktop or mobile, and the general screen. Anyone can use the public tag `#mdt.sh/o/feedback`. Select the tag in the editor to browse locally available reports. The usual MDT sync and replication rules apply. A post does not guarantee delivery to a maintainer.
+Feedback and editor actions stay visible in this session. These temporary turns are excluded from saved chats, chat titles, shared excerpts and future model context. Vibe handles local confirmations and previews on-device. Selecting the Feedback chip ends reporting and resumes normal chat.
+
+## Model-generated UI
+
+The Vercel AI SDK tool `present_options` and a fenced `mdt-ui` JSON block for text providers share a strict schema. The renderer accepts up to three short follow-up messages and three plain-text draft choices. No scripts, executable handlers, publication commands or tool permissions can be defined by a component. Generated suggestions require a user click. Only the app can advance a feedback review and publish a confirmed version.
 
 ## Context
 

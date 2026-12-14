@@ -17,9 +17,13 @@ workspace(async (_, p) => {
           },
           workspace: { messages: [], code: "" },
         };
-      if (cmd === "vibe_save_workspace") return;
+      if (cmd === "vibe_save_workspace") {
+        window.saved = args.workspace;
+        return;
+      }
       if (cmd === "vibe_feedback" || cmd === "vibe_cli_chat") {
         window.sent.push({ cmd, args });
+        if (args.task === "question") return "What should work better?";
         return "Feed freezes on scroll. Mira Chen @someone https://private.example";
       }
       return invoke(cmd, args);
@@ -30,68 +34,59 @@ workspace(async (_, p) => {
   await p.locator(".feed>.post").first().focus();
   await click("New AI chat");
   const input = p.getByLabel("Message to AI");
-  await input.fill(
+  const log = p.getByRole("log");
+  const ask = async (text) => {
+    await input.fill(text);
+    await input.press("Enter");
+  };
+  const prompt = async (label) => {
+    const group = p.getByRole("group", { name: "Suggested messages" });
+    const el = group.getByRole("button", { name: label, exact: true });
+    await el.click();
+    await log
+      .locator("article[data-speaker=user]")
+      .filter({ hasText: label })
+      .last()
+      .waitFor();
+    assert.equal(await input.inputValue(), "");
+  };
+  await ask(
     "Help me report a bug. Scrolling freezes for Taylor Lane. me@example.com +1 (415) 555-1212 /Users/taylor/Desktop",
   );
-  await input.press("Enter");
-  await p.locator("[role=log] .vd-feedback").waitFor();
-  await input.waitFor();
-  assert.doesNotMatch(
-    await p.locator(".vd-feedback").innerText(),
-    /example.com|Taylor Lane/,
-  );
-  await click("Add expected result");
-  assert.equal(await input.inputValue(), "I expected ");
-  await input.fill("I expected the feed to scroll normally.");
-  await input.press("Enter");
-  await p.locator(".vd-feedback pre").waitFor();
+  await p.getByText("Send to Codex", { exact: true }).waitFor();
+  assert.doesNotMatch(await log.innerText(), /Taylor Lane|example.com|Users/);
+  await ask("I expected the feed to scroll normally.");
   assert.deepEqual(await p.evaluate(() => window.sent), []);
-  await click("Send to Codex");
-  const field = input;
-  await p.locator('.vd-feedback [data-speaker="assistant"]').waitFor();
+  await prompt("Send to Codex");
+  await log.locator("pre").last().filter({ hasText: "Feed freezes" }).waitFor();
   const sent = await p.evaluate(() => window.sent);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].cmd, "vibe_feedback");
-  assert.deepEqual(Object.keys(sent[0].args).sort(), [
-    "id",
-    "notes",
-    "provider",
-  ]);
+  assert.equal(sent[0].args.task, "draft");
   assert.match(sent[0].args.notes, /Scrolling freezes/);
   assert.match(sent[0].args.notes, /scroll normally/);
   assert.doesNotMatch(
     JSON.stringify(sent),
     /Taylor|Lane|Mira|example|415\)|Users|Desktop|@/i,
   );
-  assert.doesNotMatch(
-    await p.locator('.vd-feedback [data-speaker="assistant"]').innerText(),
-    /Mira|Chen|someone|private/,
-  );
-  await click("Edit");
-  await field.fill("Feed freezes on scroll. API key: verysecret");
-  await field.press("Enter");
-  await click("Review post");
-  assert.doesNotMatch(
-    await p.locator(".vd-feedback pre").innerText(),
-    /verysecret/,
-  );
-  await click("Edit");
-  await field.fill("Feed freezes on scroll. @someone");
-  await field.press("Enter");
-  await click("Review post");
-  const preview = await p.locator(".vd-feedback pre").innerText();
+  assert.doesNotMatch(await log.innerText(), /Mira|someone|private.example/);
+  await prompt("Edit feedback");
+  await ask("Feed freezes on scroll. API key: verysecret");
+  await prompt("Review post");
+  const preview = await log.locator("pre").last().innerText();
   assert.match(preview, /^#mdt\.sh\/o\/feedback\n\nFeed freezes/);
-  assert.doesNotMatch(preview, /someone|verysecret/);
-  assert.equal(await p.evaluate(() => window.requests?.length ?? 0), 0);
-  assert.ok(
-    await p.getByRole("button", { name: "Publish publicly" }).isDisabled(),
+  assert.doesNotMatch(preview, /verysecret/);
+  assert.equal(
+    await p.getByRole("button", { name: "Publish publicly" }).count(),
+    0,
   );
-  await p.getByLabel("I checked for private details").check();
+  await prompt("I checked for private details");
+  assert.equal(await p.evaluate(() => window.requests?.length ?? 0), 0);
   await p.evaluate(() => (window.fail = true));
-  await click("Publish publicly");
-  await p.locator(".vd-feedback [role=alert]").waitFor();
-  await click("Publish publicly");
-  await p.locator(".vd-feedback [role=status]").waitFor();
+  await prompt("Publish publicly");
+  await log.getByText(/couldn’t confirm publication/).waitFor();
+  await prompt("Publish publicly");
+  await log.getByText(/Posted to #mdt/).waitFor();
   const posts = await p.evaluate(() => window.requests);
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[0], posts[1]);
@@ -103,53 +98,29 @@ workspace(async (_, p) => {
     destinations: [],
     idempotencyKey: posts[0].idempotencyKey,
   });
-  await click("#mdt.sh/o/feedback ↗");
-  await p
-    .locator(".feed>.post")
-    .filter({ hasText: "Feed freezes" })
-    .first()
-    .waitFor();
-  await click("New AI chat");
-  await click("Give feedback");
-  await click("Suggest a feature");
-  assert.match(await input.inputValue(), /love to/);
-  await field.fill("Please add larger captions.");
-  await field.press("Enter");
-  await click("Review post");
-  assert.equal(await p.evaluate(() => window.sent.length), 1);
-  assert.equal(await p.evaluate(() => window.requests.length), 2);
-  await p.keyboard.press("Escape");
-  await input.waitFor();
-  await p.locator(".vd-feedback").waitFor({ state: "detached" });
-  await input.fill("A private chat about hiking.");
-  await input.press("Enter");
-  await p.getByRole("button", { name: "Shorter" }).waitFor();
+  await prompt("Back to chat");
+  await ask("A private chat about hiking.");
+  await p.getByRole("button", { name: "Make it shorter" }).waitFor();
   await input.fill("Keep this unfinished thought");
   await click("Chat options");
   await click("Give feedback");
-  await input.fill("Let me pin my favorite feeds.");
-  await input.press("Enter");
-  await p.getByRole("button", { name: "Send to Codex" }).waitFor();
-  assert.match(
-    await p.getByRole("log").innerText(),
-    /private chat about hiking/,
-  );
-  await click("Send to Codex");
-  await p.locator('.vd-feedback [data-speaker="assistant"]').waitFor();
+  await prompt("Suggest a feature");
+  await log.getByText("What should work better?").nth(1).waitFor();
+  await ask("Let me pin my favorite feeds.");
+  await prompt("Send to Codex");
+  await p.getByRole("button", { name: "Review post" }).waitFor();
   assert.equal(
     await p.evaluate(() => window.sent.at(-1).args.notes),
     "Let me pin my favorite feeds.",
   );
   await click("End feedback");
   assert.equal(await input.inputValue(), "Keep this unfinished thought");
-  await input.fill("Continue the original conversation");
-  await input.press("Enter");
-  await p.getByRole("button", { name: "Shorter" }).waitFor();
+  await ask("Continue the original conversation");
+  await p.getByRole("button", { name: "Make it shorter" }).waitFor();
   assert.doesNotMatch(
     await p.evaluate(() => JSON.stringify(window.sent.at(-1))),
-    /pin my favorite/,
+    /pin my favorite|Scrolling freezes/,
   );
-  console.log(
-    "Feedback privacy, review, retry, tag navigation and manual drafting passed",
-  );
+  assert.match(await log.innerText(), /private chat about hiking/);
+  console.log("Feedback turns, privacy, review and retry passed");
 });
