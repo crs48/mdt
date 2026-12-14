@@ -21,6 +21,7 @@ pub struct Config {
     pub endpoint: String,
     pub allow_lan: bool,
     pub model: String,
+    pub reasoning_effort: String,
     pub cli_path: String,
     pub include_private: bool,
     pub tools: bool,
@@ -32,6 +33,7 @@ impl Default for Config {
             endpoint: "http://127.0.0.1:11434/v1".into(),
             allow_lan: false,
             model: String::new(),
+            reasoning_effort: String::new(),
             cli_path: String::new(),
             include_private: false,
             tools: true,
@@ -51,6 +53,10 @@ pub struct Workspace {
 #[serde(deny_unknown_fields)]
 pub struct Conversation {
     #[serde(default)]
+    pub archived: bool,
+    #[serde(default)]
+    pub updated_at: u64,
+    #[serde(default)]
     pub location: String,
     pub id: String,
     pub name: String,
@@ -60,6 +66,10 @@ pub struct Conversation {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Message {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
     pub role: String,
     pub content: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,11 +106,86 @@ fn reported_model(event: &Value) -> Option<&str> {
         .filter(|id| !id.is_empty() && id.len() <= 256)
 }
 #[derive(Serialize)]
+pub struct CodexModel {
+    slug: String,
+    efforts: Vec<String>,
+}
+
+fn valid_effort(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+}
+
+// Only expose selectable IDs and effort names. The cache also contains provider instructions.
+fn parse_catalog(bytes: &[u8]) -> Option<Vec<CodexModel>> {
+    let catalog: Value = serde_json::from_slice(bytes).ok()?;
+    Some(
+        catalog["models"]
+            .as_array()?
+            .iter()
+            .filter(|m| m["visibility"] == "list")
+            .filter_map(|m| {
+                let slug = m["slug"].as_str()?.trim();
+                if slug.is_empty() || slug.len() > 256 || slug.starts_with('-') {
+                    return None;
+                }
+                let efforts = m["supported_reasoning_levels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|level| level["effort"].as_str())
+                    .filter(|e| valid_effort(e))
+                    .map(String::from)
+                    .collect();
+                Some(CodexModel {
+                    slug: slug.into(),
+                    efforts,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn codex_models() -> Option<Vec<CodexModel>> {
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        return None;
+    }
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))?;
+    let path = home.join("models_cache.json");
+    let metadata = path.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > 8 * 1024 * 1024 {
+        return None;
+    }
+    parse_catalog(&std::fs::read(path).ok()?)
+}
+
+fn apply_effort(command: &mut Command, provider: &str, effort: &str) -> Result<()> {
+    if effort.is_empty() {
+        return Ok(());
+    }
+    ensure!(valid_effort(effort), "Invalid reasoning effort");
+    match provider {
+        "codex" => {
+            command.args(["-c", &format!("model_reasoning_effort=\"{effort}\"")]);
+        }
+        "claude" => {
+            command.args(["--effort", effort]);
+        }
+        _ => bail!("Reasoning effort requires a CLI provider"),
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
 pub struct Snapshot {
     pub instructions: &'static str,
     pub config: Config,
     pub workspace: Workspace,
     pub claude_path: Option<String>,
+    pub codex_models: Vec<CodexModel>,
     pub codex_path: Option<String>,
 }
 #[derive(Clone, Serialize)]
@@ -208,20 +293,24 @@ impl Vibe {
                 .build()?,
         })
     }
+    fn config(&self) -> Result<Config> {
+        Ok(self
+            .config
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Config lock failed"))?
+            .clone())
+    }
     pub fn snapshot(&self) -> Result<Snapshot> {
         Ok(Snapshot {
             instructions: crate::preview::INSTRUCTIONS,
-            config: self
-                .config
-                .lock()
-                .map_err(|_| anyhow::anyhow!("Config lock failed"))?
-                .clone(),
+            config: self.config()?,
             workspace: self
                 .workspace
                 .lock()
                 .map_err(|_| anyhow::anyhow!("Workspace lock failed"))?
                 .clone(),
             claude_path: cli_path("claude"),
+            codex_models: codex_models().unwrap_or_default(),
             codex_path: cli_path("codex"),
         })
     }
@@ -238,6 +327,11 @@ impl Vibe {
         ensure!(
             config.model.len() <= 256 && config.cli_path.len() <= 4096,
             "Model configuration is too long"
+        );
+        ensure!(
+            config.reasoning_effort.is_empty()
+                || (config.provider != "local" && valid_effort(&config.reasoning_effort)),
+            "Invalid reasoning effort"
         );
         if !config.cli_path.is_empty() {
             ensure!(
@@ -263,14 +357,13 @@ impl Vibe {
                 .messages
                 .iter()
                 .all(|m| matches!(m.role.as_str(), "user" | "assistant")
+                    && m.preview
+                        .as_ref()
+                        .is_none_or(|p| m.local && p.len() <= 256 * 1024)
                     && m.content.len() <= 64 * 1024),
             "Invalid chat message"
         );
         let mut ids = std::collections::HashSet::new();
-        ensure!(
-            workspace.chats.len() <= 24,
-            "Close a chat before starting another"
-        );
         for chat in &workspace.chats {
             ensure!(
                 !chat.id.is_empty()
@@ -279,12 +372,14 @@ impl Vibe {
                     && chat.name.len() <= 256
                     && chat.location.len() <= 16384
                     && chat.code.len() <= 128 * 1024
-                    && chat.messages.len() <= 100
-                    && chat
-                        .messages
-                        .iter()
-                        .all(|m| matches!(m.role.as_str(), "user" | "assistant")
-                            && m.content.len() <= 64 * 1024),
+                    && chat.messages.iter().all(|m| matches!(
+                        m.role.as_str(),
+                        "user" | "assistant"
+                    ) && m
+                        .preview
+                        .as_ref()
+                        .is_none_or(|p| m.local && p.len() <= 256 * 1024)
+                        && m.content.len() <= 64 * 1024),
                 "Invalid Vibe conversation"
             );
         }
@@ -327,7 +422,7 @@ impl Vibe {
         }
     }
     pub async fn models(&self) -> Result<Vec<String>> {
-        let config = self.snapshot()?.config;
+        let config = self.config()?;
         let response = tokio::time::timeout(
             Duration::from_secs(8),
             self.client
@@ -371,7 +466,7 @@ impl Vibe {
                     .is_some_and(|m| !m.is_empty() && m.len() <= 256),
             "Invalid model request"
         );
-        let config = self.snapshot()?.config;
+        let config = self.config()?;
         ensure!(config.provider == "local", "Select the local API provider");
         let guard = self.start(id)?;
         let run = async {
@@ -411,7 +506,7 @@ impl Vibe {
         context: Value,
         progress: impl Fn(&'static str) + Send + Sync,
     ) -> Result<ChatReply> {
-        let config = self.snapshot()?.config;
+        let config = self.config()?;
         ensure!(
             matches!(config.provider.as_str(), "claude" | "codex"),
             "Select a CLI provider"
@@ -421,6 +516,8 @@ impl Vibe {
                 && messages
                     .iter()
                     .all(|m| matches!(m.role.as_str(), "user" | "assistant")
+                        && !m.local
+                        && m.preview.is_none()
                         && m.content.len() <= 64 * 1024),
             "Chat history is too large"
         );
@@ -602,6 +699,9 @@ impl Vibe {
             if !config.model.is_empty() {
                 command.args(["--model", &config.model]);
             }
+        }
+        apply_effort(&mut command, &config.provider, &config.reasoning_effort)?;
+        if config.provider == "codex" {
             command.arg("-");
         }
         let guard = self.start(id)?;
@@ -749,4 +849,26 @@ fn attribution_uses_provider_metadata_only() {
         Some("gpt-x")
     );
     assert_eq!(reported_model(&json!({"result":"model: fake"})), None);
+}
+
+#[test]
+fn model_catalog_and_effort_overrides() {
+    let models = parse_catalog(br#"{"models":[{"slug":"hidden","visibility":"hide"},{"slug":"gpt-6.3-astra","visibility":"list","supported_reasoning_levels":[{"effort":"medium"},{"effort":"bad=value"}]}]}"#).unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].slug, "gpt-6.3-astra");
+    assert_eq!(models[0].efforts, ["medium"]);
+    let mut cmd = Command::new("codex");
+    apply_effort(&mut cmd, "codex", "").unwrap();
+    apply_effort(&mut cmd, "codex", "medium").unwrap();
+    assert_eq!(
+        cmd.as_std().get_args().collect::<Vec<_>>(),
+        ["-c", r#"model_reasoning_effort="medium""#]
+    );
+    assert!(apply_effort(&mut cmd, "codex", "bad=value").is_err());
+    let mut cmd = Command::new("claude");
+    apply_effort(&mut cmd, "claude", "high").unwrap();
+    assert_eq!(
+        cmd.as_std().get_args().collect::<Vec<_>>(),
+        ["--effort", "high"]
+    );
 }

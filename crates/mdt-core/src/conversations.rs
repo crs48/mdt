@@ -71,6 +71,7 @@ impl Store {
                         attachments,
                         crate::now(),
                         if i == 0 { ai.clone() } else { vec![] },
+                        None,
                     )?;
                     Self::insert(db, &post, true)?;
                     inserted = true;

@@ -48,7 +48,11 @@ function PublicPost({ id }: { id: string }) {
         <Avatar name={post.metadata.name} />
         <div>
           <strong>{post.metadata.name}</strong>
-          <AiBadge web ai={post.metadata.ai} />
+          <AiBadge
+            web
+            ai={post.metadata.ai}
+            feedback={post.metadata.feedback}
+          />
           <p className="small muted">
             {new Date(post.metadata.created_at * 1000).toLocaleString()}
           </p>

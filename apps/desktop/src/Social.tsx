@@ -334,7 +334,12 @@ export function Reference({
               ? "Quoted"
               : "Reposted"}{" "}
         <strong>{valid ? target?.metadata.name : "Post unavailable"}</strong>
-        {valid && <AiBadge ai={target?.metadata.ai} />}
+        {valid && (
+          <AiBadge
+            ai={target?.metadata.ai}
+            feedback={target?.metadata.feedback}
+          />
+        )}
         {valid && <span>View thread ↗</span>}
       </button>
       {valid && target && (

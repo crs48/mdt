@@ -2685,7 +2685,10 @@ export function App({
                         >
                           {post.metadata.name}
                         </button>
-                        <AiBadge ai={post.metadata.ai} />
+                        <AiBadge
+                          ai={post.metadata.ai}
+                          feedback={post.metadata.feedback}
+                        />
                         {compact && post.metadata.attachments.length > 0 ? (
                           <span title="Attachments">
                             <Icon name="file" />

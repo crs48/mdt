@@ -37,6 +37,10 @@ import { save } from "@tauri-apps/plugin-dialog";
 import Markdown from "react-markdown";
 import {
   Sparkles,
+  Archive,
+  ArchiveRestore,
+  History,
+  Search,
   Plus,
   ArrowUp,
   Minus,
@@ -85,6 +89,7 @@ import {
   feedbackRequest,
   feedbackTag,
   publicBody,
+  feedbackMetadata,
   publishFeedback,
   feedbackPrompts,
   scrub,
@@ -109,6 +114,7 @@ type Crumb = {
 type Turn = Message & {
   local?: boolean;
   preview?: string;
+  diagnostics?: ReturnType<typeof feedbackMetadata>;
   ai?: Attribution[];
   elements?: Elements;
 };
@@ -132,6 +138,7 @@ type Session = Omit<Conversation, "messages"> & {
 const uid = () => crypto.randomUUID();
 const fresh = (context: Crumb[]): Session => ({
   id: uid(),
+  updated_at: Date.now(),
   name: "New chat",
   messages: [],
   code: "",
@@ -247,7 +254,7 @@ export default function Vibe({
   const [focus, setFocus] = useState(""),
     [hover, setHover] = useState("");
   const [mode, show] = useState<
-    "chat" | "view" | "settings" | "rename" | "delete"
+    "chat" | "history" | "view" | "settings" | "rename" | "delete"
   >("chat");
   const [menu, setMenu] = useState(false),
     [rename, nameInput] = useState("");
@@ -260,7 +267,8 @@ export default function Vibe({
   const follow = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
   const queue = useRef(Promise.resolve<unknown>(null));
-  const saveNeeded = useRef(false);
+  const lastSaved = useRef<string | undefined>(undefined);
+  const initialized = useRef(false);
   const handled = useRef<Props["request"]>(undefined);
   const viewing = focus;
   const peek =
@@ -270,6 +278,17 @@ export default function Vibe({
   const active = useRef(focus);
   active.current = focus;
   const config = snapshot?.config;
+  const [customModel, setCustomModel] = useState(false);
+  const catalog =
+    config?.provider === "codex" ? (snapshot?.codex_models ?? []) : [];
+  const selectedModel = catalog.find((m) => m.slug === config?.model);
+  const manual = customModel || (!!config?.model && !selectedModel);
+  const efforts =
+    selectedModel?.efforts ??
+    (config?.provider === "claude"
+      ? ["low", "medium", "high", "max"]
+      : ["low", "medium", "high", "xhigh"]);
+  const effort = config?.reasoning_effort ?? "";
   const allowed = (post: Post) =>
     !post.metadata.source || config?.include_private;
 
@@ -353,11 +372,6 @@ export default function Vibe({
     rules = morning,
     draft?: NonNullable<Props["request"]>["writing"],
   ) {
-    if (sessions.length >= 24) {
-      select(sessions.at(-1)!.id);
-      setError("Delete a chat to make room for a new one.");
-      return;
-    }
     if (draft) {
       const thread =
         draft.thread.at(-1) && allowed(draft.thread.at(-1)!)
@@ -391,6 +405,16 @@ export default function Vibe({
       onVisit({ id: t.id, location: t.scene });
     setSessions((list) => [...list, t]);
     select(t.id);
+  }
+  function archive(chat: Session) {
+    patch(chat.id, { archived: !chat.archived, manual: true });
+    if (chat.archived)
+      setSessions((list) => [
+        ...list.filter((c) => c.id !== chat.id),
+        ...list.filter((c) => c.id === chat.id),
+      ]);
+    setMenu(false);
+    if (!chat.archived && chat.id === focus) show("history");
   }
   function remove(id: string) {
     if (visit?.id === id) onVisit(visit, true);
@@ -442,7 +466,9 @@ export default function Vibe({
               ...t,
               messages: t.messages.map((m) => {
                 const elements =
-                  m.role === "assistant" ? readElements(m.content) : undefined;
+                  !m.local && m.role === "assistant"
+                    ? readElements(m.content)
+                    : undefined;
                 return elements
                   ? { ...m, content: visibleAnswer(m.content), elements }
                   : m;
@@ -473,55 +499,83 @@ export default function Vibe({
   useEffect(() => {
     if (snapshot && focus === "loading") start();
   }, [!!snapshot, focus]);
-  const saved = JSON.stringify(
-    sessions
-      .filter((t) => regular(t.messages).length || t.code || t.manual)
-      .map(({ id, name, messages, code, scene, context }) => ({
-        location: scene
-          ? JSON.stringify({
-              ...scene,
-              draft: scene.draft
-                ? {
-                    ...scene.draft,
-                    base: { ...scene.draft.base, previous: null },
-                  }
-                : undefined,
-              sample: context.find((c) => c.kind === "page")?.ids,
-              postId: context.find((c) => c.kind === "post")?.ids?.[0],
-              scope: context
-                .map((c) => c.kind)
-                .filter((k) => k !== "library" && k !== "thread"),
-            })
-          : "",
-        id,
-        name,
-        messages: regular(messages)
-          .filter((m) => m.content)
-          .slice(-80)
-          .map(({ role, content, attribution, elements }) => {
-            const encoded = elements
-              ? content + "\n```mdt-ui\n" + JSON.stringify(elements) + "\n```"
-              : content;
-            return {
-              role,
-              content:
-                encoded.length !== content.length &&
-                new TextEncoder().encode(encoded).length <= 65536
-                  ? encoded
-                  : content,
-              attribution,
-            };
-          }),
-        code,
-      })),
-  );
   useEffect(() => {
     if (!snapshot) return;
-    if (!saveNeeded.current) {
-      saveNeeded.current = true;
+    if (!initialized.current) {
+      initialized.current = true;
       return;
     }
     const timer = setTimeout(() => {
+      const saved = JSON.stringify(
+        sessions
+          .filter((t) => t.messages.length || t.code || t.manual || t.archived)
+          .map(
+            ({
+              id,
+              name,
+              messages,
+              code,
+              scene,
+              context,
+              archived,
+              updated_at,
+            }) => ({
+              archived,
+              updated_at,
+              location: scene
+                ? JSON.stringify({
+                    ...scene,
+                    draft: scene.draft
+                      ? {
+                          ...scene.draft,
+                          base: { ...scene.draft.base, previous: null },
+                        }
+                      : undefined,
+                    sample: context.find((c) => c.kind === "page")?.ids,
+                    postId: context.find((c) => c.kind === "post")?.ids?.[0],
+                    scope: context
+                      .map((c) => c.kind)
+                      .filter((k) => k !== "library" && k !== "thread"),
+                  })
+                : "",
+              id,
+              name,
+              messages: messages
+                .filter((m) => m.content)
+                .map(
+                  ({
+                    role,
+                    content,
+                    attribution,
+                    elements,
+                    local,
+                    preview,
+                  }) => {
+                    const encoded = elements
+                      ? content +
+                        "\n```mdt-ui\n" +
+                        JSON.stringify(elements) +
+                        "\n```"
+                      : content;
+                    return {
+                      role,
+                      local,
+                      preview,
+                      content:
+                        encoded.length !== content.length &&
+                        new TextEncoder().encode(encoded).length <= 65536
+                          ? encoded
+                          : content,
+                      attribution,
+                    };
+                  },
+                ),
+              code,
+            }),
+          ),
+      );
+      if (saved === lastSaved.current) return;
+      lastSaved.current = saved;
       queue.current = queue.current
         .catch(() => {})
         .then(() =>
@@ -529,12 +583,13 @@ export default function Vibe({
             workspace: { messages: [], code: "", chats: JSON.parse(saved) },
           }),
         );
-      void queue.current.catch((e) =>
-        setError("Could not save chats. " + String(e)),
-      );
+      void queue.current.catch((e) => {
+        if (lastSaved.current === saved) lastSaved.current = undefined;
+        setError("Could not save chats. " + String(e));
+      });
     }, 280);
     return () => clearTimeout(timer);
-  }, [saved, !!snapshot]);
+  }, [sessions, !!snapshot]);
   useEffect(() => {
     if (focus && mode === "chat" && !mobile)
       input.current?.focus({ preventScroll: true });
@@ -667,13 +722,20 @@ export default function Vibe({
       changes: Partial<Session> = {},
       preview?: string,
       ai?: Attribution[],
+      diagnostics?: ReturnType<typeof feedbackMetadata>,
     ) => {
       const pair: Turn[] = [
         { role: "user", content: safe, local: true },
-        { role: "assistant", content, local: true, preview, ai },
+        { role: "assistant", content, local: true, preview, ai, diagnostics },
       ];
       patch(t.id, {
         messages: [...t.messages, ...pair],
+        updated_at: Date.now(),
+        ...(!t.manual &&
+        !regular(t.messages).length &&
+        (r || feedbackRequest(q))
+          ? { name: "Feedback · " + feedback.area }
+          : {}),
         prompt: "",
         busy: false,
         ...changes,
@@ -699,6 +761,7 @@ export default function Vibe({
           },
           preview,
           changes.ai ?? state.ai,
+          changes.request?.feedback,
         );
       };
       if (
@@ -727,6 +790,39 @@ export default function Vibe({
         respond(
           "Your feedback was already posted. Choose Back to chat to continue.",
         );
+        return;
+      }
+      if (r?.addingTrace) {
+        if (q === "Cancel stack trace") {
+          respond("I left the report unchanged.", { addingTrace: false });
+        } else if (!safe || new TextEncoder().encode(safe).length > 16384) {
+          respond("Please paste a shorter stack trace, up to 16 KB.");
+        } else {
+          respond(
+            "I removed recognizable personal details. Check this public metadata before publishing. It stays out of the model prompt.",
+            {
+              trace: safe,
+              addingTrace: false,
+              request: undefined,
+              phase: "notes",
+            },
+            safe,
+          );
+        }
+        return;
+      }
+      if (r?.text && (q === "Add stack trace" || q === "Remove stack trace")) {
+        if (q === "Add stack trace")
+          respond(
+            "Paste the stack trace here. I’ll redact it locally for review as public metadata.",
+            { addingTrace: true, phase: "notes", request: undefined },
+          );
+        else
+          respond("I removed the stack trace.", {
+            trace: undefined,
+            phase: "notes",
+            request: undefined,
+          });
         return;
       }
       if (q === "Publish publicly") {
@@ -765,16 +861,24 @@ export default function Vibe({
       }
       if (q === "Review post" && r?.text) {
         const body = publicBody(r);
+        const details = feedbackMetadata(r);
         respond(
           "Here’s the public post. It will be signed as " +
             feedback.author +
-            ". Check for private details. Copies may persist.",
+            ". Check the public metadata for private details. Copies may persist. MDT " +
+            details.version +
+            " · " +
+            details.area +
+            (details.stack_trace
+              ? "\n\nStack trace\n" + details.stack_trace
+              : ""),
           {
             phase: "review",
             request:
-              r.request?.body === body
+              r.request?.body === body &&
+              r.request.feedback.stack_trace === details.stack_trace
                 ? r.request
-                : { body, key: uid(), ai: r.ai },
+                : { body, key: uid(), ai: r.ai, feedback: details },
           },
           body,
         );
@@ -934,6 +1038,16 @@ export default function Vibe({
       else if (q === "Replace current draft" || q === "Append to draft")
         p.replace = q === "Replace current draft";
       const { result, ai } = postText(p, messages, feedback.names, writing);
+      if (
+        new TextEncoder().encode(ai.map((c) => c.chat_history ?? "").join(""))
+          .length > 24576
+      ) {
+        local(
+          "Shared history exceeds 24 KB. Edit the excerpt or remove history before continuing.",
+          { transfer: p },
+        );
+        return;
+      }
       const signature = JSON.stringify([result, ai]);
       if (q === "Continue in editor" && !t.transfer?.editing) {
         if (writing.blocked) {
@@ -953,7 +1067,7 @@ export default function Vibe({
       p.preview = signature;
       local(
         (p.share
-          ? "Review the conversation excerpt for private details. "
+          ? "Review the public chat history in the AI badge before sharing. "
           : "") +
           (writing.current && !p.replace
             ? "I’ll append this to your existing draft."
@@ -973,7 +1087,8 @@ export default function Vibe({
       job = new AbortController();
     controllers.current.set(id, job);
     const user: Message = { role: "user", content: q };
-    const history = [...t.messages, user].slice(-239);
+    if (t.archived) patch(t.id, { archived: false });
+    const history = [...t.messages, user];
     let elements: Elements | undefined;
     let attribution: Attribution | undefined;
     const append = (content: string): Turn[] => [
@@ -983,6 +1098,7 @@ export default function Vibe({
     const naming = !messages.length && !t.manual;
     patch(id, {
       messages: append(""),
+      updated_at: Date.now(),
       activity: {
         started,
         step: "Preparing context…",
@@ -1262,6 +1378,13 @@ export default function Vibe({
       : config?.provider === "claude"
         ? "Claude"
         : "Codex";
+  const modelLabel = [
+    provider,
+    config?.provider !== "local" && config?.model,
+    effort,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const disabled = !config || (config.provider === "local" && !config.model);
   const modelName =
     config?.provider === "local" ? "your local model" : provider;
@@ -1353,15 +1476,22 @@ export default function Vibe({
             ) : (
               <button className="vd-name" onClick={() => show("chat")}>
                 <ArrowLeft />
-                {mode === "view"
-                  ? "HTML view"
-                  : mode === "settings"
-                    ? "Model settings"
-                    : mode === "rename"
-                      ? "Rename chat"
-                      : "Delete chat"}
+                {mode === "history"
+                  ? "Chat history"
+                  : mode === "view"
+                    ? "HTML view"
+                    : mode === "settings"
+                      ? "Model settings"
+                      : mode === "rename"
+                        ? "Rename chat"
+                        : "Delete chat"}
               </button>
             )}
+            {mode !== "history" &&
+              icon("Chat history", <History />, () => {
+                setMenu(false);
+                show("history");
+              })}
             {icon("New chat", <Plus />, () => start())}
             {icon("Model settings", <Settings2 />, () => {
               setMenu(false);
@@ -1384,6 +1514,10 @@ export default function Vibe({
           </header>
           {menu && (
             <div className="vd-menu">
+              <button disabled={t.busy || t.naming} onClick={() => archive(t)}>
+                {t.archived ? <ArchiveRestore /> : <Archive />}
+                {t.archived ? "Restore chat" : "Archive chat"}
+              </button>
               <button
                 onClick={() => {
                   setMenu(false);
@@ -1432,7 +1566,13 @@ export default function Vibe({
               </button>
             </div>
           )}
-          {mode === "settings" ? (
+          {mode === "history" ? (
+            <HistoryPanel
+              sessions={sessions}
+              onSelect={select}
+              onArchive={archive}
+            />
+          ) : mode === "settings" ? (
             <div className="vd-scroll">
               <details className="vibe-settings" open>
                 <summary>
@@ -1449,12 +1589,14 @@ export default function Vibe({
                   aria-label="Model provider"
                   value={config.provider}
                   onValueChange={(value) => {
-                    if (!busy)
-                      configure({
-                        provider: value as Config["provider"],
-                        model: "",
-                        cli_path: "",
-                      });
+                    if (busy || value === config.provider) return;
+                    setCustomModel(false);
+                    configure({
+                      reasoning_effort: "",
+                      provider: value as Config["provider"],
+                      model: "",
+                      cli_path: "",
+                    });
                   }}
                 >
                   <SegmentedControlItem value="local">
@@ -1467,6 +1609,79 @@ export default function Vibe({
                     Claude
                   </SegmentedControlItem>
                 </SegmentedControl>
+                {catalog.length > 0 && (
+                  <Field>
+                    <FieldLabel>Model</FieldLabel>
+                    <select
+                      aria-label="Codex model"
+                      disabled={busy}
+                      value={manual ? "@custom" : config.model}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        setCustomModel(id === "@custom");
+                        configure({
+                          model: id === "@custom" ? "" : id,
+                          reasoning_effort: "",
+                        });
+                      }}
+                    >
+                      <option value="">Provider default</option>
+                      {catalog.map((m) => (
+                        <option key={m.slug} value={m.slug}>
+                          {m.slug}
+                        </option>
+                      ))}
+                      <option value="@custom">Custom model ID…</option>
+                    </select>
+                  </Field>
+                )}
+                {(!catalog.length || manual) && (
+                  <Field>
+                    <FieldLabel>
+                      Model{" "}
+                      {config.provider !== "local"
+                        ? "(blank uses CLI default)"
+                        : ""}
+                    </FieldLabel>
+                    <Input
+                      disabled={busy}
+                      value={config.model}
+                      onValueChange={(model) =>
+                        configure({ model, reasoning_effort: "" })
+                      }
+                      placeholder={
+                        config.provider === "local"
+                          ? "Choose an installed chat model"
+                          : "Provider default"
+                      }
+                    />
+                  </Field>
+                )}
+                {config.provider !== "local" &&
+                  (efforts.length > 0 || effort) && (
+                    <Field>
+                      <FieldLabel>Reasoning effort</FieldLabel>
+                      <select
+                        aria-label="Reasoning effort"
+                        disabled={busy}
+                        value={effort}
+                        onChange={(e) =>
+                          configure({ reasoning_effort: e.target.value })
+                        }
+                      >
+                        <option value="">Provider default</option>
+                        {Array.from(new Set([...efforts, effort]))
+                          .filter(Boolean)
+                          .map((level) => (
+                            <option key={level} value={level}>
+                              {level === "xhigh"
+                                ? "Extra high"
+                                : level[0].toUpperCase() + level.slice(1)}
+                            </option>
+                          ))}
+                      </select>
+                    </Field>
+                  )}
                 {mobile ? (
                   <p className="small">
                     Use a model server on your phone or another device you
@@ -1545,24 +1760,6 @@ export default function Vibe({
                     </Field>
                   </>
                 )}
-                <Field>
-                  <FieldLabel>
-                    Model{" "}
-                    {config.provider !== "local"
-                      ? "(blank uses CLI default)"
-                      : ""}
-                  </FieldLabel>
-                  <Input
-                    disabled={busy}
-                    value={config.model}
-                    onValueChange={(model) => configure({ model })}
-                    placeholder={
-                      config.provider === "local"
-                        ? "Choose an installed chat model"
-                        : "Provider default"
-                    }
-                  />
-                </Field>
                 <Field>
                   <FieldLabel>Posts available to AI and views</FieldLabel>
                   <p className="small">
@@ -1693,6 +1890,12 @@ export default function Vibe({
             </div>
           ) : (
             <>
+              {t.archived && (
+                <button className="vd-restore" onClick={() => archive(t)}>
+                  <ArchiveRestore />
+                  Archived · Restore chat
+                </button>
+              )}
               <Attachments>
                 {t.report ? (
                   <button
@@ -1800,7 +2003,7 @@ export default function Vibe({
                               }
                               text={m.preview}
                             >
-                              <AiBadge ai={m.ai} />
+                              <AiBadge ai={m.ai} feedback={m.diagnostics} />
                             </DraftArtifact>
                           )}
                         </>
@@ -1903,9 +2106,14 @@ export default function Vibe({
                   <button
                     type="button"
                     className="vd-provider"
+                    title={modelLabel}
                     onClick={() => show("settings")}
                   >
-                    {provider}
+                    <span>
+                      {(config.provider !== "local" && config.model) ||
+                        provider}
+                    </span>
+                    {effort && <strong>{effort}</strong>}
                     <ChevronDown />
                   </button>
                   {!t.report && (
@@ -2022,25 +2230,28 @@ export default function Vibe({
         </section>
       )}
       <div className="vd-stack" aria-label="AI chats">
-        {sessions.map((s) => (
-          <button
-            className="vd-avatar"
-            key={s.id}
-            aria-label={"Open " + label(s)}
-            aria-pressed={focus === s.id}
-            data-busy={!!s.busy}
-            data-unread={!!s.unread}
-            onPointerEnter={(e) => {
-              if (e.pointerType === "mouse") setHover(s.id);
-            }}
-            onClick={() => {
-              select(s.id);
-              requestAnimationFrame(() => input.current?.focus());
-            }}
-          >
-            <Face thread={s} />
-          </button>
-        ))}
+        {sessions
+          .filter((s) => !s.archived)
+          .slice(-24)
+          .map((s) => (
+            <button
+              className="vd-avatar"
+              key={s.id}
+              aria-label={"Open " + label(s)}
+              aria-pressed={focus === s.id}
+              data-busy={!!s.busy}
+              data-unread={!!s.unread}
+              onPointerEnter={(e) => {
+                if (e.pointerType === "mouse") setHover(s.id);
+              }}
+              onClick={() => {
+                select(s.id);
+                requestAnimationFrame(() => input.current?.focus());
+              }}
+            >
+              <Face thread={s} />
+            </button>
+          ))}
         <button
           className="vd-main"
           title="New AI chat"
@@ -2049,10 +2260,160 @@ export default function Vibe({
           onClick={() => (snapshot ? start() : setFocus("loading"))}
         >
           <Sparkles />
-          {sessions.length > 0 && <Plus />}
+          {sessions.some((s) => !s.archived) && <Plus />}
         </button>
       </div>
     </div>,
     host,
+  );
+}
+
+function HistoryPanel({
+  sessions,
+  onSelect,
+  onArchive,
+}: {
+  sessions: Session[];
+  onSelect: (id: string) => void;
+  onArchive: (s: Session) => void;
+}) {
+  const [filter, setFilter] = useState("All");
+  const [search, setSearch] = useState("");
+  const needle = search.trim().toLowerCase();
+  const chats = sessions.filter(
+    (s) => s.messages.length || s.manual || s.code || s.archived,
+  );
+  const matching = chats
+    .filter((s) => filter === "All" || (filter === "Archived") === !!s.archived)
+    .flatMap((s) => {
+      const last = !needle
+        ? s.messages.at(-1)
+        : s.messages
+            .slice()
+            .reverse()
+            .find(
+              (m) =>
+                m.content &&
+                (!needle ||
+                  m.content.toLowerCase().includes(needle) ||
+                  m.preview?.toLowerCase().includes(needle)),
+            );
+      if (needle && !last && !label(s).toLowerCase().includes(needle))
+        return [];
+      const text =
+        last?.preview?.toLowerCase().includes(needle) && needle
+          ? last.preview
+          : last?.content || s.messages.at(-1)?.content || "No messages yet";
+      const offset = needle
+        ? Math.max(0, text.toLowerCase().indexOf(needle) - 22)
+        : 0;
+      return [
+        { s, text: (offset ? "…" : "") + text.slice(offset, offset + 160) },
+      ];
+    })
+    .sort((a, b) => (b.s.updated_at ?? 0) - (a.s.updated_at ?? 0));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  function group(s: Session) {
+    if (!s.updated_at) return "Earlier chats";
+    if (s.updated_at >= +today) return "Today";
+    if (s.updated_at >= +yesterday) return "Yesterday";
+    return new Date(s.updated_at).toLocaleDateString(undefined, {
+      month: "long",
+      year: "numeric",
+    });
+  }
+  return (
+    <div className="vd-history">
+      <label>
+        <Search />
+        <input
+          autoFocus
+          type="search"
+          aria-label="Search chat history"
+          placeholder="Search titles and messages"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </label>
+      <div className="vd-filters">
+        {["All", "Active", "Archived"].map((f) => (
+          <button
+            key={f}
+            aria-pressed={filter === f}
+            onClick={() => setFilter(f)}
+          >
+            {f}{" "}
+            <span>
+              {
+                chats.filter(
+                  (s) => f === "All" || (f === "Archived") === !!s.archived,
+                ).length
+              }
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="vd-history-list">
+        {!matching.length && (
+          <div className="vd-empty-history">
+            <MessagesSquare />
+            <strong>
+              {needle
+                ? "No matches"
+                : filter === "Archived"
+                  ? "No archived chats"
+                  : "No conversations yet"}
+            </strong>
+            {needle
+              ? "Try a different word or filter."
+              : "Your conversations stay on this device."}
+          </div>
+        )}
+        {matching.map(({ s, text }, i) => (
+          <div key={s.id}>
+            {(!i || group(s) !== group(matching[i - 1].s)) && (
+              <h4>{group(s)}</h4>
+            )}
+            <div className="vd-history-row">
+              <button
+                aria-label={"View " + label(s)}
+                onClick={() => onSelect(s.id)}
+              >
+                <Face thread={s} />
+                <span>
+                  <strong>{label(s)}</strong>
+                  <small>{text}</small>
+                  <small>
+                    {s.archived ? "Archived · " : ""}
+                    {s.messages.length}{" "}
+                    {s.messages.length === 1 ? "message" : "messages"}
+                    {s.updated_at
+                      ? " · " +
+                        new Date(s.updated_at).toLocaleString(
+                          undefined,
+                          s.updated_at >= +today
+                            ? { hour: "numeric", minute: "2-digit" }
+                            : { month: "short", day: "numeric" },
+                        )
+                      : ""}
+                  </small>
+                </span>
+              </button>
+              <button
+                disabled={s.busy || s.naming}
+                aria-label={(s.archived ? "Restore " : "Archive ") + label(s)}
+                title={s.archived ? "Restore chat" : "Archive chat"}
+                onClick={() => onArchive(s)}
+              >
+                {s.archived ? <ArchiveRestore /> : <Archive />}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

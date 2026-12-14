@@ -166,7 +166,7 @@ flowchart LR
 
 ## Editable settings and migration
 
-Opening the upgraded app/profile migrates `social.json` to `social.toml`. Opening Vibe migrates `vibe-config.json` and `vibe-workspace.json` to TOML. Each conversion checks that every typed value round-trips unchanged, flushes the new file atomically, then archives the original as `*.json.migrated`. Migration does not contact providers, change credentials, or publish anything. New profiles create TOML settings directly. The files are private and bounded to 1 MiB each.
+Opening the upgraded app/profile migrates `social.json` to `social.toml`. Opening Vibe migrates `vibe-config.json` and `vibe-workspace.json` to TOML. Each conversion checks that every typed value round-trips unchanged, flushes the new file atomically, then archives the original as `*.json.migrated`. Migration does not contact providers, change credentials, or publish anything. New profiles create TOML settings directly. These files are private. The Vibe workspace allows 64 MiB for active and archived history. Other settings have a 1 MiB limit each.
 
 Once present, TOML is authoritative. A malformed file fails explicitly rather than loading stale JSON. A missing TOML file with a migration backup also fails; restore the desired data explicitly. Keep backups private: they may contain social connections, import cursors, or AI conversations. OAuth secrets stay in the OS credential store.
 

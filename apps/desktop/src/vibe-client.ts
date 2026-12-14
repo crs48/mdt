@@ -24,21 +24,27 @@ export type Config = {
   endpoint: string;
   allow_lan: boolean;
   model: string;
+  reasoning_effort?: string;
   cli_path: string;
   include_private: boolean;
   tools: boolean;
 };
 export type Attribution = {
+  chat_history?: string;
   provider: string;
   model?: string | null;
   reported: boolean;
 };
 export type Message = {
+  local?: boolean;
+  preview?: string;
   attribution?: Attribution;
   role: "user" | "assistant";
   content: string;
 };
 export type Conversation = {
+  archived?: boolean;
+  updated_at?: number;
   location?: string;
   id: string;
   name: string;
@@ -54,6 +60,7 @@ export type Snapshot = {
   config: Config;
   workspace: Workspace;
   claude_path: string | null;
+  codex_models?: { slug: string; efforts: string[] }[];
   codex_path: string | null;
   instructions: string;
 };

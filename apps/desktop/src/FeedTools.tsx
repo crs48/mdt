@@ -233,7 +233,10 @@ export function Conversation({
           <button className="context-line" onClick={() => open(parent)}>
             <CornerDownRight size={15} />
             <strong>{parent.metadata.name}</strong>
-            <AiBadge ai={parent.metadata.ai} />
+            <AiBadge
+              ai={parent.metadata.ai}
+              feedback={parent.metadata.feedback}
+            />
             <span>{plain(parent)}</span>
           </button>
         ) : (
@@ -257,7 +260,7 @@ export function Conversation({
             <Seal id={p.metadata.author} />
             <div>
               <strong>{p.metadata.name}</strong>
-              <AiBadge ai={p.metadata.ai} />
+              <AiBadge ai={p.metadata.ai} feedback={p.metadata.feedback} />
               <time>{timeLabel(p.metadata.created_at)}</time>
               {chain.length > 1 && i < chain.length && (
                 <small>

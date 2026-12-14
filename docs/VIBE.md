@@ -8,6 +8,12 @@ Scroll up to read older messages while a response streams. The down arrow return
 
 The selected model receives a separate naming request with the first prompt. Open the title menu to rename the chat, ask the model to refresh its name from recent messages and context labels, open its HTML view, or delete the chat locally. If naming fails, the first few words serve as the title.
 
+## Chat history
+
+Open **Chat history** in the chat header. Search message text, draft previews and titles, or filter by **Active** and **Archived**. Conversations are grouped by the last message date. Older chats without a date appear under **Earlier chats**. The avatar stack shows up to 24 active chats. Archiving removes a chat from the stack and keeps it searchable. Restore it from history or resume by sending a regular prompt. Delete permanently removes the chat from the current workspace.
+
+History is local to this profile. The workspace has a 64 MiB safety limit. A failed save displays a warning. Previously discarded messages cannot be recovered. A regular model request uses up to 29 prior conversation messages. Archiving does not send any messages to a provider.
+
 ## Writing posts and replies
 
 Choose **Draft a post** in a new chat or **Ask Vibe** in the individual editor. In a conversation, the sparkle beside **Reply** opens both the reply editor and a new writing chat for that message. Nothing goes to the model until you send. Edit the prefilled prompt to change how much of an existing draft to send. It starts with up to 8,800 characters of the draft.
@@ -20,15 +26,15 @@ The suggestion row sits directly above the message box. Tap a prompt to send its
 
 When you use a Vibe draft, the **AI** badge travels with the post as signed metadata. Hover or focus to see the model ID. Vibe labels requested models separately when the provider cannot confirm the ID. **Hide model** keeps the badge and omits the model and provider for that draft. **Credit the model** restores them. The credit stays out of Markdown and cross-post text. AI-drafted feedback also carries the badge.
 
-**Include chat history** adds an excerpt of up to 30 preceding messages. **Edit chat history** lets you replace it. Hidden instructions, attached context, tool results, local confirmations and later messages stay out. Review the text before sharing. Redaction is approximate.
+**Include chat history** attaches up to 30 preceding messages as signed metadata. Click the badge to read the shared excerpt in the preview or on a post. Shared excerpts have a combined 24 KiB limit per post. Anyone who receives the post can read its metadata. **Edit chat history** lets you replace it. Hidden instructions, attached context, tool results, local confirmations and later messages stay out. Review the text before sharing. Redaction is approximate.
 
 ## Public feedback
 
 Send **Give feedback**, start with `/feedback`, or ask “Help me report a bug.” Vibe can ask a follow-up using a generic starter prompt. The app redacts identifying details from your notes locally. **Send to** the selected model submits the reviewed notes without previous messages, attached posts or library access. **Review post** also works without a model. **Edit feedback** lets you replace your notes. Each edit resets publication consent.
 
-Check the preview, send **I checked for private details**, then **Publish publicly** to sign the post with your regular MDT identity. It includes the app version, desktop or mobile, and general screen. Leave secrets and security vulnerabilities out of public reports. Anyone can use `#mdt.sh/o/feedback`. **Show feedback** opens locally available reports. Normal sync rules apply.
+Check the preview, send **I checked for private details**, then **Publish publicly** to sign the post with your regular MDT identity. The signed metadata includes app version, platform and general screen. Use **Add stack trace** to paste diagnostics separately (up to 16 KiB after redaction). This input stays out of the model request and post body. Review the redacted result before publishing. Click **AI** or **Details** to inspect metadata. Leave secrets and security vulnerabilities out of public reports. Anyone can use `#mdt.sh/o/feedback`. **Show feedback** opens locally available reports. Normal sync rules apply.
 
-Feedback and editor actions stay visible in this session. These temporary turns are excluded from saved chats, chat titles, shared excerpts and future model context. Vibe handles local confirmations and previews on-device. Selecting the Feedback chip ends reporting and resumes normal chat.
+Feedback and editor actions are saved in local history. These turns stay out of AI title generation, shared excerpts and future model context. Restarting does not restore a pending publication confirmation. Vibe handles local confirmations and previews on-device. Selecting the Feedback chip ends reporting and resumes normal chat.
 
 ## Model-generated UI
 
@@ -47,6 +53,8 @@ Try “Show posts with links” to filter loaded posts immediately. Refine the s
 Click a chat avatar to resume its feed. Hovering only previews the conversation. Minimize to keep exploring the results, or use **Return to original context** to restore the starting filters and position. Returning leaves the chat available for later.
 
 ## Model settings
+
+Open the selector beneath the prompt. Codex reads visible model IDs and their supported reasoning efforts from the installed CLI’s local catalog. Select an ID and effort, then **Save settings**. If the catalog is unavailable, enter the exact ID manually. Claude Code accepts a typed ID and an optional effort. Provider defaults omit the override. Settings apply across chats and switching providers resets the model and effort.
 
 Choose an OpenAI-compatible local endpoint, discover installed models, and select a chat model. Ollama commonly uses `http://127.0.0.1:11434/v1`; LM Studio commonly uses port 1234. Loopback HTTP(S) is the default; an explicit local-network setting also permits private IPs. Redirects and proxies are disabled, and response/context sizes are bounded. Model servers with required API keys are not supported yet. Tool support varies by model; select Chat only for models without function calling.
 

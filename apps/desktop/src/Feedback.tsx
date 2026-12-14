@@ -1,5 +1,6 @@
 import type { Attribution } from "./vibe-client";
 import { invoke } from "@tauri-apps/api/core";
+import type { FeedbackMetadata } from "./types";
 import { version } from "../../../package.json";
 
 export const feedbackTag = "mdt.sh/o/feedback";
@@ -64,9 +65,18 @@ export type Report = {
   text: string;
   phase: "start" | "notes" | "draft" | "review" | "confirmed" | "done" | "edit";
   ai?: Attribution[];
-  request?: { body: string; key: string; ai?: Attribution[] };
+  trace?: string;
+  addingTrace?: boolean;
+  request?: {
+    feedback: FeedbackMetadata;
+    body: string;
+    key: string;
+    ai?: Attribution[];
+  };
 };
 export function feedbackPrompts(r: Report, model: string, enabled: boolean) {
+  if (r.addingTrace) return ["Cancel stack trace"];
+  const trace = r.trace ? "Remove stack trace" : "Add stack trace";
   switch (r.phase) {
     case "start":
       return ["Report a bug", "Suggest a feature"];
@@ -75,7 +85,7 @@ export function feedbackPrompts(r: Report, model: string, enabled: boolean) {
     case "edit":
       return ["Keep my wording"];
     case "review":
-      return ["I checked for private details", "Edit feedback"];
+      return ["I checked for private details", "Edit feedback", trace];
     case "confirmed":
       return ["Publish publicly", "Edit feedback"];
     case "notes":
@@ -83,23 +93,31 @@ export function feedbackPrompts(r: Report, model: string, enabled: boolean) {
         ...(enabled && r.text.length <= 6000 ? ["Send to " + model] : []),
         "Review post",
         "Edit feedback",
+        trace,
       ];
     case "draft":
       return [
         "Review post",
         "Edit feedback",
+        trace,
         ...(enabled ? ["Make it shorter"] : []),
       ];
   }
 }
 export function publicBody(r: Report) {
-  return (
-    "#" + feedbackTag + "\n\n" + r.text + "\n\nMDT " + version + " · " + r.area
-  );
+  return "#" + feedbackTag + "\n\n" + r.text;
+}
+export function feedbackMetadata(r: Report): FeedbackMetadata {
+  return {
+    version,
+    area: r.area,
+    ...(r.trace ? { stack_trace: r.trace } : {}),
+  };
 }
 export async function publishFeedback(request: NonNullable<Report["request"]>) {
   await invoke("publish", {
     body: request.body,
+    feedback: request.feedback,
     ...(request.ai?.length ? { ai: request.ai } : {}),
     replyTo: null,
     circleId: null,

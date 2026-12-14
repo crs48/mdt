@@ -295,6 +295,7 @@ async fn save_setting(state: State<'_, AppState>, key: String, value: String) ->
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn publish(
+    feedback: Option<mdt_core::FeedbackMetadata>,
     ai: Option<Vec<mdt_core::AiCredit>>,
     circle_id: Option<String>,
     state: State<'_, AppState>,
@@ -307,6 +308,7 @@ async fn publish(
     state
         .agent
         .publish(mdt_api::PublishInput {
+            feedback,
             ai: ai.unwrap_or_default(),
             circle_id,
             body,

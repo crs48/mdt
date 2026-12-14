@@ -818,3 +818,153 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
 .vd .vd-warning[data-variant="destructive"] {
   border-color: color-mix(in srgb, var(--destructive) 35%, transparent);
 }
+.vd-scroll .vibe-settings select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 7px 9px;
+  background: var(--background);
+  border: 1px solid var(--input);
+  border-radius: 7px;
+  color: var(--foreground);
+  font: inherit;
+}
+.vd-provider span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vd-provider strong {
+  font-weight: 500;
+  color: var(--foreground);
+  text-transform: capitalize;
+}
+.vd-history {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  padding: 14px 14px 0;
+  gap: 12px;
+}
+.vd-history label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--input);
+  border-radius: 10px;
+  padding: 9px 12px;
+  color: var(--dim);
+  background: var(--background);
+}
+.vd-history label:focus-within {
+  border-color: var(--glow);
+}
+.vd-history input {
+  min-width: 0;
+  flex: 1;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--foreground);
+  font: inherit;
+  padding: 0;
+}
+.vd-filters {
+  display: flex;
+  gap: 4px;
+}
+.vd .vd-filters button {
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.vd-filters span {
+  font-size: 11px;
+  opacity: 0.8;
+}
+.vd .vd-filters button[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--accent);
+}
+.vd-history-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  padding-bottom: 14px;
+}
+.vd-history h4 {
+  margin: 10px 8px 4px;
+  font-size: 11px;
+  color: var(--dim);
+  font-weight: 550;
+}
+.vd-history-row {
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+}
+.vd-history-row:hover {
+  background: var(--accent);
+}
+.vd .vd-history-row button:first-child {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 11px;
+  padding: 10px 8px;
+}
+.vd-history-row button > span:last-child {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  flex: 1;
+}
+.vd-history-row strong,
+.vd-history-row small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.vd-history-row small,
+.vd .vd-history-row button:last-child {
+  color: var(--dim);
+  font-weight: 400;
+}
+.vd-history-row small:first-of-type {
+  font-size: 12px;
+}
+.vd .vd-history-row button:last-child:hover {
+  color: var(--foreground);
+  background: var(--background);
+}
+.vd-empty-history {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--dim);
+  padding-top: 60px;
+}
+.vd-empty-history strong {
+  color: var(--foreground);
+}
+.vd .vd-restore {
+  background: var(--accent);
+  margin: 5px 14px;
+}
+.vd-history-row .vd-face {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  font-size: 11px;
+}
+.vd .vd-history input:focus-visible {
+  outline: none;
+}
+.vd .vd-history-row button:first-child {
+  min-width: 0;
+  overflow: hidden;
+}
+.vd-history-row button > span:last-child {
+  grid-template-columns: minmax(0, 1fr);
+}

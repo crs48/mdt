@@ -60,6 +60,17 @@ pub struct AiCredit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     pub reported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_history: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FeedbackMetadata {
+    pub version: String,
+    pub area: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack_trace: Option<String>,
 }
 
 impl AiCredit {
@@ -104,6 +115,8 @@ pub struct Metadata {
     pub withdrawal: Option<Withdrawal>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ai: Vec<AiCredit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<FeedbackMetadata>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -157,6 +170,7 @@ impl Document {
             attachments,
             now(),
             vec![],
+            None,
         )
     }
 
@@ -177,6 +191,7 @@ impl Document {
             attachments,
             created_at,
             vec![],
+            None,
         )
     }
 
@@ -190,6 +205,7 @@ impl Document {
         attachments: Vec<Attachment>,
         created_at: u64,
         ai: Vec<AiCredit>,
+        feedback: Option<FeedbackMetadata>,
     ) -> Result<Self> {
         let mut nonce = [0; 16];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
@@ -206,6 +222,7 @@ impl Document {
                 revision: None,
                 withdrawal: None,
                 ai,
+                feedback,
             },
             body,
             id: String::new(),
@@ -231,7 +248,24 @@ impl Document {
             (m.format == "mdt.withdrawal.v1") == m.withdrawal.is_some(),
             "Withdrawal metadata requires mdt.withdrawal.v1"
         );
+        if let Some(f) = &m.feedback {
+            ensure!(
+                m.format == "mdt.post.v2"
+                    && f.version.len() <= 64
+                    && f.area.len() <= 128
+                    && f.stack_trace.as_ref().is_none_or(|t| t.len() <= 16 * 1024),
+                "Invalid feedback metadata"
+            );
+        }
         if !m.ai.is_empty() {
+            ensure!(
+                m.ai.iter()
+                    .filter_map(|a| a.chat_history.as_ref())
+                    .map(String::len)
+                    .sum::<usize>()
+                    <= 24 * 1024,
+                "Shared conversation is too long"
+            );
             ensure!(
                 m.format == "mdt.post.v2" && m.ai.len() <= 8 && m.ai.iter().all(AiCredit::valid),
                 "Invalid AI attribution"
@@ -432,6 +466,9 @@ impl Document {
             original.metadata.source.clone(),
             attachments,
         )?;
+        post.metadata
+            .feedback
+            .clone_from(&original.metadata.feedback);
         post.metadata.ai.clone_from(&original.metadata.ai);
         post.metadata.revision = Some(Revision {
             root: original.id.clone(),

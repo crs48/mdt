@@ -55,28 +55,19 @@ export function postText(
           (m.role === "user" ? "Me" : "Vibe") + ": " + scrub(m.content, names),
       )
       .join("\n\n");
-  const result = [
-    p.replace ? "" : writing.current,
-    draft.trim(),
-
-    p.share
-      ? "Conversation excerpt\n\n" +
-        scrub(history, names)
-          .split("\n")
-          .map((line) => "> " + line)
-          .join("\n")
-      : "",
-  ]
+  const result = [p.replace ? "" : writing.current, draft.trim()]
     .filter(Boolean)
     .join("\n\n");
   const credit = aiCredit(p.credit === false ? undefined : answer.attribution);
+  if (p.share) credit.chat_history = scrub(history, names);
   const previous = p.replace ? [] : (writing.ai ?? []);
   const ai = [
     ...previous.filter(
       (c) =>
         c.provider !== credit.provider ||
         c.model !== credit.model ||
-        c.reported !== credit.reported,
+        c.reported !== credit.reported ||
+        c.chat_history !== credit.chat_history,
     ),
     credit,
   ].slice(-8);

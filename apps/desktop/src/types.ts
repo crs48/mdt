@@ -5,12 +5,18 @@ export type Attachment = {
   mime: string;
   size: number;
 };
+export type FeedbackMetadata = {
+  version: string;
+  area: string;
+  stack_trace?: string;
+};
 export type Post = {
   id: string;
   signature: string;
   body: string;
   metadata: {
     ai?: Attribution[];
+    feedback?: FeedbackMetadata;
     format: string;
     author: string;
     name: string;

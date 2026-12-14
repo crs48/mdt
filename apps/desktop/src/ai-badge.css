@@ -39,3 +39,58 @@ span.ai-badge {
   border-color: #9575ff6b;
   background: #9575ff24;
 }
+span.ai-badge[role="button"] {
+  cursor: pointer;
+}
+span.post-metadata[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 16px;
+  box-sizing: border-box;
+  width: min(350px, calc(100vw - 20px));
+  max-height: min(460px, 65dvh);
+  overflow: auto;
+  color: var(--foreground, #eee);
+  background: var(--card, #21212a);
+  border: 1px solid var(--border, #555);
+  border-radius: 14px;
+  box-shadow: 0 12px 46px #0005;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font:
+    400 13px/1.5 "Inter Variable",
+    system-ui,
+    sans-serif;
+  letter-spacing: normal;
+  cursor: auto;
+  user-select: text;
+}
+.post-metadata > span,
+.post-metadata b {
+  display: block;
+}
+.post-metadata b {
+  margin: 12px 0 3px;
+  font-size: 11px;
+  color: var(--muted-foreground, #aaa);
+}
+.post-metadata .metadata-text {
+  display: block;
+  white-space: pre-wrap;
+  font:
+    12px/1.55 ui-monospace,
+    monospace;
+}
+span.post-metadata > button[aria-label] {
+  position: absolute;
+  right: 9px;
+  top: 6px;
+  color: inherit;
+  font-size: 18px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}

@@ -107,8 +107,14 @@ workspace(async (_, p) => {
   const preview = await p.locator(".vd-log pre").last().innerText();
   assert.match(preview, /My own words/);
   assert.doesNotMatch(preview, /claude-test|Assisted by/);
-  assert.match(preview, /Me: Say yes/);
-  assert.match(preview, /Vibe: Count me in/);
+  assert.doesNotMatch(preview, /Me:|Vibe:|Conversation excerpt/);
+  await badge.click();
+  const details = p.getByRole("dialog", { name: "Post metadata" });
+  const excerpt = await details.innerText();
+  assert.match(excerpt, /Me: Say yes/);
+  assert.match(excerpt, /Vibe: Count me in/);
+  assert.doesNotMatch(excerpt, /example.com|Attached context/);
+  await details.getByLabel("Close metadata").click();
   assert.doesNotMatch(
     preview,
     /example|close the app|invitation|Attached context|claude-test-1/,
@@ -139,8 +145,16 @@ workspace(async (_, p) => {
   const published = await p.evaluate(() => window.requests[0]);
   assert.ok(published.replyTo);
   assert.doesNotMatch(published.body, /claude-test|Assisted by/);
+  assert.doesNotMatch(published.body, /Say yes|Count me in/);
+  const chat_history = published.ai[0].chat_history;
+  assert.match(chat_history, /Me: Say yes/);
   assert.deepEqual(published.ai, [
-    { provider: "claude", reported: true, model: "claude-test-2" },
+    {
+      provider: "claude",
+      reported: true,
+      model: "claude-test-2",
+      chat_history,
+    },
   ]);
   await p.locator(".conversation .ai-badge").first().hover();
   await p.getByRole("tooltip").filter({ hasText: "claude-test-2" }).waitFor();

@@ -282,6 +282,7 @@ pub struct Host {
     import_wake: Arc<tokio::sync::Notify>,
 }
 pub struct PublishInput {
+    pub feedback: Option<mdt_core::FeedbackMetadata>,
     pub ai: Vec<mdt_core::AiCredit>,
     pub circle_id: Option<String>,
     pub body: String,
@@ -790,6 +791,7 @@ impl Host {
                 let mut result = self
                     .publish(PublishInput {
                         ai: vec![],
+                        feedback: None,
                         body,
                         circle_id,
                         reply_to,
@@ -924,6 +926,7 @@ impl Host {
 
     pub async fn publish(&self, input: PublishInput) -> Result<Value> {
         let PublishInput {
+            feedback,
             ai,
             body,
             circle_id,
@@ -934,6 +937,9 @@ impl Host {
             destinations,
         } = input;
         let mut payload = json!({"body":body,"reply_to":reply_to,"attachments":attachments,"resolve_mentions":resolve_mentions,"destinations":destinations});
+        if feedback.is_some() {
+            payload["feedback"] = json!(&feedback);
+        }
         if !ai.is_empty() {
             payload["ai"] = json!(&ai);
         }
@@ -968,7 +974,7 @@ impl Host {
         };
         let store = self.store.clone();
         let post = tokio::task::spawn_blocking(move || {
-            store.publish_with_ai(
+            store.publish_with_metadata(
                 body,
                 reply_to,
                 attachments,
@@ -977,6 +983,7 @@ impl Host {
                     .map(|key| (key, fingerprint.as_str())),
                 &plans,
                 ai,
+                feedback,
             )
         })
         .await??;

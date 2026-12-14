@@ -378,6 +378,7 @@ fn model_credit_is_signed_separately_and_scoped_to_the_draft() {
     let ai = vec![mdt_core::AiCredit {
         provider: "claude".into(),
         model: Some("claude-test-2".into()),
+        chat_history: Some("Me: a walk?\nVibe: Yes".into()),
         reported: true,
     }];
     let body = "Come for a walk.";
@@ -386,6 +387,28 @@ fn model_credit_is_signed_separately_and_scoped_to_the_draft() {
         .unwrap();
     assert_eq!(post.body, body);
     assert_eq!(post.metadata.ai, ai);
+    let feedback = mdt_core::FeedbackMetadata {
+        version: "1.0".into(),
+        area: "Desktop".into(),
+        stack_trace: Some("at loadFeed".into()),
+    };
+    let report = store
+        .publish_with_metadata(
+            "Bug".into(),
+            None,
+            vec![],
+            None,
+            &[],
+            vec![],
+            Some(feedback.clone()),
+        )
+        .unwrap();
+    let saved = Document::from_markdown(&report.to_markdown().unwrap()).unwrap();
+    assert_eq!(saved.body, "Bug");
+    assert_eq!(saved.metadata.feedback, Some(feedback));
+    let mut tampered = saved;
+    tampered.metadata.feedback = None;
+    assert!(tampered.verify().is_err());
     assert_eq!(
         Document::from_markdown(&post.to_markdown().unwrap()).unwrap(),
         post

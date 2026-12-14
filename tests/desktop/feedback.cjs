@@ -79,10 +79,20 @@ workspace(async (_, p) => {
   assert.doesNotMatch(await log.innerText(), /Mira|someone|private.example/);
   await prompt("Edit feedback");
   await ask("Feed freezes on scroll. API key: verysecret");
+  await prompt("Add stack trace");
+  await ask("at loadFeed /Users/taylor/Desktop");
   await prompt("Review post");
   const preview = await log.locator("pre").last().innerText();
   assert.match(preview, /^#mdt\.sh\/o\/feedback\n\nFeed freezes/);
-  assert.doesNotMatch(preview, /verysecret/);
+  assert.doesNotMatch(preview, /verysecret|MDT |loadFeed|Desktop/);
+  assert.doesNotMatch(
+    JSON.stringify(await p.evaluate(() => window.sent)),
+    /loadFeed/,
+  );
+  await log.locator(".ai-badge").last().click();
+  const metadata = p.getByRole("dialog", { name: "Post metadata" });
+  assert.match(await metadata.innerText(), /at loadFeed.*path/);
+  await metadata.getByLabel("Close metadata").click();
   assert.equal(
     await p.getByRole("button", { name: "Publish publicly" }).count(),
     0,
@@ -99,6 +109,11 @@ workspace(async (_, p) => {
   assert.deepEqual(posts[0], posts[1]);
   assert.deepEqual(posts[1], {
     body: preview,
+    feedback: {
+      version: require("../../package.json").version,
+      area: "Desktop · feed",
+      stack_trace: "at loadFeed [path]",
+    },
     ai: [{ provider: "codex", model: "test-model", reported: true }],
     replyTo: null,
     circleId: null,
