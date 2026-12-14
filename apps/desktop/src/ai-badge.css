@@ -19,3 +19,23 @@ span.ai-badge {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+.preview-byline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.preview-byline .ai-badge,
+.vd-artifact-header .ai-badge,
+.editor-tabs > span.ai-badge {
+  padding: 2px 6px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 14px;
+  color: #d3c7ff;
+  border-color: #9575ff6b;
+  background: #9575ff24;
+}

@@ -118,6 +118,22 @@ workspace(async (_, p) => {
   assert.doesNotMatch(await editor.inputValue(), /My own words/);
   assert.match(await editor.inputValue(), /A walk sounds great/);
   assert.equal(await p.evaluate(() => window.requests?.length ?? 0), 0);
+  const tab = (name) => p.getByRole("tab", { name, exact: true });
+  await tab("Preview").click();
+  const previewBadge = p.locator(
+    ".composer .preview .preview-byline .ai-badge",
+  );
+  await previewBadge.hover();
+  await p.getByRole("tooltip").filter({ hasText: "claude-test-2" }).waitFor();
+  assert.doesNotMatch(
+    await p.locator(".composer .preview").innerText(),
+    /claude-test-2/,
+  );
+  const tooltipBox = await p.getByRole("tooltip").boundingBox();
+  assert.ok(
+    tooltipBox.y + tooltipBox.height < (await previewBadge.boundingBox()).y,
+  );
+  await tab("Write").click();
   await editor.press("Control+Enter");
   await p.locator(".conversation").waitFor();
   const published = await p.evaluate(() => window.requests[0]);
@@ -137,6 +153,13 @@ workspace(async (_, p) => {
   await p.locator(".vd-choices").getByText("Lake walk at ten?").waitFor();
   assert.equal(await button("Try a playful tone").count(), 1);
   assert.doesNotMatch(await p.getByRole("log").innerText(), /mdt-ui/);
+  const badges = p.locator(".vd-choices .ai-badge");
+  assert.equal(await badges.count(), 2);
+  await badges.first().hover();
+  await p
+    .getByRole("tooltip")
+    .filter({ hasText: "requested model alias" })
+    .waitFor();
   await click("Use option 1");
   await click("Continue in editor");
   await editor.waitFor();

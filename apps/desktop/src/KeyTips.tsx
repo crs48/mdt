@@ -74,7 +74,9 @@ export function KeyTips() {
       const r = el.getBoundingClientRect();
       const w = tip.offsetWidth,
         h = tip.offsetHeight;
-      const below = r.bottom + 7;
+      const below = r.bottom + 7,
+        above = r.top - h - 7;
+      const preferAbove = el.dataset.tipSide === "top" && above >= 6;
       tip.style.left =
         Math.max(6, Math.min(innerWidth - w - 6, r.left + (r.width - w) / 2)) +
         "px";
@@ -83,7 +85,7 @@ export function KeyTips() {
           6,
           Math.min(
             innerHeight - h - 6,
-            below + h + 6 > innerHeight ? r.top - h - 7 : below,
+            preferAbove || below + h + 6 > innerHeight ? above : below,
           ),
         ) + "px";
     }

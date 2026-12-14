@@ -50,6 +50,7 @@ export function AiBadge({
       role="img"
       aria-label={tip}
       data-tip={tip}
+      data-tip-side="top"
       title={web ? tip : undefined}
       onClick={(e) => e.stopPropagation()}
     >

@@ -1,3 +1,5 @@
+import { AiBadge, aiCredit } from "./AiBadge";
+import type { Attribution } from "./vibe-client";
 import { z } from "zod";
 import {
   Suggestions as Row,
@@ -40,11 +42,19 @@ export function readElements(answer: string) {
     return;
   }
 }
-export function Choices({ choices }: { choices: Elements["choices"] }) {
+export function Choices({
+  choices,
+  attribution,
+}: {
+  choices: Elements["choices"];
+  attribution?: Attribution;
+}) {
   return (
     <div className="vd-choices">
       {choices.map(({ title, text }, i) => (
-        <DraftArtifact key={i} title={i + 1 + " · " + title} text={text} />
+        <DraftArtifact key={i} title={i + 1 + " · " + title} text={text}>
+          <AiBadge ai={[aiCredit(attribution)]} />
+        </DraftArtifact>
       ))}
     </div>
   );

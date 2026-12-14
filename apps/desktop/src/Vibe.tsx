@@ -1829,7 +1829,10 @@ export default function Vibe({
                         </Markdown>
                       )}
                       {!!m.elements?.choices.length && (
-                        <Choices choices={m.elements.choices} />
+                        <Choices
+                          choices={m.elements.choices}
+                          attribution={m.attribution}
+                        />
                       )}
                       {m.role === "assistant" &&
                         !m.local &&

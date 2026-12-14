@@ -2252,7 +2252,7 @@ export function App({
                         }}
                       >
                         <div className="editor-tabs">
-                          <AiBadge ai={options.ai} />
+                          {!preview && <AiBadge ai={options.ai} />}
                           <TabsList aria-label="Post editor">
                             <TabsTab value="write">Write</TabsTab>
                             <TabsTab value="preview">Preview</TabsTab>
@@ -2335,6 +2335,12 @@ export function App({
                           />
                         </TabsPanel>
                         <TabsPanel value="preview" className="preview">
+                          {!!options.ai?.length && (
+                            <div className="preview-byline">
+                              <strong>{data?.name || "You"}</strong>
+                              <AiBadge ai={options.ai} />
+                            </div>
+                          )}
                           <DraftPreview body={body} options={options}>
                             {(value) => (
                               <PostContent
