@@ -82,19 +82,15 @@ export default function PostFromChat({
       : addition;
   const mismatch = target !== undefined && target !== writing.target;
   return (
-    <div className="vd-scroll vd-feedback vd-post">
-      <h2>
-        {writing.target?.startsWith("quote:")
-          ? "Quote post"
-          : writing.target
-            ? "Reply"
-            : "Post"}
-      </h2>
-      <textarea
-        aria-label="AI draft"
-        value={draft}
-        onChange={(e) => edit(e.target.value)}
-      />
+    <div className="vd-post">
+      <details>
+        <summary>Edit wording</summary>
+        <textarea
+          aria-label="AI draft"
+          value={draft}
+          onChange={(e) => edit(e.target.value)}
+        />
+      </details>
       <label>
         <input
           type="checkbox"

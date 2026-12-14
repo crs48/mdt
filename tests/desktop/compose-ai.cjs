@@ -56,8 +56,13 @@ workspace(async (_, p) => {
   assert.match(req.messages[0].content, /invitation to take a walk/);
   assert.match(req.messages[0].content, /close the app/);
   assert.doesNotMatch(req.messages[0].content, /ferry across/);
+  await click("Shorter");
+  assert.match(await chat.inputValue(), /shorter/);
+  assert.equal(await p.evaluate(() => window.ai.length), 1);
   await send("More specific");
   await button("Use in reply").nth(1).click();
+  await chat.waitFor();
+  await p.locator("[role=log] .vd-post").waitFor();
   const credit = p.getByLabel(/Credit Claude/);
   assert.equal(await credit.isChecked(), false);
   await credit.check();

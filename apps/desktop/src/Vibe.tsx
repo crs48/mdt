@@ -55,7 +55,13 @@ import {
 import { feedPrompt, pretty, type Proposal, type Recipe } from "./Morning";
 import type { Post } from "./types";
 import PostFromChat, { type Writing } from "./PostFromChat";
-import Feedback, { feedbackRequest } from "./Feedback";
+import Feedback, {
+  feedbackRequest,
+  addNote,
+  scrub,
+  type Report,
+  type FeedbackContext,
+} from "./Feedback";
 import "./dock.css";
 
 type Crumb = {
@@ -66,6 +72,9 @@ type Crumb = {
   ids?: string[];
 };
 type Session = Conversation & {
+  report?: Report;
+  previousPrompt?: string;
+  postIndex?: number;
   target?: string | null;
   context: Crumb[];
   prompt: string;
@@ -146,10 +155,7 @@ function useHost() {
   return host;
 }
 type Props = {
-  feedback: Pick<
-    React.ComponentProps<typeof Feedback>,
-    "names" | "author" | "openChannel" | "refresh" | "area"
-  >;
+  feedback: FeedbackContext;
   capture: () => Place;
   onVisit: (visit: Visit, restore?: boolean) => void;
   onOpen: (open: boolean) => void;
@@ -197,10 +203,8 @@ export default function Vibe({
   const [focus, setFocus] = useState(""),
     [hover, setHover] = useState("");
   const [mode, show] = useState<
-    "post" | "feedback" | "chat" | "view" | "settings" | "rename" | "delete"
+    "chat" | "view" | "settings" | "rename" | "delete"
   >("chat");
-  const [postIndex, choosePost] = useState(0);
-  const [feedbackNotes, setFeedbackNotes] = useState("");
   const [menu, setMenu] = useState(false),
     [rename, nameInput] = useState("");
   const [error, setError] = useState(""),
@@ -470,7 +474,25 @@ export default function Vibe({
   useLayoutEffect(() => {
     const el = chatLog.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [viewing, current?.messages, mode]);
+  }, [viewing, current?.messages, current?.report, mode]);
+  useLayoutEffect(() => {
+    // Keep keyboard shortcuts local when an inline action replaces its button.
+    if (mode === "chat" && current?.report && !current.report.busy && !mobile) {
+      const field = input.current;
+      if (
+        field &&
+        !field.closest(".vd-panel")?.contains(document.activeElement)
+      ) {
+        field.focus({ preventScroll: true });
+      }
+    }
+  }, [
+    current?.report?.phase,
+    current?.report?.editing,
+    current?.report?.busy,
+    mode,
+    mobile,
+  ]);
   const configure = (patch: Partial<Config>) =>
     setSnapshot((v) => (v ? { ...v, config: { ...v.config, ...patch } } : v));
   function stopTitle(id: string) {
@@ -524,16 +546,47 @@ export default function Vibe({
       }
     }
   }
+  function beginFeedback(t: Session, text?: string) {
+    if (t.busy || t.report?.busy) return;
+    const note = scrub(
+      (text ?? "").replace(/^\/feedback\s*/i, ""),
+      feedback.names,
+    );
+    follow.current = true;
+    patch(t.id, {
+      previousPrompt: t.report
+        ? t.previousPrompt
+        : text === undefined
+          ? t.prompt
+          : "",
+      report: addNote(feedback.area, note, t.report),
+      prompt: "",
+      postIndex: undefined,
+    });
+    input.current?.focus();
+  }
+  function endFeedback(t: Session) {
+    if (t.report?.busy) return;
+    patch(t.id, {
+      report: undefined,
+      prompt: t.previousPrompt ?? "",
+      previousPrompt: undefined,
+    });
+    input.current?.focus();
+  }
+  function suggest(t: Session, prompt: string) {
+    patch(t.id, { prompt });
+    input.current?.focus();
+  }
   async function send(t: Session) {
     const q = t.prompt.trim();
     follow.current = true;
     if (!snapshot || !q || t.busy || controllers.current.has(t.id)) return;
-    if (feedbackRequest(q)) {
-      setFeedbackNotes(q);
-      patch(t.id, { prompt: "" });
-      show("feedback");
+    if (t.report || feedbackRequest(q)) {
+      beginFeedback(t, q);
       return;
     }
+    patch(t.id, { postIndex: undefined });
     const id = t.id,
       job = new AbortController();
     controllers.current.set(id, job);
@@ -836,6 +889,9 @@ export default function Vibe({
           e.preventDefault();
           if (menu) setMenu(false);
           else if (mode !== "chat") show("chat");
+          else if (t?.report) endFeedback(t);
+          else if (t?.postIndex !== undefined)
+            patch(t.id, { postIndex: undefined });
           else select("");
         }
       }}
@@ -867,17 +923,13 @@ export default function Vibe({
             ) : (
               <button className="vd-name" onClick={() => show("chat")}>
                 <ArrowLeft />
-                {mode === "post"
-                  ? "Review draft"
-                  : mode === "feedback"
-                    ? "MDT feedback"
-                    : mode === "view"
-                      ? "HTML view"
-                      : mode === "settings"
-                        ? "Model settings"
-                        : mode === "rename"
-                          ? "Rename chat"
-                          : "Delete chat"}
+                {mode === "view"
+                  ? "HTML view"
+                  : mode === "settings"
+                    ? "Model settings"
+                    : mode === "rename"
+                      ? "Rename chat"
+                      : "Delete chat"}
               </button>
             )}
             {icon("New chat", <Plus />, () => start())}
@@ -934,8 +986,7 @@ export default function Vibe({
               <button
                 onClick={() => {
                   setMenu(false);
-                  setFeedbackNotes(t.prompt);
-                  show("feedback");
+                  if (!t.report) beginFeedback(t);
                 }}
               >
                 <MessagesSquare /> Give feedback
@@ -951,27 +1002,7 @@ export default function Vibe({
               </button>
             </div>
           )}
-          {mode === "post" ? (
-            <PostFromChat
-              messages={t.messages}
-              index={postIndex}
-              names={feedback.names}
-              writing={writing}
-              target={t.target}
-              close={() => select("")}
-            />
-          ) : mode === "feedback" ? (
-            <Feedback
-              {...feedback}
-              initial={feedbackNotes}
-              provider={config.provider}
-              enabled={!disabled}
-              openChannel={(channel) => {
-                select("");
-                feedback.openChannel(channel);
-              }}
-            />
-          ) : mode === "settings" ? (
+          {mode === "settings" ? (
             <div className="vd-scroll">
               <details className="vibe-settings" open>
                 <summary>
@@ -1233,47 +1264,59 @@ export default function Vibe({
           ) : (
             <>
               <div className="vd-context">
-                {t.context.map((c) => (
+                {t.report ? (
                   <button
-                    key={c.kind}
-                    disabled={t.busy}
-                    aria-label={"Remove " + c.label}
-                    title={
-                      "Remove " +
-                      c.label +
-                      (c.kind === "page" ? " and its post excerpts" : "")
-                    }
-                    onClick={() => toggle(c.kind)}
+                    aria-label="End feedback"
+                    disabled={!!t.report.busy}
+                    onClick={() => endFeedback(t)}
                   >
-                    {c.kind === "post" ? (
-                      <FileText />
-                    ) : c.kind === "rules" ? (
-                      <SlidersHorizontal />
-                    ) : c.kind === "library" ? (
-                      <Library />
-                    ) : (
-                      <Layers />
-                    )}
-                    <span>
-                      {c.label}
-                      {c.count ? " · " + c.count + " posts" : ""}
-                    </span>
-                    <X />
+                    <MessagesSquare /> Feedback <X />
                   </button>
-                ))}
-                {!t.context.length && <small>General chat</small>}
-                {icon(
-                  "Attach current page",
-                  <Paperclip />,
-                  () =>
-                    patch(t.id, {
-                      scene: { origin: capture(), label: page },
-                      context: [
-                        ...context(),
-                        ...t.context.filter((c) => c.kind === "library"),
-                      ],
-                    }),
-                  t.busy,
+                ) : (
+                  <>
+                    {t.context.map((c) => (
+                      <button
+                        key={c.kind}
+                        disabled={t.busy}
+                        aria-label={"Remove " + c.label}
+                        title={
+                          "Remove " +
+                          c.label +
+                          (c.kind === "page" ? " and its post excerpts" : "")
+                        }
+                        onClick={() => toggle(c.kind)}
+                      >
+                        {c.kind === "post" ? (
+                          <FileText />
+                        ) : c.kind === "rules" ? (
+                          <SlidersHorizontal />
+                        ) : c.kind === "library" ? (
+                          <Library />
+                        ) : (
+                          <Layers />
+                        )}
+                        <span>
+                          {c.label}
+                          {c.count ? " · " + c.count + " posts" : ""}
+                        </span>
+                        <X />
+                      </button>
+                    ))}
+                    {!t.context.length && <small>General chat</small>}
+                    {icon(
+                      "Attach current page",
+                      <Paperclip />,
+                      () =>
+                        patch(t.id, {
+                          scene: { origin: capture(), label: page },
+                          context: [
+                            ...context(),
+                            ...t.context.filter((c) => c.kind === "library"),
+                          ],
+                        }),
+                      t.busy,
+                    )}
+                  </>
                 )}
               </div>
               <div
@@ -1288,7 +1331,7 @@ export default function Vibe({
                 aria-label="Conversation"
                 aria-busy={!!t.busy}
               >
-                {!t.messages.length ? (
+                {!t.messages.length && !t.report ? (
                   <div className="vd-welcome">
                     <Sparkles />
                     <h2>
@@ -1337,8 +1380,7 @@ export default function Vibe({
                     {t.target === undefined && (
                       <button
                         onClick={() => {
-                          setFeedbackNotes(t.prompt);
-                          show("feedback");
+                          beginFeedback(t);
                         }}
                       >
                         Give feedback
@@ -1441,24 +1483,113 @@ export default function Vibe({
                           {m.content || "Thinking…"}
                         </Markdown>
                       )}
-                      {m.role === "assistant" && m.content && !t.busy && (
-                        <button
-                          onClick={() => {
-                            choosePost(i);
-                            show("post");
-                          }}
-                        >
-                          {writing.target?.startsWith("quote:")
-                            ? "Use in quote"
-                            : writing.target
-                              ? "Use in reply"
-                              : "Use as post"}
-                        </button>
-                      )}
+                      {m.role === "assistant" &&
+                        m.content &&
+                        !t.busy &&
+                        !t.report && (
+                          <>
+                            <div className="vd-suggestions">
+                              <button
+                                aria-expanded={t.postIndex === i}
+                                onClick={(e) => {
+                                  patch(t.id, {
+                                    postIndex:
+                                      t.postIndex === i ? undefined : i,
+                                  });
+                                  const el = e.currentTarget;
+                                  requestAnimationFrame(() =>
+                                    el.scrollIntoView({ block: "start" }),
+                                  );
+                                }}
+                              >
+                                {t.postIndex === i
+                                  ? "Hide options"
+                                  : writing.target?.startsWith("quote:")
+                                    ? "Use in quote"
+                                    : writing.target
+                                      ? "Use in reply"
+                                      : "Use as post"}
+                              </button>
+                              {i === t.messages.length - 1 && !t.prompt && (
+                                <>
+                                  <button
+                                    onClick={() =>
+                                      suggest(
+                                        t,
+                                        "Make it shorter while keeping my main point.",
+                                      )
+                                    }
+                                  >
+                                    Shorter
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      suggest(
+                                        t,
+                                        "Make it sound more conversational.",
+                                      )
+                                    }
+                                  >
+                                    More casual
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                            {t.postIndex === i && (
+                              <PostFromChat
+                                key={t.id}
+                                messages={t.messages}
+                                index={i}
+                                names={feedback.names}
+                                writing={writing}
+                                target={t.target}
+                                close={() => {
+                                  patch(t.id, { postIndex: undefined });
+                                  select("");
+                                }}
+                              />
+                            )}
+                          </>
+                        )}
                     </article>
                   ))
                 )}
-                {t.scene?.draft && (
+                {t.report && (
+                  <Feedback
+                    {...feedback}
+                    report={t.report}
+                    provider={config.provider}
+                    enabled={!disabled}
+                    pending={!!t.prompt.trim()}
+                    update={(changes) => {
+                      follow.current = true;
+                      patch(t.id, (session) =>
+                        session.report
+                          ? { report: { ...session.report, ...changes } }
+                          : {},
+                      );
+                    }}
+                    edit={() => {
+                      patch(t.id, {
+                        prompt: t.report!.text,
+                        report: {
+                          ...t.report!,
+                          phase: "notes",
+                          editing: true,
+                          error: "",
+                          confirmed: false,
+                        },
+                      });
+                      input.current?.focus();
+                    }}
+                    suggest={(text) => suggest(t, text)}
+                    openChannel={(channel) => {
+                      select("");
+                      feedback.openChannel(channel);
+                    }}
+                  />
+                )}
+                {!t.report && t.scene?.draft && (
                   <button
                     onClick={() => {
                       onProposal(t.scene!.draft!);
@@ -1468,7 +1599,7 @@ export default function Vibe({
                     Review Morning changes
                   </button>
                 )}
-                {t.code && (
+                {!t.report && t.code && (
                   <button onClick={() => show("view")}>Open HTML draft</button>
                 )}
               </div>
@@ -1478,13 +1609,22 @@ export default function Vibe({
                   aria-label="Message to AI"
                   rows={2}
                   value={t.prompt}
-                  maxLength={9000}
+                  disabled={!!t.report?.busy || t.report?.phase === "done"}
+                  maxLength={
+                    t.report ? Math.max(6000, t.report.text.length) : 9000
+                  }
                   placeholder={
-                    t.context.some((c) => c.kind === "rules")
-                      ? "How should Morning change?"
-                      : t.target !== undefined
-                        ? "Share your rough thoughts…"
-                        : "Ask Vibe anything…"
+                    t.report
+                      ? t.report.phase === "done"
+                        ? "Feedback sent"
+                        : t.report.text
+                          ? "Add a detail…"
+                          : "What happened?"
+                      : t.context.some((c) => c.kind === "rules")
+                        ? "How should Morning change?"
+                        : t.target !== undefined
+                          ? "Share your rough thoughts…"
+                          : "Ask Vibe anything…"
                   }
                   onChange={(e) => patch(t.id, { prompt: e.target.value })}
                   onKeyDown={(e) => {
@@ -1494,7 +1634,8 @@ export default function Vibe({
                       !e.nativeEvent.isComposing
                     ) {
                       e.preventDefault();
-                      if (!disabled || feedbackRequest(t.prompt)) void send(t);
+                      if (t.report || !disabled || feedbackRequest(t.prompt))
+                        void send(t);
                     }
                   }}
                 />
@@ -1506,21 +1647,33 @@ export default function Vibe({
                     {provider}
                     <ChevronDown />
                   </button>
-                  {icon(
-                    t.context.some((c) => c.kind === "library")
-                      ? "Detach library"
-                      : "Attach library",
-                    <Library />,
-                    () => toggle("library"),
-                    t.busy || (config.provider === "local" && !config.tools),
-                  )}
-                  {icon(
-                    t.context.some((c) => c.kind === "rules")
-                      ? "Detach Morning rules"
-                      : "Edit Morning",
-                    <SlidersHorizontal />,
-                    () => toggle("rules"),
-                    t.busy,
+                  {t.report ? (
+                    <button
+                      disabled={!!t.report.busy}
+                      onClick={() => endFeedback(t)}
+                    >
+                      {t.report.phase === "done" ? "Back to chat" : "Cancel"}
+                    </button>
+                  ) : (
+                    <>
+                      {icon(
+                        t.context.some((c) => c.kind === "library")
+                          ? "Detach library"
+                          : "Attach library",
+                        <Library />,
+                        () => toggle("library"),
+                        t.busy ||
+                          (config.provider === "local" && !config.tools),
+                      )}
+                      {icon(
+                        t.context.some((c) => c.kind === "rules")
+                          ? "Detach Morning rules"
+                          : "Edit Morning",
+                        <SlidersHorizontal />,
+                        () => toggle("rules"),
+                        t.busy,
+                      )}
+                    </>
                   )}
                   {t.busy
                     ? icon("Stop response", <StopCircle />, () => {
@@ -1533,7 +1686,10 @@ export default function Vibe({
                         "Send",
                         <ArrowUp />,
                         () => void send(t),
-                        (disabled && !feedbackRequest(t.prompt)) ||
+                        !!t.report?.busy ||
+                          (!t.report &&
+                            disabled &&
+                            !feedbackRequest(t.prompt)) ||
                           !t.prompt.trim(),
                       )}
                 </div>

@@ -10,7 +10,7 @@ Choose **Draft a post** in a new chat or **Ask Vibe** in the individual editor. 
 
 The removable **Thread** chip includes the target and up to seven available ancestors in reading order, with at most 2,000 characters of text per post. Private imports follow your data settings. Thread excerpts are held in memory for that chat. Removing the chip stops further attachment but earlier answers may still mention those posts.
 
-Refine the wording in chat. Choose **Use as post** or **Use in reply** on the response you prefer. Edit it, then choose **Continue in editor**. Existing text stays in place unless you choose to replace it. You control publication, audience and cross-posting in the normal composer.
+Refine the wording in chat. Suggestions such as **Shorter** fill in the message box so you can change the request before sending. Choose **Use as post** or **Use in reply** on the response you prefer. Options expand under the message. Edit it, then choose **Continue in editor**. Existing text stays in place unless you choose to replace it. You control publication, audience and cross-posting in the normal composer.
 
 Two independent options add visible Markdown to your draft. Both start off.
 
@@ -19,9 +19,9 @@ Two independent options add visible Markdown to your draft. Both start off.
 
 ## Public feedback
 
-Choose **Give feedback** in a new chat or the chat title menu. Start a message with `/feedback` or “Help me report a bug” to open the same editor. Ordinary chat messages follow the chat context settings below.
+Choose **Give feedback** in a new chat or the chat title menu. Start a message with `/feedback` or “Help me report a bug” to start giving feedback in the same conversation. The Feedback chip keeps earlier messages out of your report. Select it to discard the report and resume ordinary chat. Ordinary chat messages follow the chat context settings below.
 
-**Draft with AI** lets you inspect the cleaned notes before sending them to your selected provider. The request excludes chat history, attached posts, files and library tools. **Review post** works without a model. Check both previews for details the automatic filters missed, including names, locations and identifying circumstances. Leave security vulnerabilities and secrets out of public reports.
+Use the regular message box to describe the issue or add details. Each message is redacted locally. Check the result before selecting **Send to** your chosen model. Use **Edit** to replace the notes in the same input. Feedback turns are temporary and excluded from saved chat history. The request excludes chat history, attached posts, files and library tools. **Review post** works without a model. Check both previews for details the automatic filters missed, including names, locations and identifying circumstances. Leave security vulnerabilities and secrets out of public reports.
 
 **Publish publicly** signs the reviewed text with your regular MDT identity. It includes the app version, desktop or mobile, and the general screen. Anyone can use the public tag `#mdt.sh/o/feedback`. Select the tag in the editor to browse locally available reports. The usual MDT sync and replication rules apply. A post does not guarantee delivery to a maintainer.
 

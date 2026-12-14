@@ -633,56 +633,57 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
     }
   }
 }
-.vd-feedback h2 {
-  font-size: 18px;
-  letter-spacing: -0.4px;
-  margin: 14px 0 6px;
-}
-.vd-feedback p {
-  color: var(--dim);
-  margin: 6px 0 12px;
-  overflow-wrap: anywhere;
-}
-.vd-feedback pre,
-.vd-feedback textarea {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: inherit;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--background);
-}
-.vd-feedback textarea {
-  height: 148px;
-  margin: 0;
-}
-.vd-feedback > div {
+.vd-suggestions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
-.vd .vd-feedback button.vd-channel {
-  color: var(--glow);
-  padding: 0;
+.vd .vd-log .vd-suggestions button {
+  border-radius: 16px;
+  padding: 5px 10px;
 }
-.vd-feedback label {
-  display: block;
-  margin: 12px 0;
-  overflow-wrap: anywhere;
+.vd .vd-log .vd-suggestions button.vd-primary:enabled {
+  background: var(--glow);
+  color: white;
 }
-.vd-feedback input {
-  vertical-align: middle;
-  accent-color: var(--glow);
-}
-.vd-post details {
-  margin: 12px 0;
+.vd-post {
+  margin: 10px 0;
+  padding: 4px 0;
+  font-size: 13px;
 }
 .vd-post summary {
   cursor: pointer;
   color: var(--dim);
 }
-.vd-post pre {
-  max-height: 220px;
+.vd-post textarea {
+  font: inherit;
+  width: 100%;
+  min-height: 110px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  background: var(--background);
+  color: inherit;
+  border-radius: 8px;
+}
+.vd-post pre,
+.vd-feedback pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 205px;
   overflow: auto;
+  font: inherit;
+}
+.vd-feedback article[data-speaker="assistant"] {
+  white-space: pre-wrap;
+}
+.vd-post label,
+.vd-feedback label {
+  display: block;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.vd-post input,
+.vd-feedback input {
+  vertical-align: middle;
+  accent-color: var(--glow);
 }

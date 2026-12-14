@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { version } from "../../../package.json";
-import { Button } from "./components/ui";
 
 const feedbackTag = "mdt.sh/o/feedback";
 
@@ -53,85 +51,97 @@ export function scrub(text: string, names: string[]) {
   return result.trim();
 }
 
-type Props = {
-  initial: string;
+export type Report = {
+  area: string;
+  turns: { role: "user" | "assistant"; content: string }[];
+  text: string;
+  phase: "notes" | "draft" | "review" | "done";
+  editing?: boolean;
+  busy?: "draft" | "publish";
+  error?: string;
+  confirmed?: boolean;
+  request?: { body: string; key: string };
+};
+
+export function addNote(area: string, note: string, prev?: Report): Report {
+  const text = prev?.editing
+    ? note
+    : [prev?.text, note].filter(Boolean).join("\n\n");
+  const turns = prev?.turns ?? [];
+  return {
+    area: prev?.area ?? area,
+    phase: "notes",
+    text,
+    request: prev?.request,
+    turns: note ? [...turns, { role: "user", content: note }] : turns,
+  };
+}
+
+export type FeedbackContext = {
   names: string[];
   author: string;
   area: string;
-  provider: string;
-  enabled: boolean;
   openChannel: (tag: string) => void;
   refresh: () => void;
 };
 
 export default function Feedback({
-  initial,
+  report: r,
+  update,
+  edit,
+  suggest,
   names,
   author,
-  area,
   provider,
   enabled,
   openChannel,
   refresh,
-}: Props) {
-  const [text, edit] = useState(initial.replace(/^\/feedback\s*/i, ""));
-  const [phase, step] = useState<
-    "notes" | "model" | "draft" | "review" | "done"
-  >("notes");
-  const [confirmed, confirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, fail] = useState("");
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (phase === "review" || phase === "model") heading.current?.focus();
-  }, [phase]);
-  const job = useRef("");
-  const request = useRef({ body: "", key: "" });
-  useEffect(
-    () => () => {
-      if (job.current)
-        void invoke("vibe_cancel", { id: job.current }).catch(() => {});
-    },
-    [],
-  );
-  const clean = scrub(text, names);
-  const [surface] = useState(area);
+  pending,
+}: FeedbackContext & {
+  report: Report;
+  update: (changes: Partial<Report>) => void;
+  edit: () => void;
+  suggest: (text: string) => void;
+  provider: string;
+  enabled: boolean;
+  pending: boolean;
+}) {
   const body =
-    "#" + feedbackTag + "\n\n" + clean + "\n\nMDT " + version + " · " + surface;
-  function review(next: "model" | "review") {
-    confirm(false);
-    edit(clean);
-    fail("");
-    step(next);
-  }
+    "#" + feedbackTag + "\n\n" + r.text + "\n\nMDT " + version + " · " + r.area;
+  const model =
+    provider === "local"
+      ? "your local model"
+      : provider === "codex"
+        ? "Codex"
+        : "Claude";
   async function draft() {
-    const id = crypto.randomUUID();
-    job.current = id;
-    setBusy(true);
-    fail("");
+    update({ busy: "draft", error: "" });
     try {
       const answer = await invoke<string>("vibe_feedback", {
-        id,
+        id: crypto.randomUUID(),
         provider,
-        notes: clean,
+        notes: r.text,
       });
       if (answer.length > 12000) throw Error();
-      const result = scrub(answer, names);
-      if (!result || result.length > 6000) throw Error();
-      edit(result);
-      step("draft");
+      const text = scrub(answer, names);
+      if (!text || text.length > 6000) throw Error();
+      update({
+        busy: undefined,
+        phase: "draft",
+        text,
+        turns: [...r.turns, { role: "assistant", content: text }],
+      });
     } catch {
-      fail("Couldn’t draft with AI. Try again or review your own wording.");
-    } finally {
-      job.current = "";
-      setBusy(false);
+      update({
+        busy: undefined,
+        error: "Couldn’t draft with AI. Try again or review your own wording.",
+      });
     }
   }
   async function publish() {
-    setBusy(true);
-    fail("");
-    if (request.current.body !== body)
-      request.current = { body, key: crypto.randomUUID() };
+    const request =
+      r.request?.body === body ? r.request : { body, key: crypto.randomUUID() };
+    update({ busy: "publish", request, error: "" });
     try {
       await invoke("publish", {
         body,
@@ -139,127 +149,135 @@ export default function Feedback({
         circleId: null,
         attachments: [],
         destinations: [],
-        idempotencyKey: request.current.key,
+        idempotencyKey: request.key,
       });
-      step("done");
+      update({ phase: "done", busy: undefined });
       refresh();
     } catch {
-      fail(
-        "Couldn’t confirm publication. Retry with the same text to avoid duplicates.",
-      );
-    } finally {
-      setBusy(false);
+      update({
+        busy: undefined,
+        error:
+          "Couldn’t confirm publication. Retry with the same text to avoid duplicates.",
+      });
     }
   }
-  const preview = phase === "model" || phase === "review";
-  const model =
-    provider === "local"
-      ? "your local model"
-      : provider === "codex"
-        ? "Codex"
-        : "Claude";
+  const locked = !!r.busy || pending;
   return (
-    <div className="vd-scroll vd-feedback" key={phase}>
-      <button
-        className="vd-channel"
-        disabled={busy}
-        onClick={() => openChannel(feedbackTag)}
-      >
-        #{feedbackTag} ↗
-      </button>
-      {phase === "done" ? (
-        <p role="status">
-          Posted to MDT. Your feedback is saved locally and ready to share.
-        </p>
+    <div className="vd-feedback">
+      {!r.turns.length && (
+        <article>
+          What could work better? Describe what happened or share an idea. I’ll
+          keep this separate from your other messages and attachments.
+        </article>
+      )}
+      {r.turns.map((turn, i) => (
+        <article data-speaker={turn.role} key={i}>
+          {turn.content}
+        </article>
+      ))}
+      {!r.text ? (
+        <div className="vd-suggestions">
+          <button disabled={pending} onClick={() => suggest("When I ")}>
+            Report a bug
+          </button>
+          <button
+            disabled={pending}
+            onClick={() => suggest("I’d love to be able to ")}
+          >
+            Suggest a feature
+          </button>
+        </div>
+      ) : r.phase === "done" ? (
+        <article role="status">
+          Posted to MDT. Saved locally and ready to share.
+          <button onClick={() => openChannel(feedbackTag)}>
+            #{feedbackTag} ↗
+          </button>
+        </article>
+      ) : r.editing ? (
+        <p>Edit the text below and press Send to check it again.</p>
+      ) : r.phase === "review" ? (
+        <article>
+          <p>
+            Here’s the public post, signed as <strong>{author}</strong>. Copies
+            may persist.
+          </p>
+          <pre>{body}</pre>
+          <label>
+            <input
+              type="checkbox"
+              disabled={locked}
+              checked={!!r.confirmed}
+              onChange={(e) => update({ confirmed: e.target.checked })}
+            />{" "}
+            I checked for private details
+          </label>
+          <div className="vd-suggestions">
+            <button disabled={locked} onClick={edit}>
+              Edit
+            </button>
+            <button
+              className="vd-primary"
+              disabled={locked || !r.confirmed}
+              onClick={publish}
+            >
+              {r.busy ? "Posting…" : "Publish publicly"}
+            </button>
+          </div>
+        </article>
       ) : (
-        <>
-          <h2 tabIndex={-1} ref={heading}>
-            {phase === "review"
-              ? "Review public post"
-              : phase === "model"
-                ? "Check what goes to " + model
-                : phase === "draft"
-                  ? "Edit your draft"
-                  : "What could work better?"}
-          </h2>
-          {preview ? (
-            <pre>{phase === "model" ? clean : body}</pre>
-          ) : (
+        <article>
+          {r.phase === "notes" ? (
             <>
+              {r.turns.length > 1 && (
+                <>
+                  <p>Here’s the updated text after redaction.</p>
+                  <pre>{r.text}</pre>
+                </>
+              )}
               <p>
-                For a bug, describe the steps, what you expected and what
-                happened. For an idea, tell us what you’d like to do and why.
+                Check for personal details.{" "}
+                {enabled
+                  ? "Only the latest redacted text goes to " +
+                    model +
+                    " if you choose to send it."
+                  : "You can post this in your own words."}
               </p>
-              <textarea
-                autoFocus
-                aria-label="Feedback"
-                maxLength={6000}
-                value={text}
-                onChange={(e) => edit(e.target.value)}
-                placeholder="When I…"
-              />
             </>
-          )}
-          {phase === "review" ? (
-            <label>
-              <input
-                type="checkbox"
-                aria-label="I checked for private details"
-                checked={confirmed}
-                disabled={busy}
-                onChange={(e) => confirm(e.target.checked)}
-              />{" "}
-              I checked for private details. This post is public and signed as{" "}
-              <strong>{author}</strong>. Copies may persist.
-            </label>
           ) : (
             <p>
-              Only your feedback is used. Chat history, posts and files stay
-              out. Automatic redaction can miss details. Remove anything
-              personal.
+              How does that sound? Add details below or review the public post.
             </p>
           )}
-          <div>
-            {preview ? (
-              <>
-                <Button
-                  disabled={busy}
-                  onClick={() => {
-                    fail("");
-                    step("draft");
-                  }}
-                >
-                  Edit
-                </Button>
-                {phase === "model" ? (
-                  <Button disabled={busy || !clean} onClick={draft}>
-                    {busy ? "Drafting…" : "Send to " + model}
-                  </Button>
-                ) : (
-                  <Button
-                    disabled={busy || !clean || !confirmed}
-                    onClick={publish}
-                  >
-                    {busy ? "Posting…" : "Publish publicly"}
-                  </Button>
-                )}
-              </>
-            ) : (
-              <>
-                {enabled && (
-                  <Button disabled={!clean} onClick={() => review("model")}>
-                    Draft with AI
-                  </Button>
-                )}
-                <Button disabled={!clean} onClick={() => review("review")}>
-                  Review post
-                </Button>
-              </>
+          <div className="vd-suggestions">
+            {r.phase === "notes" && r.turns.length === 1 && (
+              <button disabled={locked} onClick={() => suggest("I expected ")}>
+                Add expected result
+              </button>
             )}
+            {enabled && r.phase === "notes" && (
+              <button disabled={locked || r.text.length > 6000} onClick={draft}>
+                {r.busy ? "Drafting…" : "Send to " + model}
+              </button>
+            )}
+            <button disabled={locked} onClick={edit}>
+              Edit
+            </button>
+            <button
+              disabled={locked}
+              onClick={() =>
+                update({ phase: "review", confirmed: false, error: "" })
+              }
+            >
+              Review post
+            </button>
           </div>
-          {error && <p role="alert">{error}</p>}
-        </>
+          {r.text.length > 6000 && (
+            <p>Shorten the notes to 6,000 characters for AI drafting.</p>
+          )}
+        </article>
       )}
+      {r.error && <p role="alert">{r.error}</p>}
     </div>
   );
 }
