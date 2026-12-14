@@ -73,13 +73,15 @@ fn start() -> FeedCursor {
     }
 }
 
+type CandidatePage = (Vec<Candidate>, Option<FeedCursor>, HashMap<String, String>);
+
 fn candidates(
     db: &Connection,
     viewer: &str,
     before: FeedCursor,
     watermark: i64,
     limit: usize,
-) -> Result<(Vec<Candidate>, Option<FeedCursor>, HashMap<String, String>)> {
+) -> Result<CandidatePage> {
     let mut stmt = db.prepare_cached(&FeedQuery::Chronological.sql())?;
     let mut rows = stmt.query(params![
         before.created_at as i64,
