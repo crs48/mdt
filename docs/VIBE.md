@@ -18,7 +18,7 @@ History is local to this profile. The workspace has a 64 MiB safety limit. A fai
 
 Choose **Draft a post** in a new chat or **Ask Vibe** in the individual editor. In a conversation, the sparkle beside **Reply** opens both the reply editor and a new writing chat for that message. Nothing goes to the model until you send. Edit the prefilled prompt to change how much of an existing draft to send. It starts with up to 8,800 characters of the draft.
 
-Replies open directly below the selected message in the conversation or reading pane. Cancel a reply to keep its draft for this session. When quoting, your words appear above the original in both Write and Preview. The counter tracks the 1,800-character text cutoff for each post. Longer text can still be published and expanded using **Show more**. Media has a separate collapse rule.
+Replies open directly below the selected message in the conversation or reading pane. Cancel a reply to keep its draft for this session. When quoting, your words appear above the original in both Write and Preview. The counter tracks the 280-character text cutoff for each post. MDT applies its X cross-post character weights to the Markdown, counting emoji clusters as two and URLs at their full length. Longer text can still be published and expanded using **Show more**. Media has a separate collapse rule.
 
 The removable **Thread** chip includes the target and up to seven available ancestors in reading order, with at most 2,000 characters of text per post. Private imports follow your data settings. Thread excerpts are held in memory for that chat. Removing the chip stops further attachment but earlier answers may still mention those posts.
 

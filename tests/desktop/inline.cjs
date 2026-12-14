@@ -19,10 +19,12 @@ workspace(async (_, p) => {
   await p.setViewportSize({ width: 840, height: 760 });
   await p.locator(".composer-footer .primary").click({ trial: true });
   await p.setViewportSize({ width: 1240, height: 800 });
-  await edit.fill("x".repeat(1800));
+  await edit.fill("x".repeat(280));
   assert.match(await budget.innerText(), /^0 chars/);
   await edit.press("y");
   assert.match(await budget.innerText(), /^1 over/);
+  await edit.fill("x".repeat(278) + "👩‍💻");
+  assert.match(await budget.innerText(), /^0 chars/);
   await edit.press("Escape");
   await p.locator(".composer").waitFor({ state: "detached" });
   await p.keyboard.press("Escape");
@@ -48,6 +50,19 @@ workspace(async (_, p) => {
   assert.equal(await p.locator("dialog.sheet").count(), 0);
   await edit.press("Escape");
   await p.locator(".reader .composer").waitFor({ state: "detached" });
+  await p.getByLabel("Close reading pane").click();
+  await p.keyboard.press("c");
+  await edit.fill("z".repeat(279) + "👩‍💻" + "after");
+  await edit.press("Control+Enter");
+  const card = p.locator(".feed>.post").first();
+  const more = card.getByRole("button", { name: "Show more", exact: true });
+  await more.waitFor();
+  assert.equal(
+    (await card.locator(".markdown").first().innerText()).trim(),
+    "z".repeat(279) + "…",
+  );
+  await more.click();
+  assert.match(await card.innerText(), /👩‍💻after/);
   console.log(
     "Inline replies, thread context, counter, nested quote and reading pane passed",
   );

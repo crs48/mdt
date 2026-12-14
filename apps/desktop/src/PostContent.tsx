@@ -9,14 +9,34 @@ const Markdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
 );
 
-export const ARTICLE_THRESHOLD = 1800;
+const FEED_LIMIT = 280;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// Match the conservative character weights in mdt-social's x_weight.
+// Track a source offset too, so an expanded post always retains its exact Markdown.
+function feedLength(text: string, stopAtOverflow = false) {
+  if (/^[\x00-\x7f]*$/.test(text))
+    return { count: text.length, end: Math.min(text.length, FEED_LIMIT) };
+  let count = 0,
+    end = 0;
+  for (const { segment, index } of graphemes.segment(text)) {
+    count += /^[\u0000-\u10ff\u2000-\u200d\u2010-\u201f\u2032-\u2037]+$/.test(
+      segment,
+    )
+      ? segment.length
+      : 2;
+    if (count <= FEED_LIMIT) end = index + segment.length;
+    else if (stopAtOverflow) break;
+  }
+  return { count, end };
+}
 export function TextBudget({ text }: { text: string }) {
-  const remaining = ARTICLE_THRESHOLD - strip(text).length;
+  const remaining = FEED_LIMIT - feedLength(strip(text)).count;
   return (
     <span
       className="text-budget"
       data-over={remaining < 0}
-      data-tip="Feed previews shorten text over 1,800 characters. Media can collapse separately."
+      data-tip={`Feed previews shorten text over ${FEED_LIMIT} weighted characters. Media can collapse separately.`}
     >
       {remaining < 0
         ? `${-remaining} over · shortened in feed`
@@ -47,13 +67,9 @@ export function PostContent({
     body = strip(raw);
   const [expanded, setExpanded] = useState(full);
 
-  const long = body.length > ARTICLE_THRESHOLD;
-  const preview = body.slice(0, 1200);
-  const boundary = preview.lastIndexOf("\n\n");
-  const shown =
-    long && !full && !expanded
-      ? `${preview.slice(0, boundary > 300 ? boundary : preview.length)}\n\n…`
-      : body;
+  const { count, end } = feedLength(body, true);
+  const long = count > FEED_LIMIT;
+  const shown = long && !full && !expanded ? body.slice(0, end) + "…" : body;
   return (
     <div
       className={[
