@@ -55,6 +55,40 @@ pub struct Source {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct AiCredit {
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub reported: bool,
+}
+
+impl AiCredit {
+    fn valid(&self) -> bool {
+        matches!(
+            self.provider.as_str(),
+            "local" | "claude" | "codex" | "unknown"
+        ) && match self.model.as_deref() {
+            None => !self.reported,
+            Some(id) => {
+                id.len() <= 160
+                    && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._:+/-".contains(&b))
+                    && !id.contains("..")
+                    && !matches!(
+                        id.split_once('/')
+                            .map(|(root, _)| root.to_ascii_lowercase())
+                            .as_deref(),
+                        Some("users" | "home" | "tmp" | "private" | "var")
+                    )
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Metadata {
     pub format: String,
     pub author: String,
@@ -68,6 +102,8 @@ pub struct Metadata {
     pub revision: Option<Revision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawal: Option<Withdrawal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ai: Vec<AiCredit>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -112,7 +148,16 @@ impl Document {
         source: Option<Source>,
         attachments: Vec<Attachment>,
     ) -> Result<Self> {
-        Self::create_at(identity, name, body, reply_to, source, attachments, now())
+        Self::create_at(
+            identity,
+            name,
+            body,
+            reply_to,
+            source,
+            attachments,
+            now(),
+            vec![],
+        )
     }
 
     pub fn create_import(
@@ -131,11 +176,12 @@ impl Document {
             Some(source),
             attachments,
             created_at,
+            vec![],
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create_at(
+    pub(crate) fn create_at(
         identity: &Identity,
         name: &str,
         body: String,
@@ -143,6 +189,7 @@ impl Document {
         source: Option<Source>,
         attachments: Vec<Attachment>,
         created_at: u64,
+        ai: Vec<AiCredit>,
     ) -> Result<Self> {
         let mut nonce = [0; 16];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
@@ -158,6 +205,7 @@ impl Document {
                 attachments,
                 revision: None,
                 withdrawal: None,
+                ai,
             },
             body,
             id: String::new(),
@@ -183,6 +231,12 @@ impl Document {
             (m.format == "mdt.withdrawal.v1") == m.withdrawal.is_some(),
             "Withdrawal metadata requires mdt.withdrawal.v1"
         );
+        if !m.ai.is_empty() {
+            ensure!(
+                m.format == "mdt.post.v2" && m.ai.len() <= 8 && m.ai.iter().all(AiCredit::valid),
+                "Invalid AI attribution"
+            );
+        }
         if let Some(withdrawal) = &m.withdrawal {
             ensure!(
                 valid_id(&withdrawal.root)
@@ -378,6 +432,7 @@ impl Document {
             original.metadata.source.clone(),
             attachments,
         )?;
+        post.metadata.ai.clone_from(&original.metadata.ai);
         post.metadata.revision = Some(Revision {
             root: original.id.clone(),
             parents,

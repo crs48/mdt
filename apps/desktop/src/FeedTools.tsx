@@ -1,3 +1,4 @@
+import { AiBadge } from "./AiBadge";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, CornerDownRight, Reply, Sparkles, X } from "lucide-react";
@@ -232,6 +233,7 @@ export function Conversation({
           <button className="context-line" onClick={() => open(parent)}>
             <CornerDownRight size={15} />
             <strong>{parent.metadata.name}</strong>
+            <AiBadge ai={parent.metadata.ai} />
             <span>{plain(parent)}</span>
           </button>
         ) : (
@@ -255,6 +257,7 @@ export function Conversation({
             <Seal id={p.metadata.author} />
             <div>
               <strong>{p.metadata.name}</strong>
+              <AiBadge ai={p.metadata.ai} />
               <time>{timeLabel(p.metadata.created_at)}</time>
               {chain.length > 1 && i < chain.length && (
                 <small>

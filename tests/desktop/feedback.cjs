@@ -24,7 +24,14 @@ workspace(async (_, p) => {
       if (cmd === "vibe_feedback" || cmd === "vibe_cli_chat") {
         window.sent.push({ cmd, args });
         if (args.task === "question") return "What should work better?";
-        return "Feed freezes on scroll. Mira Chen @someone https://private.example";
+        return {
+          text: "Feed freezes on scroll. Mira Chen @someone https://private.example",
+          attribution: {
+            provider: "codex",
+            model: "test-model",
+            reported: true,
+          },
+        };
       }
       return invoke(cmd, args);
     };
@@ -92,6 +99,7 @@ workspace(async (_, p) => {
   assert.deepEqual(posts[0], posts[1]);
   assert.deepEqual(posts[1], {
     body: preview,
+    ai: [{ provider: "codex", model: "test-model", reported: true }],
     replyTo: null,
     circleId: null,
     attachments: [],

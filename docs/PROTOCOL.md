@@ -32,8 +32,11 @@ The header contains `metadata`, `id`, and `signature`. Metadata contains:
 | `reply_to` | Referenced post ID; absent in TOML when canonical JSON is `null` |
 | `source` | Importer's source attribution table, absent when canonical JSON is `null`; not an account proof |
 | `attachments` | Array of `{hash, name, mime, size}` descriptors |
+| `ai` | Optional v2 array of up to eight `{provider, model?, reported}` entries, omitted when empty |
 | `revision` | Optional v2 `{root, parents}`; absent for originals, never serialized as JSON null |
 | `withdrawal` | Present only on `mdt.withdrawal.v1` records: `{root, scope: "post"}`; omitted entirely from v1/v2 posts |
+
+The author signs the AI disclosure. It does not prove provider involvement. Providers are `claude`, `codex`, `local` or `unknown`. A reported model requires an ID. An unconfirmed ID records the requested model. Readers that reject unknown fields need an update to accept posts with this field.
 
 Canonical bytes are `MDT signed post v1` or `MDT signed post v2`, matching the metadata format, followed by a NUL byte and
 RFC 8785 JSON canonicalization of `{metadata, body}`. The ID is SHA-256 of these

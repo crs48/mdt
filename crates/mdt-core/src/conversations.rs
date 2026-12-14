@@ -13,6 +13,18 @@ impl Store {
         files: Vec<Vec<Attachment>>,
         key: &str,
     ) -> Result<Vec<Document>> {
+        self.publish_chain_with_ai(parts, parent, files, key, vec![])
+    }
+
+    /// The writing assistant edits only the first post of a chain.
+    pub fn publish_chain_with_ai(
+        &self,
+        parts: Vec<String>,
+        parent: Option<String>,
+        files: Vec<Vec<Attachment>>,
+        key: &str,
+        ai: Vec<crate::AiCredit>,
+    ) -> Result<Vec<Document>> {
         ensure!((1..=25).contains(&parts.len()), "Choose 1–25 posts");
         ensure!(
             key.len() <= 100 && !key.is_empty() && !key.chars().any(char::is_control),
@@ -22,9 +34,11 @@ impl Store {
             files.is_empty() || files.len() == parts.len(),
             "Every attachment group must match a thread post"
         );
-        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&(
-            &parts, &parent, &files,
-        ))?));
+        let fingerprint = hex::encode(Sha256::digest(if ai.is_empty() {
+            serde_json::to_vec(&(&parts, &parent, &files))?
+        } else {
+            serde_json::to_vec(&(&parts, &parent, &files, &ai))?
+        }));
         let name = self.name()?;
         self.write(|db| {
             let clear_draft = parent.is_none()
@@ -48,13 +62,15 @@ impl Store {
                     for a in &attachments {
                         ensure!(self.blobs().available(a), "Attachment unavailable");
                     }
-                    let post = Document::create_with_attachments(
+                    let post = Document::create_at(
                         self.identity(),
                         &name,
                         crate::draft::embed_attachments(body, &attachments),
                         reply,
                         None,
                         attachments,
+                        crate::now(),
+                        if i == 0 { ai.clone() } else { vec![] },
                     )?;
                     Self::insert(db, &post, true)?;
                     inserted = true;

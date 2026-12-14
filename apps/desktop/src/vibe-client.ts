@@ -3,6 +3,22 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { ToolLoopAgent, isStepCount, tool } from "ai";
 import { elementsSchema, type Elements } from "./ChatElements";
 import { z } from "zod";
+const stages: Record<string, string> = {
+  library: "Gathering library context…",
+  starting: "Starting model…",
+  waiting: "Waiting for response…",
+  session: "Session started…",
+  thinking: "Thinking…",
+  writing: "Writing response…",
+  finishing: "Finishing up…",
+};
+export function progressChannel(activity: (step: string) => void) {
+  const progress = new Channel<string>();
+  progress.onmessage = (code) => {
+    if (Object.hasOwn(stages, code)) activity(stages[code]);
+  };
+  return progress;
+}
 export type Config = {
   provider: "local" | "claude" | "codex";
   endpoint: string;
@@ -126,6 +142,7 @@ export async function chat(
     model: config.model,
     reported: false,
   };
+  onActivity("Waiting for response…");
   if (config.provider !== "local") {
     const id = crypto.randomUUID();
     const cancel = () => {
@@ -136,6 +153,7 @@ export async function chat(
       const reply = await invoke<
         string | { text: string; attribution: Attribution }
       >("vibe_cli_chat", {
+        progress: progressChannel(onActivity),
         id,
         messages,
         library,
@@ -153,8 +171,15 @@ export async function chat(
     }
   }
   const execute = (name: string, args: unknown) => {
-    onActivity(name.replaceAll("_", " "));
-    return invoke("vibe_tool", { name, args });
+    const tools: Record<string, string> = {
+      search_posts: "Searching posts…",
+      read_post: "Reading post…",
+      library_stats: "Checking library…",
+    };
+    onActivity(tools[name] ?? "Running tool…");
+    return invoke("vibe_tool", { name, args }).finally(() =>
+      onActivity("Waiting for response…"),
+    );
   };
   const provider = createOpenAICompatible({
     name: "mdt-local",
@@ -193,6 +218,7 @@ export async function chat(
         "Draft or replace a complete standalone HTML view. The user chooses when to run it.",
       inputSchema: z.object({ html: z.string().max(128 * 1024) }).strict(),
       execute: async ({ html }) => {
+        onActivity("Preparing preview…");
         onView(html);
         return { saved: true, running: false };
       },
@@ -205,6 +231,7 @@ export async function chat(
             "Show up to three follow-up messages or alternative drafts alongside your answer. Continue with a short text reply.",
           inputSchema: elementsSchema,
           execute: async (elements) => {
+            onActivity("Preparing suggestions…");
             onElements(elements);
             return { shown: true };
           },
@@ -226,6 +253,8 @@ export async function chat(
   const result = await agent.stream({ messages, abortSignal: signal });
   let answer = "";
   for await (const part of result.fullStream) {
+    if (part.type === "reasoning-start") onActivity("Thinking…");
+    if (part.type === "text-start") onActivity("Writing response…");
     if (part.type === "text-delta") {
       answer += part.text;
       onText(answer);

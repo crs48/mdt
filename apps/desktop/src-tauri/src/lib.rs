@@ -134,6 +134,7 @@ async fn set_reaction(
 
 #[tauri::command]
 async fn publish_chain(
+    ai: Option<Vec<mdt_core::AiCredit>>,
     state: State<'_, AppState>,
     parts: Vec<String>,
     parent: Option<String>,
@@ -141,7 +142,16 @@ async fn publish_chain(
     idempotency_key: String,
 ) -> CommandResult<Vec<mdt_core::Document>> {
     let store = state.store.clone();
-    blocking(move || store.publish_chain(parts, parent, attachments, &idempotency_key)).await
+    blocking(move || {
+        store.publish_chain_with_ai(
+            parts,
+            parent,
+            attachments,
+            &idempotency_key,
+            ai.unwrap_or_default(),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -283,7 +293,9 @@ async fn save_setting(state: State<'_, AppState>, key: String, value: String) ->
     blocking(move || store.set_setting(&key, &value)).await
 }
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn publish(
+    ai: Option<Vec<mdt_core::AiCredit>>,
     circle_id: Option<String>,
     state: State<'_, AppState>,
     body: String,
@@ -295,6 +307,7 @@ async fn publish(
     state
         .agent
         .publish(mdt_api::PublishInput {
+            ai: ai.unwrap_or_default(),
             circle_id,
             body,
             reply_to,
@@ -667,19 +680,20 @@ async fn morning_chat(
     // Editing rules never needs the Vibe catalog, even with private data enabled.
     state
         .vibe
-        .cli_chat(&id, messages, serde_json::Value::Null)
+        .cli_chat(&id, messages, serde_json::Value::Null, |_| {})
         .await
         .map(|reply| reply.text)
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn vibe_feedback(
+    progress: tauri::ipc::Channel<String>,
     state: State<'_, AppState>,
     id: String,
     provider: String,
     notes: String,
     task: Option<String>,
-) -> CommandResult<String> {
+) -> CommandResult<mdt_vibe::runtime::ChatReply> {
     if notes.trim().is_empty() || notes.len() > 24_000 {
         return Err("Invalid feedback length".into());
     }
@@ -703,13 +717,16 @@ async fn vibe_feedback(
     );
     state
         .vibe
-        .isolated_prompt(&id, &provider, prompt)
+        .isolated_reply(&id, &provider, prompt, false, |step| {
+            let _ = progress.send(step.into());
+        })
         .await
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 async fn vibe_cli_chat(
+    progress: tauri::ipc::Channel<String>,
     library: Option<bool>,
     state: State<'_, AppState>,
     id: String,
@@ -718,7 +735,9 @@ async fn vibe_cli_chat(
     if !library.unwrap_or(false) {
         return state
             .vibe
-            .cli_chat(&id, messages, serde_json::Value::Null)
+            .cli_chat(&id, messages, serde_json::Value::Null, |step| {
+                let _ = progress.send(step.into());
+            })
             .await
             .map_err(|e| e.to_string());
     }
@@ -729,10 +748,13 @@ async fn vibe_cli_chat(
         .map_err(|e| e.to_string())?
         .config
         .include_private;
+    let _ = progress.send("library".into());
     let context=blocking(move ||{let catalog=Catalog::open(&root)?;Ok(serde_json::json!({"scope":"Recent posts stored on this device; not the entire network","stats":catalog.stats(private)?,"recent":catalog.search(Query::default(),private)?}))}).await?;
     state
         .vibe
-        .cli_chat(&id, messages, context)
+        .cli_chat(&id, messages, context, |step| {
+            let _ = progress.send(step.into());
+        })
         .await
         .map_err(|e| e.to_string())
 }

@@ -664,7 +664,8 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.vd-local + pre {
+.vd-local + pre,
+.vd-local + .ai-badge + pre {
   font: inherit;
   border: 1px solid var(--line);
   padding: 12px;
@@ -686,4 +687,39 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
 }
 .vd-choices p {
   white-space: pre-wrap;
+}
+
+.vd-activity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.vd-activity small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) {
+    .vd-activity > span {
+      background: linear-gradient(
+          105deg,
+          var(--dim) 36%,
+          var(--foreground) 50%,
+          var(--dim) 64%
+        )
+        100% 0 / 260% 100%;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: vd-glint 2.15s ease-in-out infinite;
+    }
+  }
+}
+@keyframes vd-glint {
+  to {
+    background-position: 0 0;
+  }
 }

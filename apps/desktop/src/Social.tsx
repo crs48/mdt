@@ -1,3 +1,4 @@
+import { AiBadge } from "./AiBadge";
 import { readAudience } from "./audience";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -333,6 +334,7 @@ export function Reference({
               ? "Quoted"
               : "Reposted"}{" "}
         <strong>{valid ? target?.metadata.name : "Post unavailable"}</strong>
+        {valid && <AiBadge ai={target?.metadata.ai} />}
         {valid && <span>View thread ↗</span>}
       </button>
       {valid && target && (

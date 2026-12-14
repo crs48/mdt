@@ -20,6 +20,10 @@ workspace(async (_, p) => {
         const q = args.messages.at(-1).content;
         if (q.startsWith("Give this conversation")) return "Walk";
         window.ai.push(args);
+        if (window.ai.length === 1) {
+          args.progress.onmessage("thinking");
+          await new Promise((resolve) => (window.finishTurn = resolve));
+        }
         if (q.endsWith("Draft a post"))
           return "What would you like to write about?";
         if (q.endsWith("Post about walking"))
@@ -54,6 +58,24 @@ workspace(async (_, p) => {
   await chat.waitFor();
   assert.match(await chat.inputValue(), /My own words/);
   await send("Say yes. me@example.com");
+  const status = p.locator(".vd-activity");
+  await status.getByText("Thinking…").waitFor();
+  assert.match(await status.innerText(), /Claude.*in thread/);
+  assert.equal(
+    await status
+      .locator("> span")
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "none",
+  );
+  await p.emulateMedia({ reducedMotion: "no-preference" });
+  assert.equal(
+    await status
+      .locator("> span")
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "vd-glint",
+  );
+  await p.evaluate(() => window.finishTurn());
+  await status.waitFor({ state: "detached" });
   await button("Use in reply").waitFor();
   const req = await p.evaluate(() => window.ai[0]);
   assert.equal(req.library, false);
@@ -69,11 +91,22 @@ workspace(async (_, p) => {
     /Make it shorter$/,
   );
   await click("Use in reply");
+  const badge = p.locator(".vd-log .ai-badge").last();
+  await badge.hover();
+  await p.getByRole("tooltip").filter({ hasText: "claude-test-2" }).waitFor();
+  assert.match(
+    await p
+      .getByRole("tooltip")
+      .evaluate((el) => getComputedStyle(el).backgroundColor),
+    /^rgb\(/,
+  );
+  await click("Hide model");
+  assert.doesNotMatch(await badge.getAttribute("data-tip"), /claude-test/);
   await click("Credit the model");
   await click("Include chat history");
   const preview = await p.locator(".vd-log pre").last().innerText();
   assert.match(preview, /My own words/);
-  assert.match(preview, /claude-test-2/);
+  assert.doesNotMatch(preview, /claude-test|Assisted by/);
   assert.match(preview, /Me: Say yes/);
   assert.match(preview, /Vibe: Count me in/);
   assert.doesNotMatch(
@@ -89,7 +122,12 @@ workspace(async (_, p) => {
   await p.locator(".conversation").waitFor();
   const published = await p.evaluate(() => window.requests[0]);
   assert.ok(published.replyTo);
-  assert.match(published.body, /claude-test-2/);
+  assert.doesNotMatch(published.body, /claude-test|Assisted by/);
+  assert.deepEqual(published.ai, [
+    { provider: "claude", reported: true, model: "claude-test-2" },
+  ]);
+  await p.locator(".conversation .ai-badge").first().hover();
+  await p.getByRole("tooltip").filter({ hasText: "claude-test-2" }).waitFor();
   await p.keyboard.press("Escape");
   await p.waitForSelector("dialog.sheet", { state: "detached" });
   await click("New AI chat");

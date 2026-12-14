@@ -1,3 +1,4 @@
+import type { Attribution } from "./vibe-client";
 import { invoke } from "@tauri-apps/api/core";
 import { version } from "../../../package.json";
 
@@ -62,7 +63,8 @@ export type Report = {
   area: string;
   text: string;
   phase: "start" | "notes" | "draft" | "review" | "confirmed" | "done" | "edit";
-  request?: { body: string; key: string };
+  ai?: Attribution[];
+  request?: { body: string; key: string; ai?: Attribution[] };
 };
 export function feedbackPrompts(r: Report, model: string, enabled: boolean) {
   switch (r.phase) {
@@ -95,9 +97,10 @@ export function publicBody(r: Report) {
     "#" + feedbackTag + "\n\n" + r.text + "\n\nMDT " + version + " · " + r.area
   );
 }
-export async function publishFeedback(request: { body: string; key: string }) {
+export async function publishFeedback(request: NonNullable<Report["request"]>) {
   await invoke("publish", {
     body: request.body,
+    ...(request.ai?.length ? { ai: request.ai } : {}),
     replyTo: null,
     circleId: null,
     attachments: [],

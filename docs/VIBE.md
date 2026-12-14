@@ -2,6 +2,8 @@
 
 Open **New AI chat** in the bottom right or from Quick actions. Each conversation has its own messages, composer, generated HTML and pending reply. Hover over the stack to spread the avatars apart. Hover over an avatar to read recent messages, then click or tap to continue. Minimize a chat to leave it running.
 
+While a reply is pending, a muted status line shows the provider, attached context, elapsed time and current activity. Steps come from MDT actions and provider events. Some providers only report a wait and a final answer. Reduced motion turns off the shimmer. Activity labels never contain raw tool output or private reasoning.
+
 The selected model receives a separate naming request with the first prompt. Open the title menu to rename the chat, ask the model to refresh its name from recent messages and context labels, open its HTML view, or delete the chat locally. If naming fails, the first few words serve as the title.
 
 ## Writing posts and replies
@@ -14,10 +16,9 @@ The suggestion row sits directly above the message box. Tap a prompt to send its
 
 **Use as post** and **Use in reply** start a draft preview. **Edit wording** asks for replacement text. Use **Continue in editor** to transfer the reviewed version. Existing text stays in place unless you request **Replace current draft**. Publication, audience and cross-posting stay in the normal composer.
 
-Two optional requests add visible Markdown. Both start off.
+When you use a Vibe draft, the **AI** badge travels with the post as signed metadata. Hover or focus to see the model ID. Vibe labels requested models separately when the provider cannot confirm the ID. **Hide model** keeps the badge and omits the model and provider for that draft. **Credit the model** restores them. The credit stays out of Markdown and cross-post text. AI-drafted feedback also carries the badge.
 
-- **Credit the model** names the provider and model for the selected answer when available. A requested model may be an alias. If there is no ID, the credit says so. This is editable text.
-- **Include chat history** adds an excerpt of up to 30 preceding messages. **Edit chat history** lets you replace it. Hidden instructions, attached context, tool results, local confirmations and later messages stay out. Review the text before sharing. Redaction is approximate.
+**Include chat history** adds an excerpt of up to 30 preceding messages. **Edit chat history** lets you replace it. Hidden instructions, attached context, tool results, local confirmations and later messages stay out. Review the text before sharing. Redaction is approximate.
 
 ## Public feedback
 

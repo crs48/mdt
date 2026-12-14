@@ -342,6 +342,7 @@ async function workspace(scenario, options = {}) {
               parent = post.id;
               posts.unshift(post);
               post.metadata.attachments = a.attachments[i];
+              if (!i && a.ai) post.metadata.ai = a.ai;
               return post;
             });
           }
@@ -456,6 +457,7 @@ async function workspace(scenario, options = {}) {
               : "";
             let post = make(5, audience + a.body, 0, a.replyTo);
             post.metadata.attachments = a.attachments;
+            if (a.ai) post.metadata.ai = a.ai;
             for (const file of a.attachments)
               post.body +=
                 "\n\n" +

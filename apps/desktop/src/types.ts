@@ -1,3 +1,4 @@
+import type { Attribution } from "./vibe-client";
 export type Attachment = {
   hash: string;
   name: string;
@@ -9,6 +10,7 @@ export type Post = {
   signature: string;
   body: string;
   metadata: {
+    ai?: Attribution[];
     format: string;
     author: string;
     name: string;

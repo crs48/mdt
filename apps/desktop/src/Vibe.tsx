@@ -1,3 +1,6 @@
+import { AiBadge, aiCredit } from "./AiBadge";
+import { Activity, type ActivityState } from "./Activity";
+import { progressChannel } from "./vibe-client";
 import {
   instantQuery,
   queryFrom,
@@ -88,6 +91,7 @@ type Crumb = {
 type Turn = Message & {
   local?: boolean;
   preview?: string;
+  ai?: Attribution[];
   elements?: Elements;
 };
 const regular = (messages: Turn[]) => messages.filter((m) => !m.local);
@@ -100,6 +104,7 @@ type Session = Omit<Conversation, "messages"> & {
   context: Crumb[];
   prompt: string;
   busy?: boolean;
+  activity?: ActivityState;
   naming?: boolean;
   error?: string;
   scene?: Location;
@@ -621,6 +626,13 @@ export default function Vibe({
     if (!snapshot || !q || t.busy || controllers.current.has(t.id)) return;
     follow.current = true;
     input.current?.focus({ preventScroll: true });
+    const started = Date.now();
+    const activity = (step: string) =>
+      patch(t.id, (s) =>
+        s.busy && s.activity?.started === started
+          ? { activity: { ...s.activity, step } }
+          : {},
+      );
     const r = t.report;
     const safe =
       r || feedbackRequest(q) || t.transfer?.editing === "history"
@@ -630,10 +642,11 @@ export default function Vibe({
       content: string,
       changes: Partial<Session> = {},
       preview?: string,
+      ai?: Attribution[],
     ) => {
       const pair: Turn[] = [
         { role: "user", content: safe, local: true },
-        { role: "assistant", content, local: true, preview },
+        { role: "assistant", content, local: true, preview, ai },
       ];
       patch(t.id, {
         messages: [...t.messages, ...pair],
@@ -661,6 +674,7 @@ export default function Vibe({
             previousPrompt: r ? t.previousPrompt : suggestion ? t.prompt : "",
           },
           preview,
+          changes.ai ?? state.ai,
         );
       };
       if (
@@ -696,7 +710,10 @@ export default function Vibe({
           respond("Review the post and check for private details first.");
           return;
         }
-        local("Posting to MDT…", { busy: true });
+        local("", {
+          busy: true,
+          activity: { started, step: "Signing feedback…", detail: "MDT" },
+        });
         try {
           await publishFeedback(r.request);
           respond(
@@ -731,7 +748,9 @@ export default function Vibe({
           {
             phase: "review",
             request:
-              r.request?.body === body ? r.request : { body, key: uid() },
+              r.request?.body === body
+                ? r.request
+                : { body, key: uid(), ai: r.ai },
           },
           body,
         );
@@ -766,18 +785,38 @@ export default function Vibe({
           return;
         }
         const id = uid();
-        local("Thinking…", {
+        local("", {
+          activity: {
+            started,
+            step: "Waiting for response…",
+            detail: provider + " · Feedback",
+          },
           busy: true,
           report: state,
           previousPrompt: r ? t.previousPrompt : suggestion ? t.prompt : "",
         });
         try {
-          const answer = await invoke<string>("vibe_feedback", {
+          const reply = await invoke<
+            string | { text: string; attribution: Attribution }
+          >("vibe_feedback", {
+            progress: progressChannel(activity),
             id,
             provider: snapshot.config.provider,
             notes: intro ? safe : state.text,
             task: intro ? "question" : shorter ? "shorten" : "draft",
           });
+          const answer = typeof reply === "string" ? reply : reply.text;
+          const ai = [
+            aiCredit(
+              typeof reply === "string"
+                ? {
+                    provider: snapshot.config.provider,
+                    model: snapshot.config.model,
+                    reported: false,
+                  }
+                : reply.attribution,
+            ),
+          ];
           if (answer.length > 12000) throw Error();
           const text = scrub(answer, feedback.names);
           if (!text || text.length > 6000) throw Error();
@@ -785,7 +824,7 @@ export default function Vibe({
           else
             respond(
               "Here’s a draft. What would you change?",
-              { text, phase: "draft" },
+              { text, phase: "draft", ai, request: undefined },
               text,
             );
         } catch {
@@ -864,20 +903,21 @@ export default function Vibe({
           { transfer: p },
         );
         return;
-      } else if (q === "Credit the model" || q === "Remove credit")
+      } else if (q === "Credit the model" || q === "Hide model")
         p.credit = q === "Credit the model";
       else if (q === "Include chat history" || q === "Remove chat history")
         p.share = q === "Include chat history";
       else if (q === "Replace current draft" || q === "Append to draft")
         p.replace = q === "Replace current draft";
-      const { result } = postText(p, messages, feedback.names, writing);
+      const { result, ai } = postText(p, messages, feedback.names, writing);
+      const signature = JSON.stringify([result, ai]);
       if (q === "Continue in editor" && !t.transfer?.editing) {
         if (writing.blocked) {
           local("Open an individual post or reply editor first.");
           return;
         }
-        if (t.transfer?.preview === result) {
-          writing.insert(result);
+        if (t.transfer?.preview === signature) {
+          writing.insert(result, ai);
           local(
             "I moved the draft into your editor. You can still change it before publishing.",
             { transfer: undefined },
@@ -886,7 +926,7 @@ export default function Vibe({
           return;
         }
       }
-      p.preview = result;
+      p.preview = signature;
       local(
         (p.share
           ? "Review the conversation excerpt for private details. "
@@ -896,6 +936,7 @@ export default function Vibe({
             : "Here’s what will go into the editor."),
         { transfer: p },
         result,
+        ai,
       );
       return;
     }
@@ -918,6 +959,18 @@ export default function Vibe({
     const naming = !messages.length && !t.manual;
     patch(id, {
       messages: append(""),
+      activity: {
+        started,
+        step: "Preparing context…",
+        detail: [
+          provider,
+          ...t.context.map((c) =>
+            c.kind === "thread"
+              ? (c.thread?.filter(allowed).length ?? 0) + " in thread"
+              : c.kind,
+          ),
+        ].join(" · "),
+      },
       prompt: "",
       busy: true,
       error: "",
@@ -951,6 +1004,7 @@ export default function Vibe({
       await invoke("vibe_configure", { config: snapshot.config });
       if (job.signal.aborted) return;
       if (naming) void title(t, q);
+      if (canEdit) activity("Loading feed rules…");
       const base = canEdit ? await invoke<Recipe>("morning_recipe") : undefined;
       if (job.signal.aborted) return;
       const data = t.context.flatMap((c) => {
@@ -1056,7 +1110,7 @@ export default function Vibe({
             preview({ ...scene, search: query }, true);
           patch(id, { messages: append(visibleAnswer(text)) });
         },
-        () => {},
+        activity,
         (code) => {
           if (!job.signal.aborted) patch(id, { code });
         },
@@ -1711,10 +1765,18 @@ export default function Vibe({
                 ) : (
                   t.messages.map((m, i) => (
                     <article key={i} data-speaker={m.role}>
+                      {t.busy && i === t.messages.length - 1 && t.activity && (
+                        <Activity state={t.activity} />
+                      )}
                       {m.local ? (
                         <>
                           <span className="vd-local">{m.content}</span>
-                          {m.preview && <pre>{m.preview}</pre>}
+                          {m.preview && (
+                            <>
+                              <AiBadge ai={m.ai} />
+                              <pre>{m.preview}</pre>
+                            </>
+                          )}
                         </>
                       ) : m.role === "user" ? (
                         m.content
@@ -1736,7 +1798,7 @@ export default function Vibe({
                           ]}
                           unwrapDisallowed
                         >
-                          {m.content || "Thinking…"}
+                          {m.content}
                         </Markdown>
                       )}
                       {!!m.elements?.choices.length && (

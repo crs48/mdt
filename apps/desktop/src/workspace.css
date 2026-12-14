@@ -1073,7 +1073,7 @@ button.byline {
   display: flex;
   align-items: center;
   gap: 9px;
-  background: var(--accent);
+  background: #30313b;
   box-shadow:
     0 2px 8px #0003,
     0 5px 18px #0004;

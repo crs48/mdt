@@ -409,6 +409,7 @@ impl Vibe {
         id: &str,
         messages: Vec<Message>,
         context: Value,
+        progress: impl Fn(&'static str) + Send + Sync,
     ) -> Result<ChatReply> {
         let config = self.snapshot()?.config;
         ensure!(
@@ -429,7 +430,7 @@ impl Vibe {
             context,
             serde_json::to_string(&messages)?
         );
-        self.cli_prompt(id, config, prompt, false).await
+        self.cli_prompt(id, config, prompt, false, progress).await
     }
 
     /// A one-off prompt with no workspace, profile data, or tool access.
@@ -441,6 +442,19 @@ impl Vibe {
         provider: &str,
         prompt: String,
     ) -> Result<String> {
+        self.isolated_reply(id, provider, prompt, true, |_| {})
+            .await
+            .map(|r| r.text)
+    }
+
+    pub async fn isolated_reply(
+        &self,
+        id: &str,
+        provider: &str,
+        prompt: String,
+        json_output: bool,
+        progress: impl Fn(&'static str) + Send + Sync,
+    ) -> Result<ChatReply> {
         let config = self
             .config
             .lock()
@@ -456,15 +470,14 @@ impl Vibe {
                     .context("Choose a loopback model endpoint in Vibe")?
                     .join("chat/completions")?;
                 let _guard = self.start(id)?;
+                let mut body = serde_json::json!({"model":config.model,"stream":false,"messages":[{"role":"user","content":prompt}]});
+                if json_output {
+                    body["response_format"] = serde_json::json!({"type":"json_object"});
+                }
                 let response = self
                     .client
                     .post(url)
-                    .json(&serde_json::json!({
-                        "model": config.model,
-                        "stream": false,
-                        "messages": [{"role":"user", "content":prompt}],
-                        "response_format": {"type": "json_object"}
-                    }))
+                    .json(&body)
                     .send()
                     .await
                     .context("Could not contact the local model")?;
@@ -476,10 +489,18 @@ impl Vibe {
                 let raw = bounded(response, 2 * 1024 * 1024).await?;
                 let result: Value =
                     serde_json::from_slice(&raw).context("Invalid local model response")?;
-                Ok(result["choices"][0]["message"]["content"]
-                    .as_str()
-                    .context("The local model did not return an answer")?
-                    .to_owned())
+                let model = reported_model(&result);
+                Ok(ChatReply {
+                    attribution: Attribution {
+                        provider: config.provider,
+                        reported: model.is_some(),
+                        model: Some(model.unwrap_or(&config.model).to_owned()),
+                    },
+                    text: result["choices"][0]["message"]["content"]
+                        .as_str()
+                        .context("The local model did not return an answer")?
+                        .to_owned(),
+                })
             }
             "claude" | "codex" => {
                 // Never silently substitute a provider, or launch a custom CLI
@@ -492,9 +513,7 @@ impl Vibe {
                         ..Config::default()
                     }
                 };
-                self.cli_prompt(id, selected, prompt, true)
-                    .await
-                    .map(|r| r.text)
+                self.cli_prompt(id, selected, prompt, true, progress).await
             }
             _ => bail!("Unknown notes provider"),
         }
@@ -506,6 +525,7 @@ impl Vibe {
         config: Config,
         prompt: String,
         final_only: bool,
+        progress: impl Fn(&'static str) + Send + Sync,
     ) -> Result<ChatReply> {
         let executable = if config.cli_path.is_empty() {
             cli_path(&config.provider)
@@ -585,9 +605,11 @@ impl Vibe {
             command.arg("-");
         }
         let guard = self.start(id)?;
+        progress("starting");
         let mut child = command
             .spawn()
             .context("Could not launch the configured model CLI")?;
+        progress("waiting");
         let mut stdin = child.stdin.take().context("Missing model input")?;
         let stdout = child.stdout.take().context("Missing model output")?;
         let stderr = child.stderr.take().context("Missing model error stream")?;
@@ -619,6 +641,16 @@ impl Vibe {
                     "Model CLI output exceeds limit"
                 );
                 if let Ok(value) = serde_json::from_slice::<Value>(&line) {
+                    // Forward fixed lifecycle codes only, never CLI content or reasoning.
+                    match value["type"].as_str() {
+                        Some("thread.started") => progress("session"),
+                        Some("turn.started") => progress("thinking"),
+                        Some("item.started") if value["item"]["type"] == "agent_message" => {
+                            progress("writing")
+                        }
+                        Some("turn.completed" | "result") => progress("finishing"),
+                        _ => {}
+                    }
                     if let Some(id) = reported_model(&value) {
                         model = Some(id.to_owned());
                     }

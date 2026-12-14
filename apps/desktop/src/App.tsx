@@ -1,3 +1,4 @@
+import { AiBadge } from "./AiBadge";
 import type { Place, Visit, Preview } from "./vibe-feed";
 import { MorningEditor, explain, type Recipe, type Proposal } from "./Morning";
 import { ActivityAlerts, useActivityAlerts } from "./ActivityAlerts";
@@ -178,6 +179,10 @@ export function App({
   useEffect(() => () => live?.stop(), [live]);
   const [body, setBody] = useState("");
   const [options, configure] = useState<Choices>({});
+  function editBody(text: string) {
+    setBody(text);
+    if (!text.trim() && options.ai) configure({ ...options, ai: undefined });
+  }
   const draftText = draftValue(body, options);
   const [copyState, setCopyState] = useState("");
 
@@ -1269,6 +1274,7 @@ export function App({
     const ready = quoteId ? quoteBody(quoteId, formatted) : formatted;
     const content = JSON.stringify({
       ready,
+      ai: options.ai,
       parts,
       replyTo,
       attachments,
@@ -1280,6 +1286,7 @@ export function App({
     const chain =
       live || parts.length || quoteId
         ? await invoke<Post[]>("publish_chain", {
+            ai: options.ai,
             parts: [ready, ...thread],
             parent,
             attachments: [attachments, ...parts.map((p) => p.files)],
@@ -1293,6 +1300,7 @@ export function App({
           unresolved_mentions: string[];
         }>("publish", {
           body: ready,
+          ai: options.ai,
           replyTo,
           attachments,
           destinations: targeted ? [] : destinations,
@@ -2244,6 +2252,7 @@ export function App({
                         }}
                       >
                         <div className="editor-tabs">
+                          <AiBadge ai={options.ai} />
                           <TabsList aria-label="Post editor">
                             <TabsTab value="write">Write</TabsTab>
                             <TabsTab value="preview">Preview</TabsTab>
@@ -2287,7 +2296,7 @@ export function App({
                             text={body}
                             options={options}
                             configure={configure}
-                            onChange={setBody}
+                            onChange={editBody}
                             files={attachments}
                             media={mediaUrls}
                             disabled={busy}
@@ -2311,7 +2320,7 @@ export function App({
                                 }
                                 value={body}
                                 disabled={busy}
-                                onValueChange={setBody}
+                                onValueChange={editBody}
 
                                 placeholder={
                                   quoteId
@@ -2670,6 +2679,7 @@ export function App({
                         >
                           {post.metadata.name}
                         </button>
+                        <AiBadge ai={post.metadata.ai} />
                         {compact && post.metadata.attachments.length > 0 ? (
                           <span title="Attachments">
                             <Icon name="file" />
@@ -3126,6 +3136,7 @@ export function App({
             writing={{
               target: composing ? replyTo : null,
               current: body,
+              ai: options.ai,
               blocked: !!(
                 live ||
                 busy ||
@@ -3137,9 +3148,10 @@ export function App({
                     destinations.length ||
                     circleId))
               ),
-              insert: (text) => {
+              insert: (text, ai) => {
                 if (!composing) compose();
                 setBody(text);
+                configure((prev) => ({ ...prev, ai }));
                 setPreview(false);
                 setValidated("");
                 requestAnimationFrame(focusWriting);
