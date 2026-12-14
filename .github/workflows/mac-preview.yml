@@ -1,0 +1,24 @@
+name: Mac preview
+on:
+  push:
+    paths:
+      - apps/landing/src/data/download.json
+      - apps/landing/scripts/check-preview.py
+      - .github/workflows/mac-preview.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the preview and verify its digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node apps/landing/scripts/prepare-download.mjs
+      - name: Launch the verified preview with a disposable profile
+        run: python3 apps/landing/scripts/check-preview.py

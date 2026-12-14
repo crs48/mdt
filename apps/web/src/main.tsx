@@ -1,9 +1,14 @@
+import { lazy, Suspense } from "react";
+const Join = lazy(() => import("./Join"));
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Avatar, Button, Input } from "../../desktop/src/components/ui";
 import type { Post } from "../../desktop/src/types";
 import "../../desktop/src/style.css";
 import "katex/dist/katex.min.css";
+import "@fontsource-variable/inter";
+import "../../desktop/src/theme.css";
+import { Mark } from "../../desktop/src/Mark";
 import "./web.css";
 
 import { PostContent, hasInlineMedia } from "../../desktop/src/PostContent";
@@ -166,11 +171,21 @@ function App() {
     <div className="public-web">
       <header>
         <a href="/" className="public-brand">
-          MDT<span>Markdown Tweet</span>
+          <Mark /> Markdown Tweet
         </a>
         <a href="/v1/info">Network info</a>
       </header>
-      <main>{id ? <PublicPost id={id} /> : <Home />}</main>
+      <main>
+        {location.hash.startsWith("#compose=") ? (
+          <Suspense fallback="Opening draft…">
+            <Join />
+          </Suspense>
+        ) : id ? (
+          <PublicPost id={id} />
+        ) : (
+          <Home />
+        )}
+      </main>
       <footer>Public posts. Portable signatures. Your data.</footer>
     </div>
   );

@@ -6,6 +6,7 @@ pub mod posting;
 pub mod proof;
 pub mod records;
 pub mod service;
+pub mod unfurl;
 pub mod xrpc;
 pub use service::{Progress, Social, SocialSnapshot};
 pub mod aliases;

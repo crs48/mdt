@@ -23,6 +23,7 @@ use tokio::sync::Semaphore;
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 pub struct Server {
+    pub(crate) rooms: crate::drafts::Rooms,
     _directory_lock: std::fs::File,
     pub registry: Backend,
     pub archive: Archive,
@@ -76,6 +77,7 @@ impl Server {
             expensive: Arc::new(Semaphore::new(4)),
             uploads: Semaphore::new(config.uploads),
             database_jobs: Arc::new(Semaphore::new(config.database_jobs)),
+            rooms: Default::default(),
             budget: std::sync::Mutex::new((mdt_core::now(), 0)),
             write_token: std::env::var("MDT_WRITE_TOKEN")
                 .ok()
@@ -167,7 +169,7 @@ impl Server {
         .await?
     }
 
-    async fn write_budget(self: &Arc<Self>) -> anyhow::Result<()> {
+    pub(crate) async fn write_budget(self: &Arc<Self>) -> anyhow::Result<()> {
         if matches!(self.registry, Backend::Postgres(_)) {
             return self
                 .database(|db| match db {
@@ -221,6 +223,7 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .route("/ready",get(ready))
         .route("/metrics",get(metrics))
         .route("/v1/info",get(||async {Json(json!({"protocol":"mdt.tracker/1","presence_ttl_seconds":900,"account_ttl_seconds":86400,"private_contact_discovery":false,"x_oauth_configured":false}))}))
+        .route("/v1/drafts",post(crate::drafts::exchange))
         .route("/v1/announce",post(announce))
         .route("/v1/accounts/bluesky",post(link_bluesky))
         .route("/v1/circle-mail/put",post(put_mail))
@@ -238,7 +241,7 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .layer(DefaultBodyLimit::max(600*1024))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
-        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
+        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://open.spotify.com https://platform.twitter.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
         .layer(axum::middleware::from_fn_with_state(state.clone(), observe))
         .with_state(state)
 }

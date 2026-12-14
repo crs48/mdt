@@ -344,6 +344,11 @@ impl Document {
         Ok(record)
     }
 
+    /// Shared posts put the attribution record first in their signed display header.
+    pub fn is_collaborative(&self) -> bool {
+        self.body.starts_with("<!--mdt-display:{\"credits\":")
+    }
+
     /// The store validates ancestry and authorization against the retained files.
     pub fn create_revision(
         identity: &Identity,
@@ -354,6 +359,10 @@ impl Document {
         attachments: Vec<Attachment>,
     ) -> Result<Self> {
         original.verify()?;
+        ensure!(
+            !original.is_collaborative(),
+            "Published collaborations are immutable"
+        );
         ensure!(
             original.metadata.revision.is_none()
                 && !original.is_withdrawal()

@@ -37,6 +37,8 @@ htmd = "0.5.6"
 rss = "2"
 csv = "1"
 markup5ever_rcdom = "0.38"
+html5ever = "0.38"
+image = { version = "0.25.10", default-features = false, features = ["jpeg","png","webp","ico"] }
 mime_guess = "2"
 
 [dev-dependencies]
