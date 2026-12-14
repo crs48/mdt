@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   invitations:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -28,12 +28,13 @@ jobs:
           "$RUNNER_TEMP/runner/node_modules/.bin/playwright-core" install --with-deps chromium
           echo "NODE_PATH=$RUNNER_TEMP/runner/node_modules" >> "$GITHUB_ENV"
           echo "MDT_LIVE_RELAY=1" >> "$GITHUB_ENV"
-      - run: pnpm build
+      - id: build
+        run: pnpm build
       - name: Edit a draft in the deployed web client
         run: node tests/desktop/collab.cjs
       - name: Connect two desktop clients over WebRTC using the live relay
-        if: success() || failure()
+        if: !cancelled() && steps.build.outcome == 'success'
         run: MDT_NATIVE_GUEST=1 node tests/desktop/clips.cjs
       - name: Connect the deployed browser guest over WebRTC
-        if: success() || failure()
+        if: !cancelled() && steps.build.outcome == 'success'
         run: node tests/desktop/clips.cjs
