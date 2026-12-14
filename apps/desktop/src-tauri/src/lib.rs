@@ -660,10 +660,18 @@ async fn morning_chat(
 }
 #[tauri::command]
 async fn vibe_cli_chat(
+    library: Option<bool>,
     state: State<'_, AppState>,
     id: String,
     messages: Vec<Message>,
 ) -> CommandResult<String> {
+    if !library.unwrap_or(false) {
+        return state
+            .vibe
+            .cli_chat(&id, messages, serde_json::Value::Null)
+            .await
+            .map_err(|e| e.to_string());
+    }
     let root = state.store.root().to_path_buf();
     let private = state
         .vibe

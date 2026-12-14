@@ -40,7 +40,6 @@ import {
   UsersRound,
   LibraryBig,
   UserRound,
-  SquareTerminal,
   Plus,
   PanelRight,
   ArrowRight,
@@ -114,14 +113,13 @@ type ThreadPart = {
   text: string;
   files: Attachment[];
 };
-type View = "feed" | "network" | "library" | "profile" | "vibe";
+type View = "feed" | "network" | "library" | "profile";
 type IconName =
   | "search"
   | "refresh"
   | "keys"
   | "peek"
   | "edit"
-  | "vibe"
   | "feed"
   | "network"
   | "library"
@@ -136,7 +134,6 @@ const icons = {
   network: UsersRound,
   library: LibraryBig,
   profile: UserRound,
-  vibe: SquareTerminal,
   plus: Plus,
   arrow: ArrowRight,
   file: FileText,
@@ -206,7 +203,7 @@ export function App({
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [morningSelected, setMorning] = useState(false);
   const [proposal, setProposal] = useState<Proposal>();
-  const [editInVibe, setEditInVibe] = useState(false);
+  const [chatRequest, openChat] = useState<{ morning: boolean }>();
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [destinations, setDestinations] = useState<string[]>([]);
@@ -970,7 +967,6 @@ export function App({
 
   function appliedMorning() {
     setProposal(undefined);
-    setEditInVibe(false);
     filter();
     setSavedOnly(false);
     setMorning(true);
@@ -1262,7 +1258,6 @@ export function App({
     { view: "feed", label: "Home", icon: "feed" },
     { view: "network", label: "Network", icon: "network" },
     { view: "library", label: "Library", icon: "library" },
-    { view: "vibe", label: "Vibe", icon: "vibe" },
     { view: "profile", label: "Profile", icon: "profile" },
   ];
 
@@ -1277,8 +1272,7 @@ export function App({
             view === "feed"
               ? () => {
                   setProposal(undefined);
-                  setEditInVibe(true);
-                  navigate("vibe");
+                  openChat({ morning: true });
                 }
               : undefined
           }
@@ -1378,7 +1372,7 @@ export function App({
         </nav>
         <Button
           variant="primary"
-          className={`write-button ${view === "vibe" ? "hide-in-vibe" : ""} ${view === "feed" && composing ? "hide-while-writing" : ""}`}
+          className={`write-button ${view === "feed" && composing ? "hide-while-writing" : ""}`}
           aria-label="Write a post"
           onClick={() => compose()}
         >
@@ -1453,9 +1447,7 @@ export function App({
                   ? "Network"
                   : view === "library"
                     ? "Library"
-                    : view === "vibe"
-                      ? "Vibe"
-                      : "Profile"}
+                    : "Profile"}
             </h1>
           </div>
           <div className="page-actions">
@@ -1576,6 +1568,12 @@ export function App({
                   label: "Keyboard shortcuts",
                   detail: "?",
                   run: () => setHelp(true),
+                },
+                {
+                  id: "vibe",
+                  label: "New AI chat",
+                  detail: "Vibe",
+                  run: () => openChat({ morning: false }),
                 },
                 ...tabs.map((tab) => ({
                   id: tab.view,
@@ -2513,16 +2511,6 @@ export function App({
           </>
         ) : null}
 
-        {view === "vibe" ? (
-          <Suspense fallback={<p className="panel">Loading Vibe…</p>}>
-            <Vibe
-              mobile={data?.mobile ?? false}
-              feedMode={editInVibe}
-              setFeedMode={setEditInVibe}
-              onProposal={setProposal}
-            />
-          </Suspense>
-        ) : null}
         {view === "network" ? (
           <section className="panel">
             <Discovery
@@ -2751,6 +2739,42 @@ export function App({
             <p>No post selected</p>
           )}
         </aside>
+      )}
+      {data && (
+        <Suspense fallback={null}>
+          <Vibe
+            key={data.author}
+            mobile={data.mobile}
+            request={chatRequest}
+            onProposal={setProposal}
+            page={
+              view === "feed"
+                ? proposal
+                  ? "Morning"
+                  : tag
+                    ? "#" + tag
+                    : person
+                      ? data.contacts.find((c) => c.author === person)?.name ||
+                        "Author"
+                      : savedOnly
+                        ? "Saved"
+                        : morning
+                          ? "Morning"
+                          : following
+                            ? "Following"
+                            : "All posts"
+                : view[0].toUpperCase() + view.slice(1)
+            }
+            posts={view === "feed" ? visible : []}
+            selected={
+              peek ??
+              (view === "feed"
+                ? (reading ?? visible.find((p) => p.id === selected))
+                : undefined)
+            }
+            morning={view === "feed" && (morning || !!proposal)}
+          />
+        </Suspense>
       )}
       <Notifications toaster={toaster} />
     </div>

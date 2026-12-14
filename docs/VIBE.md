@@ -1,12 +1,22 @@
 # Vibe
 
-Vibe is an optional, lazy-loaded workspace for chatting about local MDT data and drafting interactive HTML views. It follows the app's monochrome UI. The local API adapter uses Vercel AI SDK's tool loop; its tools can search/read posts, count the library, and draft a view. They cannot publish or execute shell commands.
+Open **New AI chat** in the bottom right or from Quick actions. Each conversation has its own messages, composer, generated HTML and pending reply. Hover over the stack to spread the avatars apart. Hover over an avatar to read recent messages, then click or tap to continue. Minimize a chat to leave it running.
+
+The selected model receives a separate naming request with the first prompt. Open the title menu to rename the chat, ask the model to refresh its name from recent messages and context labels, open its HTML view, or delete the chat locally. If naming fails, the first few words serve as the title.
+
+## Context
+
+A new chat captures its starting page. The feed chip includes excerpts from up to five posts. The selected post has a separate chip. Morning rules enable feed editing. Remove a chip with **×** to omit it from future requests. The paperclip replaces page context with the current page. Removing a chip cannot retract data already sent or remove references from earlier replies. For a clean conversation, start a new chat and remove the chips before sending.
+
+**Attach library** gives the CLI a bounded snapshot or lets a local model use enabled catalog tools. Library access is off in new chats. HTML previews use the configured catalog scope independently. Chats, names and view code persist in the local workspace. Attached context and unsent drafts reset on restart.
+
+## Model settings
 
 Choose an OpenAI-compatible local endpoint, discover installed models, and select a chat model. Ollama commonly uses `http://127.0.0.1:11434/v1`; LM Studio commonly uses port 1234. Loopback HTTP(S) is the default; an explicit local-network setting also permits private IPs. Redirects and proxies are disabled, and response/context sizes are bounded. Model servers with required API keys are not supported yet. Tool support varies by model; select Chat only for models without function calling.
 
-Codex and Claude providers invoke the installed CLI, using its own sign-in. They are not APIs into arbitrary open ChatGPT/Claude desktop windows. These CLI bridges may use cloud models: they receive the conversation and a bounded recent-post snapshot. Their native tools and ambient MCP/plugin configuration are disabled for this operation. Compatibility must be checked against the installed CLI version.
+Codex and Claude providers invoke the installed CLI, using its own sign-in. They are not APIs into arbitrary open ChatGPT/Claude desktop windows. These CLI bridges may use cloud models: they receive the conversation and your attached context. Their native tools and ambient MCP/plugin configuration are disabled for this operation. Compatibility must be checked against the installed CLI version.
 
-Public local/replicated posts are the default data scope. Include local imports only when you want that history in the selected model's context. Changing scope starts a new chat and clears the view. Queries exclude blocked authors. Private contacts, identity keys, tokens, drafts, and arbitrary files are never AI tools. MCP offers the same read-only catalog to external clients; see [CLI](CLI.md).
+Public local/replicated posts are the default data scope. Include local imports only when you want that history in the selected model's context. Changing scope detaches context from all chats. Existing messages and saved view code remain. Queries exclude blocked authors. Private contacts, identity keys, tokens, drafts, and arbitrary files are never AI tools. MCP offers the same read-only catalog to external clients; see [CLI](CLI.md).
 
 ```mermaid
 flowchart LR

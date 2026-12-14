@@ -39,6 +39,7 @@ fn toml_migration_preserves_model_configuration_chat_and_generated_code() {
         ..Default::default()
     };
     let workspace = Workspace {
+        chats: vec![],
         code: "<script>\nconst x = '\"\"\"';\n</script>\r\n世界".into(),
         messages: vec![Message {
             role: "user".into(),
@@ -205,4 +206,35 @@ async fn native_transport_preserves_stream_bytes_and_reports_status() {
         "data: café 🎈\n\n"
     );
     server.await.unwrap();
+}
+
+#[test]
+fn conversations_survive_restart_and_reject_duplicate_ids() {
+    use mdt_vibe::runtime::{Conversation, Message, Vibe, Workspace};
+    let root = tempfile::tempdir().unwrap();
+    let vibe = Vibe::open(root.path()).unwrap();
+    let mut old: Workspace = serde_json::from_str(r#"{"messages":[],"code":""}"#).unwrap();
+    for id in ["one", "two"] {
+        old.chats.push(Conversation {
+            id: id.into(),
+            name: format!("Chat {id}"),
+            code: String::new(),
+            messages: vec![Message {
+                role: "user".into(),
+                content: id.into(),
+            }],
+        });
+    }
+    vibe.save_workspace(old.clone()).unwrap();
+    old.chats[1].id = "one".into();
+    assert!(vibe.save_workspace(old).is_err());
+    drop(vibe);
+    let chats = Vibe::open(root.path())
+        .unwrap()
+        .snapshot()
+        .unwrap()
+        .workspace
+        .chats;
+    assert_eq!(chats[1].name, "Chat two");
+    assert_eq!(chats[0].messages[0].content, "one");
 }

@@ -1,0 +1,513 @@
+.vd-host[popover] {
+  position: fixed;
+  inset: auto 18px max(18px, env(safe-area-inset-bottom)) auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  overflow: visible;
+  width: max-content;
+  height: max-content;
+  max-width: calc(100vw - 36px);
+  z-index: 999;
+}
+.vd {
+  --line: var(--border);
+  --dim: var(--muted-foreground);
+  --glow: var(--ring);
+  font:
+    13px/1.46 "Inter Variable",
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.13px;
+  display: flex;
+  align-items: flex-end;
+  flex-direction: column;
+}
+.vd button:not(.ui-button, [data-slot]) {
+  background: transparent;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font: inherit;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+  padding: 7px;
+  border-radius: 8px;
+}
+.vd button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.vd button:enabled:hover {
+  background-color: var(--accent);
+}
+.vd :focus-visible {
+  outline: 2px solid var(--glow);
+  outline-offset: 1px;
+}
+.vd svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+  flex-shrink: 0;
+}
+.vd-stack {
+  display: flex;
+  align-items: center;
+  padding: 12px 5px 4px 8px;
+  max-width: calc(100vw - 36px);
+  overflow: auto;
+  scrollbar-width: none;
+  gap: 0;
+}
+.vd .vd-stack button[class] {
+  border-radius: 50%;
+  height: 42px;
+  width: 42px;
+  padding: 0;
+  position: relative;
+  flex: none;
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 3px 10px #0003;
+  transition:
+    margin 0.18s ease,
+    transform 0.18s ease;
+}
+.vd .vd-stack .vd-main {
+  width: 48px;
+  height: 48px;
+  color: white;
+  background:
+    radial-gradient(ellipse at 22% 0%, #b0adff, transparent 55%),
+    linear-gradient(135deg, #8478fa, #5239c3);
+  box-shadow:
+    0 0 0 2px var(--background),
+    inset 0 0 0 1px #ffffff4f,
+    0 4px 16px #34277455;
+}
+.vd-main svg:first-child {
+  height: 23px;
+  width: 23px;
+}
+.vd-main svg + svg {
+  position: absolute;
+  right: -2px;
+  bottom: -1px;
+  background: var(--foreground);
+  color: var(--background);
+  border-radius: 50%;
+  padding: 2px;
+  stroke-width: 3;
+}
+.vd-avatar {
+  margin-right: -12px;
+}
+.vd-stack:is(:hover, :focus-within) .vd-avatar,
+.vd[data-expanded="true"] .vd-avatar {
+  margin-right: 8px;
+}
+.vd .vd-stack button:enabled:hover {
+  transform: translateY(-4px);
+  z-index: 1;
+}
+.vd-face {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  text-shadow: 0 1px 3px #0004;
+  box-shadow: inset 0 0 0 1px #ffffff36;
+}
+.vd-avatar[aria-pressed="true"] .vd-face {
+  outline: 2px solid var(--glow);
+  outline-offset: 2px;
+}
+.vd-avatar[data-unread="true"]:after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 11px;
+  height: 11px;
+  background: #75edc6;
+  border: 2px solid var(--background);
+  border-radius: 50%;
+}
+.vd-avatar[data-busy="true"]:before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: var(--glow);
+  animation: vd-busy 0.85s linear infinite;
+}
+@keyframes vd-busy {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.vd-panel {
+  width: min(402px, calc(100vw - 36px));
+  height: min(580px, calc(100dvh - 114px));
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  border-radius: 20px;
+  border: 1px solid var(--input);
+  background: var(--card);
+  overflow: hidden;
+  box-shadow:
+    0 18px 64px #0005,
+    0 3px 12px #0002;
+}
+.vd-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 12px 13px 12px 16px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.vd-panel > header .vd-face {
+  height: 29px;
+  width: 29px;
+  font-size: 10px;
+  flex: none;
+}
+.vd-panel > header button.vd-name {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  font-size: 14px;
+}
+.vd-name strong,
+.vd-context span,
+.vd-compose button.vd-provider {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vd-name strong {
+  font-weight: 580;
+}
+.vd-panel > header button:not(.vd-name),
+.vd-name svg {
+  color: var(--dim);
+}
+.vd-menu {
+  position: absolute;
+  z-index: 2;
+  top: 49px;
+  left: 45px;
+  padding: 6px;
+  width: 214px;
+  border: 1px solid var(--input);
+  box-shadow: 0 12px 32px #0004;
+  background: var(--card);
+  border-radius: 12px;
+}
+.vd .vd-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.vd .vd-menu button:last-child {
+  color: var(--destructive);
+}
+.vd-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 11px 14px 3px;
+  align-items: center;
+}
+.vd .vd-context button {
+  padding: 4px 7px;
+  font-size: 11.5px;
+  gap: 5px;
+  line-height: 16px;
+  color: var(--dim);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.vd-context button svg {
+  width: 13px;
+  height: 13px;
+}
+.vd .vd-context button:last-child {
+  border: none;
+}
+.vd-context span {
+  max-width: 135px;
+}
+.vd-context small,
+.vd-welcome p,
+.vd-scroll .small {
+  font-size: 12px;
+  color: var(--dim);
+}
+.vd-scroll,
+.vd-log {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
+}
+.vd-welcome {
+  padding: 22px 5px;
+}
+.vd-welcome > svg {
+  color: var(--glow);
+  width: 25px;
+  height: 25px;
+}
+.vd-welcome h2 {
+  font-size: 21px;
+  letter-spacing: -0.7px;
+  margin: 10px 0 5px;
+  font-weight: 570;
+}
+.vd-welcome p {
+  max-width: 310px;
+  margin: 0 0 18px;
+  line-height: 1.6;
+}
+.vd .vd-log button {
+  border: 1px solid var(--line);
+  display: flex;
+  margin-top: 7px;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.vd-log article {
+  margin: 8px 0 18px;
+  font-size: 14px;
+  line-height: 1.58;
+  overflow-wrap: anywhere;
+}
+.vd-log article[data-speaker="user"] {
+  background: var(--accent);
+  padding: 10px 14px;
+  border-radius: 15px 15px 3px 15px;
+  white-space: pre-wrap;
+  width: fit-content;
+  max-width: 91%;
+  margin-left: auto;
+}
+.vd-log :is(p, pre) {
+  margin-block: 6px;
+}
+.vd-log pre {
+  padding: 10px 12px;
+  background: var(--background);
+  font-size: 12px;
+  border-radius: 8px;
+  overflow: auto;
+}
+.vd-log ul,
+.vd-log ol {
+  padding-left: 20px;
+  list-style: revert;
+}
+.vd-compose {
+  margin: 6px 12px 12px;
+  padding: 10px;
+  background: var(--background);
+  border: 1px solid var(--input);
+  border-radius: 15px;
+}
+.vd-compose:focus-within {
+  border-color: color-mix(in srgb, var(--glow) 65%, var(--input));
+}
+.vd-compose textarea {
+  display: block;
+  resize: none;
+  width: 100%;
+  border: none;
+  background: none;
+  outline: none !important;
+  padding: 3px;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+}
+.vd-compose > div {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.vd-compose .vd-provider {
+  margin-right: auto;
+  max-width: 52%;
+}
+.vd .vd-compose button {
+  font-size: 12px;
+  color: var(--dim);
+}
+.vd .vd-compose button:last-child {
+  border-radius: 50%;
+  background: #655bd7;
+  color: white;
+}
+.vd .vd-compose button:last-child:hover {
+  background: #796deb;
+}
+.vd-scroll .vibe-settings,
+.vd-scroll .vibe-editor {
+  display: block;
+  background: none;
+  padding: 3px;
+  margin: 0;
+  max-width: 100%;
+  border: none;
+  font-size: 13px;
+}
+.vd-scroll .vibe-settings > div {
+  margin: 13px 0;
+}
+.vd-scroll input:not([type="checkbox"]),
+.vd-dialog input,
+.vd-scroll textarea {
+  width: 100%;
+  background: var(--background);
+  color: var(--foreground);
+  border-radius: 8px;
+  border: 1px solid var(--input);
+  padding: 9px;
+}
+.vd-scroll textarea {
+  height: 230px;
+  resize: vertical;
+  font: 12px/1.5 monospace;
+  margin-block: 10px;
+}
+.vd-dialog {
+  padding: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.vd-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+  max-width: 360px;
+  max-height: 100px;
+  overflow: auto;
+  padding: 6px 14px;
+  color: var(--dim);
+  background: var(--card);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+@media (max-width: 700px) {
+  .vd-host[popover] {
+    inset: auto 8px calc(64px + env(safe-area-inset-bottom)) auto;
+    max-width: calc(100vw - 16px);
+  }
+  .vd-panel {
+    width: calc(100vw - 16px);
+    height: min(560px, calc(100dvh - 150px - env(safe-area-inset-bottom)));
+  }
+  .vd-stack {
+    max-width: calc(100vw - 16px);
+  }
+  .vd .vd-stack button[class] {
+    width: 38px;
+    height: 38px;
+  }
+  .vd .vd-stack .vd-main {
+    width: 44px;
+    height: 44px;
+  }
+  .vd-compose textarea {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vd .vd-stack button[class],
+  .vd-avatar:before {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+.vd {
+  position: relative;
+}
+.vd-panel[data-covered="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+.vd-peek[data-overlay="true"] {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.vd-peek {
+  cursor: pointer;
+}
+.vd-peek > header {
+  gap: 10px;
+}
+.vd-peek > header strong {
+  font-size: 14px;
+  font-weight: 560;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vd-peek > header span:last-child {
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 11px;
+}
+.vd .vd-peek > button {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 14px;
+  color: var(--glow);
+}
+.vd-scroll .vibe-settings [data-slot="segmented-control-item"] {
+  font-size: 12px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border: 0;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--background);
+  color: var(--dim);
+  cursor: pointer;
+}
+.vd-scroll .vibe-settings [data-slot="segmented-control-item"][data-checked] {
+  background: var(--accent);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+.vd-scroll .vibe-settings .small {
+  margin-bottom: 10px;
+}
+.vd-scroll .vibe-settings input {
+  margin-top: 5px;
+}
+.vd-naming {
+  animation: vd-busy 1.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vd-naming {
+    animation: none;
+  }
+}

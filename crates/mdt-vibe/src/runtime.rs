@@ -41,6 +41,17 @@ impl Default for Config {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Workspace {
+    #[serde(default)]
+    pub chats: Vec<Conversation>,
+    // Retain the original fields so existing profiles can be opened.
+    pub messages: Vec<Message>,
+    pub code: String,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Conversation {
+    pub id: String,
+    pub name: String,
     pub messages: Vec<Message>,
     pub code: String,
 }
@@ -221,6 +232,27 @@ impl Vibe {
                     && m.content.len() <= 64 * 1024),
             "Invalid chat message"
         );
+        let mut ids = std::collections::HashSet::new();
+        ensure!(
+            workspace.chats.len() <= 24,
+            "Close a chat before starting another"
+        );
+        for chat in &workspace.chats {
+            ensure!(
+                !chat.id.is_empty()
+                    && chat.id.len() <= 80
+                    && ids.insert(chat.id.clone())
+                    && chat.name.len() <= 256
+                    && chat.code.len() <= 128 * 1024
+                    && chat.messages.len() <= 100
+                    && chat
+                        .messages
+                        .iter()
+                        .all(|m| matches!(m.role.as_str(), "user" | "assistant")
+                            && m.content.len() <= 64 * 1024),
+                "Invalid Vibe conversation"
+            );
+        }
         let mut current = self
             .workspace
             .lock()
@@ -241,7 +273,7 @@ impl Vibe {
             .lock()
             .map_err(|_| anyhow::anyhow!("Request lock failed"))?;
         ensure!(
-            requests.len() < 2 && !requests.contains_key(id),
+            requests.len() < 8 && !requests.contains_key(id),
             "A model request is already running"
         );
         let cancel = CancellationToken::new();
