@@ -203,6 +203,16 @@ export default function BlockEditor(props: Props & { session?: Session }) {
           : { type },
     );
   };
+  const keys: Record<string, string> = {
+    Bold: "B",
+    Italic: "I",
+    Code: "E",
+    Heading: "Alt + 2",
+    Quote: "Alt + Q",
+    List: "Shift + 8",
+    Undo: "Z",
+    Redo: "Y",
+  };
   const tools: [string, typeof Bold, () => void][] = [
     ["Bold", Bold, () => editor.toggleStyles({ bold: true })],
     ["Italic", Italic, () => editor.toggleStyles({ italic: true })],
@@ -232,7 +242,7 @@ export default function BlockEditor(props: Props & { session?: Session }) {
                 ? undefined
                 : pressed.includes(name)
             }
-            title={name}
+            data-tip={keys[name] ? name + "|Mod + " + keys[name] : name}
             disabled={props.disabled}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
@@ -266,7 +276,12 @@ export default function BlockEditor(props: Props & { session?: Session }) {
               }
             }}
           />
-          <button type="button" disabled={!webUrl(link)} onClick={insert}>
+          <button
+            type="button"
+            data-tip="Insert link|Enter"
+            disabled={!webUrl(link)}
+            onClick={insert}
+          >
             Insert link
           </button>
         </div>

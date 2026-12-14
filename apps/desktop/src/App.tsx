@@ -52,7 +52,7 @@ import {
   MessagesSquare,
   SquarePen,
 } from "lucide-react";
-import { KeyTips } from "./KeyTips";
+import { modifier } from "./KeyTips";
 import { parseSearch } from "./search";
 import {
   Seal,
@@ -1192,7 +1192,7 @@ export function App({
           />
         </Sheet>
       )}
-      <KeyTips />
+
       {help && (
         <Sheet title="Keyboard shortcuts" close={() => setHelp(false)}>
           <div className="keys">
@@ -1209,7 +1209,11 @@ export function App({
         <Button className="brand" onClick={home} aria-label="MDT home">
           <Mark /> MDT
         </Button>
-        <Button className="nav-item side-search" onClick={search}>
+        <Button
+          data-tip="Search posts|/"
+          className="nav-item side-search"
+          onClick={search}
+        >
           <Icon name="search" />
           Search <kbd>/</kbd>
         </Button>
@@ -1241,6 +1245,7 @@ export function App({
           variant="primary"
           className={`write-button ${view === "vibe" ? "hide-in-vibe" : ""} ${view === "feed" && composing ? "hide-while-writing" : ""}`}
           aria-label="Write a post"
+          data-tip="Write a post|C"
           onClick={() => compose()}
         >
           <Icon name="edit" />{" "}
@@ -1272,7 +1277,11 @@ export function App({
               Settings
             </Button>
           )}
-          <Button className="nav-item" onClick={() => setHelp(true)}>
+          <Button
+            className="nav-item"
+            data-tip="Keyboard shortcuts|?"
+            onClick={() => setHelp(true)}
+          >
             <Icon name="keys" />
             Shortcuts <kbd>?</kbd>
           </Button>
@@ -1338,6 +1347,7 @@ export function App({
               className="mobile-search"
               onClick={search}
               aria-label="Search posts"
+              data-tip="Search posts|/"
             >
               <Icon name="search" />
             </Button>
@@ -1593,7 +1603,7 @@ export function App({
                     <Button
                       className="author-filter"
                       variant="ghost"
-                      title={tag}
+                      data-tip={`Clear filter #${tag}`}
                       onClick={() => filter()}
                     >
                       #{tag} ×
@@ -2103,7 +2113,7 @@ export function App({
                           <Button
                             variant="primary"
                             disabled={!canPublish}
-                            title="Publish (⌘/Ctrl + Enter)"
+                            data-tip="Publish|Mod + Enter"
                             pendingAnnouncement="Publishing post"
                             onClick={() => action(publish)}
                           >
@@ -2114,7 +2124,7 @@ export function App({
                                 : !targeted && destinations.length
                                   ? `Publish to ${destinations.length + 1} platforms`
                                   : "Publish"}{" "}
-                            <kbd>⌘ ↵</kbd>
+                            <kbd>{modifier} ↵</kbd>
                           </Button>
                         </div>
                       </div>

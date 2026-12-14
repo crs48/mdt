@@ -92,6 +92,7 @@ export function QuickActions({ actions }: { actions: QuickAction[] }) {
       <DialogTrigger
         className="ui-button quick-actions-trigger"
         shortcut="mod+k"
+        data-tip="Quick actions|Mod + K"
       >
         <span>Quick actions</span>
         <DialogShortcut className="key-hint" />
@@ -106,6 +107,7 @@ export function QuickActions({ actions }: { actions: QuickAction[] }) {
           <DialogClose
             className="ui-button text-button"
             aria-label="Close quick actions"
+            data-tip="Close quick actions|Esc"
           >
             Esc
           </DialogClose>
@@ -141,6 +143,11 @@ export function QuickActions({ actions }: { actions: QuickAction[] }) {
                 label={action.label}
                 keywords={action.keywords}
                 className="quick-action"
+                data-tip={
+                  action.detail.length === 1
+                    ? action.label + "|" + action.detail
+                    : action.label
+                }
               >
                 <ActionIcon id={action.id} />
                 <span>{action.label}</span>

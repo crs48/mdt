@@ -102,7 +102,12 @@ export function Sheet({
           )}
           <strong style={{ marginRight: "auto" }}>{title}</strong>
           {actionSlot}
-          <Button variant="ghost" aria-label="Close" onClick={close}>
+          <Button
+            variant="ghost"
+            aria-label="Close"
+            data-tip="Close|Esc"
+            onClick={close}
+          >
             <X size={16} />
           </Button>
         </div>
@@ -297,7 +302,7 @@ export function Conversation({
           {[...signers.values()].map((p) => (
             <button
               key={p.id}
-              title={p.metadata.author}
+              data-tip={p.metadata.author}
               onClick={() => open(p)}
             >
               {p.metadata.name}{" "}
