@@ -67,7 +67,7 @@ const size = Math.round(download.bytes / 1024 / 1024);
     </section>
 
     <section id="download" class="mt-18 rounded-lg border bg-muted px-7 py-10 sm:mt-24 sm:px-10 sm:py-12" aria-labelledby="download-heading">
-      <div class="flex flex-wrap items-center justify-between gap-8"><div><p class="eyebrow mb-4">03 / DESKTOP PREVIEW</p><h2 id="download-heading" class="section-heading">Try MDT on Mac.</h2><p class="mt-4 max-w-lg text-[14px] leading-relaxed text-muted-foreground">This early build predates the workspace shown above. Connect Bluesky to find your people, bring in your history, or start with a post of your own.</p></div>
+      <div class="flex flex-wrap items-center justify-between gap-8"><div><p class="eyebrow mb-4">03 / DESKTOP PREVIEW</p><h2 id="download-heading" class="section-heading">Try MDT on Mac.</h2><p class="mt-4 max-w-lg text-[14px] leading-relaxed text-muted-foreground">This preview includes the redesigned workspace, collaborative drafts and customizable notifications. Connect Bluesky to find your people, bring in your history, or start with a post of your own.</p></div>
         <div class="min-w-52">
           {download.available ? <><a class="button w-full" href={asset(`downloads/${download.filename}`)} download>Download for Mac <span aria-hidden="true">↓</span></a><p class="mt-3 text-center text-[11px] text-muted-foreground">Apple silicon · {size} MB · {download.version}</p></> : <><a class="button w-full" href="https://bsky.app/profile/mdt.sh">Follow the preview <span aria-hidden="true">↗</span></a><p class="mt-3 text-center text-[11px] text-muted-foreground">Download being prepared</p></>}
         </div>

@@ -1,0 +1,66 @@
+name: Package Mac preview
+on:
+  push:
+    branches: [codex/clips]
+    paths: [.github/workflows/build-mac-preview.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build Apple silicon app
+        run: |
+          test "$(uname -m)" = arm64
+          pnpm tauri build --bundles app --config apps/desktop/src-tauri/tauri.conf.json --ci
+      - name: Verify the packaged app and print the download manifest
+        run: |
+          mkdir package
+          ditto target/release/bundle/macos/MDT.app package/MDT.app
+          plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw package/MDT.app/Contents/Info.plist | grep -x mdt
+          codesign --force --deep --sign - package/MDT.app
+          cp LICENSE package/LICENSE.txt
+          printf 'MDT for Apple silicon, preview 3 (%s)\nCopy MDT.app to Applications. This build is ad-hoc signed and has not been notarized by Apple.\nBack up your library before trying the preview.\nOpen a call or shared draft link, or paste it on the Clips welcome screen.\n' "$GITHUB_SHA" >package/README.txt
+          mkdir -p apps/landing/public/downloads
+          ditto -c -k package apps/landing/public/downloads/MDT-0.1.0-preview.3-macos-arm64.zip
+          python3 - <<'PY'
+          import json,hashlib,pathlib
+          root=pathlib.Path('apps/landing')
+          file=root/'public/downloads/MDT-0.1.0-preview.3-macos-arm64.zip'
+          manifest=dict(available=True,version='0.1.0-preview.3',tag='v0.1.0-preview.3',filename=file.name,sha256=hashlib.sha256(file.read_bytes()).hexdigest(),bytes=file.stat().st_size)
+          (root/'src/data/download.json').write_text(json.dumps(manifest))
+          print('PREVIEW_MANIFEST='+json.dumps(manifest))
+          PY
+          python3 apps/landing/scripts/check-preview.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-mac-preview
+          path: apps/landing/public/downloads/MDT-0.1.0-preview.3-macos-arm64.zip
+          compression-level: 0
+          if-no-files-found: error
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-mac-preview
+      - name: Publish verified preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.1.0-preview.3 MDT-0.1.0-preview.3-macos-arm64.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'MDT Mac preview 3' --notes 'Join calls and shared drafts from an invitation in MDT or a browser. Apple silicon only. Ad-hoc signed and not notarized.'

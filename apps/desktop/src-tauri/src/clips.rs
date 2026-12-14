@@ -158,7 +158,10 @@ pub async fn clip_list(app: AppHandle) -> CommandResult<Vec<(String, u64)>> {
                     continue;
                 }
                 let modified = entry.metadata()?.modified()?;
-                entries.push((id, modified.duration_since(std::time::UNIX_EPOCH)?.as_secs()));
+                entries.push((
+                    id,
+                    modified.duration_since(std::time::UNIX_EPOCH)?.as_secs(),
+                ));
             }
         }
         entries.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
