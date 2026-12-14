@@ -237,6 +237,14 @@ async function workspace(scenario, options = {}) {
             initialized = true;
             window.previewPosts?.({ posts, make, stats, media });
           }
+          if (cmd === "plugin:deep-link|get_current")
+            return window.testLinks ?? null;
+          if (
+            cmd === "network_request" &&
+            a.request.method === "network_status"
+          )
+            return { config: { url: "https://guest.test" } };
+          if (cmd === "draft_exchange") return window.testRelay(a.request);
           if (cmd === "preview_link")
             return {
               title: "Saved preview",

@@ -3,7 +3,7 @@ import type { Entry } from "./Morning";
 import type { Post } from "./types";
 
 const place = z.object({
-  view: z.enum(["feed", "profile", "library", "network"]),
+  view: z.enum(["feed", "profile", "library", "network", "clips"]),
   following: z.boolean(),
   morning: z.boolean(),
   savedOnly: z.boolean(),

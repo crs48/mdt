@@ -1,8 +1,8 @@
 {
   "available": true,
-  "version": "0.1.0-preview.1",
-  "tag": "v0.1.0-preview.1",
-  "filename": "MDT-0.1.0-preview.1-macos-arm64.zip",
-  "sha256": "a2f06a5b69b1dbd2ddb44906d7c53cd9ae368fc48ad751adbc7b49223755a2b8",
-  "bytes": 14275902
+  "version": "0.1.0-preview.3",
+  "tag": "v0.1.0-preview.3",
+  "filename": "MDT-0.1.0-preview.3-macos-arm64.zip",
+  "sha256": "62a5ed945d0cc97780d2dcb4ab37624726a5990bfdd9a9cbd51279b896f620dd",
+  "bytes": 16262526
 }

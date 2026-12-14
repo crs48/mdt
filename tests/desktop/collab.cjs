@@ -1,3 +1,5 @@
+const liveRelay =
+  process.env.MDT_LIVE_RELAY === "1" && require("./live-relay.cjs");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const workspace = require("./workspace.cjs");
@@ -7,6 +9,7 @@ async function pair(browser, host, options = {}) {
     post,
     owner;
   function relay(r) {
+    if (liveRelay) return liveRelay.exchange(r);
     if (r.action === "create") owner = r.owner;
     if (r.action === "freeze" && r.owner === owner && r.after === events.length)
       frozen = true;
@@ -44,6 +47,7 @@ async function pair(browser, host, options = {}) {
   guest.on("pageerror", (e) => {
     throw e;
   });
+  if (liveRelay) return guest;
   await guest.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== "https://guest.test") return route.abort();
@@ -70,6 +74,8 @@ if (require.main === module)
       await p.getByText("Write together", { exact: true }).click();
       await p.getByText("Copy invite link", { exact: true }).click();
       await g.goto(await p.evaluate(() => window.copied));
+      if (liveRelay)
+        await g.getByRole("link", { name: "Open in MDT" }).waitFor();
       await g.getByLabel("Contributor name").fill("Noa");
       await g.getByText("Join draft").click();
       await g

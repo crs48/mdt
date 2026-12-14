@@ -716,6 +716,7 @@ export default function Vibe({
     <button
       type="button"
       title={name}
+      data-tip={name === "Send" ? "Send|Enter" : undefined}
       aria-label={name}
       disabled={inactive}
       onClick={fn}

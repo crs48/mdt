@@ -1064,8 +1064,12 @@ button.byline {
 }
 .key-tip {
   position: fixed;
-  z-index: 20;
-  translate: -50% 0;
+  z-index: 2147483647;
+  inset: auto;
+  margin: 0;
+  max-width: min(310px, calc(100vw - 12px));
+  width: max-content;
+  line-height: 1.45;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1079,6 +1083,20 @@ button.byline {
   padding: 5px 8px;
   border-radius: 6px;
   border: 1px solid #ffffff12;
+}
+.key-tip span {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.key-tip kbd {
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 1px 4px;
+  border: 1px solid #ffffff26;
+  border-radius: 4px;
 }
 .key-tip kbd,
 .quick-action kbd {

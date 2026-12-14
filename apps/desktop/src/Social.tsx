@@ -445,7 +445,12 @@ export function ShareOptions({
         Public bookmarks are signed and visible to others. Private saves stay on
         this device.
       </p>
-      <Button disabled={disabled} onClick={quote} variant="ghost">
+      <Button
+        disabled={disabled}
+        onClick={quote}
+        data-tip="Quote post|Q"
+        variant="ghost"
+      >
         <Quote />
         Quote post
       </Button>

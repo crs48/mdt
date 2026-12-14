@@ -44,7 +44,7 @@ export function MediaPlayer({
             viewer.current?.close();
           }}
         >
-          <button aria-label="Close image">
+          <button aria-label="Close image" data-tip="Close image|Esc">
             <X />
           </button>
           <img src={url} alt={name} loading="lazy" />
