@@ -1,9 +1,6 @@
 name: Public invitation smoke test
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/clips]
-    paths: [.github/workflows/invite-smoke.yml]
 permissions:
   contents: read
 jobs:

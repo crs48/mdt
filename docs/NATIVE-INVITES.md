@@ -16,4 +16,6 @@ After building both clients, run these checks with Playwright, ffmpeg and ffprob
 - `node tests/desktop/collab.cjs` exercises the browser guest.
 - `MDT_NATIVE_GUEST=1 node tests/desktop/clips.cjs` exercises the desktop guest path. Add `MDT_SIMULATE_RTC=1` for a simulated peer connection.
 
+To exercise the public relay, run the Public invitation smoke test workflow manually. It creates disposable rooms using synthetic media, checks both public domains, and tests native signaling and the deployed browser guest. The native test uses a simulated IPC bridge and real WebRTC. Host-side clip rendering requires FFmpeg on the host Mac.
+
 On two devices, open an invitation with MDT closed, repeat while running, then repeat without MDT installed. Verify the web fallback, camera preview, recording consent, shared review, and host publication.
