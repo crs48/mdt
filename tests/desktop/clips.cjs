@@ -1,3 +1,5 @@
+const liveRelay =
+  process.env.MDT_LIVE_RELAY === "1" && require("./live-relay.cjs");
 // Run with playwright-core, ffmpeg and ffprobe available. Uses two pages, synthetic media,
 // simulated IPC and tracker. MDT_SIMULATE_RTC=1 substitutes a local transport.
 // In a sandbox denying UDP/TCP sockets, MDT_EXPECT_NO_ICE=1 verifies the failure UI.
@@ -54,16 +56,18 @@ async function test() {
     let analyzed = 0,
       captioned = 0;
     let simulateRelayFailure = true;
-    function relay({ event, action, after }) {
+    function relay(request) {
+      const { event, action, after } = request;
       if (action === "sync" && after === 1 && simulateRelayFailure) {
         simulateRelayFailure = false;
         throw Error("Temporary tracker failure");
       }
       if (action === "close") events = [];
       if (event) events.push(event);
+      if (liveRelay) return liveRelay.exchange(request);
       return { base: "https://clips.test", events: events.slice(after) };
     }
-    await context.route("**/*", (r) =>
+    await context.route(liveRelay ? "https://clips.test/**" : "**/*", (r) =>
       r.request().method() === "POST"
         ? r.fulfill({ json: relay(r.request().postDataJSON()) })
         : r.fulfill({
@@ -247,7 +251,14 @@ async function test() {
           },
         };
       }, !!process.env.MDT_SIMULATE_RTC);
-      await p.addScriptTag({ type: "module", content: script });
+      if (liveRelay && link.startsWith(liveRelay.base + "/")) {
+        const open = p.getByRole("link", { name: "Open in MDT" });
+        assert(
+          (await open.getAttribute("href")) ===
+            link.replace("https://", "mdt://join/"),
+          "Native handoff did not preserve the invitation",
+        );
+      } else await p.addScriptTag({ type: "module", content: script });
       return p;
     }
     const host = await room("https://clips.test/");
@@ -269,7 +280,12 @@ async function test() {
       return;
     }
     const guest = await room(
-      await host.getByLabel("Private call link").inputValue(),
+      (await host.getByLabel("Private call link").inputValue()).replace(
+        /^https:\/\/tracker\.mdt\.sh\//,
+        process.env.MDT_NATIVE_GUEST
+          ? "https://clips.test/"
+          : "https://tracker.mdt.sh/",
+      ),
     );
     await click(guest, "Join call");
     await guest.getByRole("button", { name: "Enter room" }).waitFor();

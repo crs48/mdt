@@ -1,0 +1,39 @@
+name: Public invitation smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/clips]
+    paths: [.github/workflows/invite-smoke.yml]
+permissions:
+  contents: read
+jobs:
+  invitations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: |
+          curl --fail --silent --show-error https://tracker.mdt.sh/ready
+          curl --fail --silent --show-error https://mdtweet.com/ready
+          pnpm install --frozen-lockfile
+          sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+          npm install --prefix "$RUNNER_TEMP/runner" playwright-core@1.56.1
+          "$RUNNER_TEMP/runner/node_modules/.bin/playwright-core" install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/runner/node_modules" >> "$GITHUB_ENV"
+          echo "MDT_LIVE_RELAY=1" >> "$GITHUB_ENV"
+      - run: pnpm build
+      - name: Edit a draft in the deployed web client
+        run: node tests/desktop/collab.cjs
+      - name: Connect two desktop clients over WebRTC using the live relay
+        if: success() || failure()
+        run: MDT_NATIVE_GUEST=1 node tests/desktop/clips.cjs
+      - name: Connect the deployed browser guest over WebRTC
+        if: success() || failure()
+        run: node tests/desktop/clips.cjs
