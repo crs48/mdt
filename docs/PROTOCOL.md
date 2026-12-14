@@ -80,6 +80,8 @@ Only the first line carries the directive. The ID represents 96 random bits in 1
 
 **Private addresses.** Members can use an address such as `crs.land/o/engineers` from their local roster. The creator supplies their linked Bluesky handle when available. The owner’s MDT signing key identifies the creator throughout handle changes. Recipients see the owner key with the invitation and can check it with the creator. A handle in a roster is an owner-signed claim. Slugs are unique per creator, 1–63 lowercase ASCII letters or digits with optional single interior hyphens. Another creator can have an `engineers` group. The full author key also works as the address prefix.
 
+Selecting `crs.land/o/engineers` in the audience picker adds only the circle ID to the post. Typing `#crs.land/o/engineers` in the body publishes a [public tag](#tag-invitations) and leaves the audience selection unchanged.
+
 A personal site can publish a circle page at `https://crs.land/o/engineers` and use `/engineers` for a different page. Publishing that link discloses the group name. Creating a circle in MDT keeps the address private. MDT resolves both the canonical address and a pasted HTTPS circle URL against the device’s joined rosters. The original bare `crs.land/engineers` remains an MDT input alias. Site owners control their own redirects.
 
 **Membership.** In **Network → Circles**, create a group and invite people by MDT author key. Members can inspect the full roster and publish to a joined circle. New invitations appear in the app for acceptance or dismissal. The creator's primary device serializes roster edits and increments the private roster revision. A revision carries the entire current roster, including the creator, up to 64 people. Each current account receives a separate encrypted copy. A removed member receives a removal with an empty roster. Earlier copies on former members' devices remain readable. Copying members into another circle sends new invitations to the selected people. Subsequent edits affect each roster independently.
@@ -271,3 +273,109 @@ ancestry. It never automatically publishes that revision, even if its feed-copy
 ancestor was shared. Withdrawn roots cannot be revived by reimport.
 
 Mobile serving additionally requires fresh native power, Wi-Fi, cost, and foreground observations. Saved seeding settings cannot override these requirements. See [mobile policy](MOBILE.md).
+
+## Signed social references
+
+The desktop client uses these Markdown conventions within `mdt.post.v3`.
+The existing file signature covers the entire reference. Angle-bracket terms
+below stand for lowercase 64-digit hex values. The brackets around the link
+labels are literal Markdown.
+
+| Action | Signed representation |
+| --- | --- |
+| Reply | Set `metadata.reply_to` to the exact parent file ID. |
+| Thread | Each part after the first replies to its immediate predecessor. |
+| Repost | Entire body `[Repost](mdt://post/<id>)` |
+| Quote | Prefix `[Quote](mdt://post/<id>)`, two LF bytes, then the author's Markdown |
+| Like | Entire body `[Like](mdt://post/<id>/<target-author>/<target-root>)` |
+
+A like or repost is an original, attachment-free post with no source or reply.
+The client counts the distinct signing keys of active public records matching
+the exact target, excluding blocked, superseded and withdrawn records. The
+target author and root are checked against the target when counting likes.
+An unknown target can arrive later. Editing the target creates a new file ID.
+References to an unavailable version do not substitute another version.
+
+On disk a like lives under
+`library/accounts/<target-author>/posts/<target-root>/likes/<signer>/<like-id>.mdt`.
+Placement is a filing convention. The signature establishes the signer. The
+public log determines sharing. A received like never makes a private target
+public. The client sends signed withdrawals for all of its active matching
+records when an author unlikes or undoes a repost. A later like is a new
+signed file. A withdrawal cannot erase copies held by others. Counts reflect
+the files known to the local peer and can differ until peers synchronize.
+Private saves have no public file, signature or network event. Explicit public bookmarks
+use `[Bookmark](mdt://post/<post-id>)` and the same signer deduplication, visibility and
+withdrawal rules as reposts. Private saves never contribute to public counts.
+
+### Optional signed presentation
+
+A post may start with one single-line HTML comment followed by a blank line.
+For a quote this comes immediately after the quote reference and its blank line.
+The comment is part of the signed Markdown body and counts toward its byte limit.
+
+```markdown
+<!--mdt-display:{"layout":{"name":"example.org/essay","style":"article"},"cards":[{"url":"https://example.org/","title":"An essay"}]}-->
+
+Read [the essay](https://example.org/).
+```
+
+Writers escape angle brackets and hyphens inside JSON with Unicode escapes.
+Readers may ignore the entire comment. A layout name uses a lowercase namespace
+and slash-separated slug. Desktop and web understand default, article, poem
+and poster styles. A name specifies a rendering preference, carries no namespace
+ownership proof and grants no permission to execute code.
+
+A card applies to the first matching Markdown link in the body. A missing card
+means an ordinary link. Readers ignore unmatched cards, unsupported styles and
+remote image sources. A card can contain title, site, description, icon and image.
+The latter two use small JPEG data URLs. A signature authenticates the author's
+snapshot. It does not attest to the contents of a third-party site. Clients
+should show the actual URL host and require a gesture before loading an embed.
+No provider HTML or iframe source is accepted from the signed metadata.
+
+### Shared drafting and immutable publication
+
+The desktop host and browser guest use the same BlockNote schema and a Yjs
+document. An invite points to the configured HTTPS tracker origin with
+`#compose=<64 hex characters>`. Its fragment contains a fresh 256-bit AES
+key. The SHA-256 digest of the key identifies the room. POST /v1/drafts
+relays AES-GCM encrypted envelopes with random 96-bit IVs. Each envelope
+contains a participant session ID, a display name and ordered Yjs updates.
+The relay sees the room digest, request timing and sizes. The tracker
+serves the guest app and must be trusted to serve unmodified code.
+
+The host also keeps an independent random room control token. Clients
+poll with a log cursor and retry identical encrypted envelopes on failure.
+The relay serializes appends and rejects changes after a host lock. Freeze
+requires the current cursor. The host publishes the exact shared Markdown
+via the signed chain writer and reports the resulting post ID to the relay.
+Publication is local first. If notification fails the published file remains
+valid and guests see a locked room until expiry.
+
+Both clients replay accepted changes in relay order. The first member of a
+shared post's signed display object is `credits`. Its `authors` array holds
+contributor names in order of first change. Each element in `lines` lists
+zero-based author indexes for one line of the serialized Markdown, including
+empty slots for paragraph separators. Splitting a line carries its existing
+credits forward. Combining lines unions their credits. These are the host's
+assertions, not independent signatures from each guest. The core rejects
+revisions to published shared originals. Withdrawal notices remain possible.
+
+Deploy the updated tracker with the matching web build on the same origin.
+The relay is in memory in a single tracker process, with four-hour expiry,
+up to 64 simultaneous rooms, 10,000 envelopes and 2 MiB of encrypted history
+per room. Restarting the process discards rooms. Use one instance for this
+route. Discovery and public post indexing are independent of live drafts.
+
+### Tag invitations
+
+A standalone `#handle/o/slug` in the signed body assigns a public tag.
+The desktop client derives the namespace from its connected Bluesky account when
+issuing a private invitation. The issuer signs the UTF-8 bytes of
+`mdt-tag-v1:<handle>/o/<slug>:<issuer-public-key>:<recipient-public-key>`
+and appends a colon and the hex signature. The recipient checks the key with
+the issuer out of band. Both acceptance and Activity verify the signature and
+recipient. Tokens are stored per local identity outside the public log. This
+does not implement a shared roster, revocation service or access control over
+the post itself.

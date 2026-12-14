@@ -38,6 +38,7 @@ export type Circle = {
   members: { author: string; name: string }[];
 };
 export type Snapshot = {
+  morning?: import("./Morning").Edition | null;
   circles: Circle[];
   mobile: boolean;
   name: string;

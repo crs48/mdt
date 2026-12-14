@@ -194,6 +194,28 @@ fn unsubscribed_posts_do_not_consume_feed_page_slots_on_upgrade() {
 }
 
 #[test]
+fn circle_addresses_and_public_tags_stay_independent() {
+    let (_root, author) = profile();
+    let circle = author
+        .save_named_circle(None, "engineers", "crs.land")
+        .unwrap();
+    let address = "crs.land/o/engineers";
+    let audience = author.owned_audience(address).unwrap();
+    let post = author
+        .publish(audience.attach("Lunch?").unwrap(), None)
+        .unwrap();
+    assert_eq!(Audience::read(&post.body).unwrap().id, circle.id);
+    assert!(!post.to_markdown().unwrap().contains("engineers"));
+    assert!(author.directory().unwrap().tags.is_empty());
+
+    let hashtag = format!("#{address}");
+    assert!(author.owned_audience(&hashtag).is_err());
+    let public = author.publish(hashtag, None).unwrap();
+    assert!(Audience::read(&public.body).is_none());
+    assert_eq!(author.directory().unwrap().tags, vec![(address.into(), 1)]);
+}
+
+#[test]
 fn private_addresses_are_unique_per_creator_and_copied_rosters_are_independent() {
     let (_a, alice) = profile();
     let (_b, bob) = profile();

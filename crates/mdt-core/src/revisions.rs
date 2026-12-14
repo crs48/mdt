@@ -45,6 +45,9 @@ fn classify(db: &Connection, post: &Document) -> Result<(&'static str, &'static 
     let Some(root) = cached(db, &revision.root)? else {
         return Ok(("pending", "Original post is missing"));
     };
+    if root.is_collaborative() {
+        return Ok(("invalid", "Published collaborations are immutable"));
+    }
     if root.is_withdrawal()
         || root.metadata.revision.is_some()
         || root.metadata.author != post.metadata.author

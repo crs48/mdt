@@ -1,0 +1,37 @@
+:root {
+  color-scheme: dark;
+  font-family: "Inter Variable", system-ui, sans-serif;
+  font-optical-sizing: auto;
+  --rail: #111215;
+  --background: #191a1e;
+  --foreground: #f1f2f5;
+  --card: #212227;
+  --primary: #595ed1;
+  --primary-foreground: #fff;
+  --muted: #202126;
+  --muted-foreground: #a5a7b1;
+  --accent: #ffffff10;
+  --accent-foreground: var(--foreground);
+  --border: #ffffff13;
+  --input: #414249;
+  --ring: #afb2ff;
+  --destructive: #ff999d;
+  --ink: #d9dae1;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: #777bff55;
+  color: var(--foreground);
+}
+:is(input, textarea, [contenteditable]) {
+  caret-color: var(--ring);
+}
+.mdt-mark {
+  width: 22px;
+  height: 22px;
+  padding: 4px;
+  color: white;
+  background: var(--primary);
+  border-radius: 5px;
+}

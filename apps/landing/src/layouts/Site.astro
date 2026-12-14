@@ -11,21 +11,23 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#101114" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta property="og:image" content={new URL(asset('MDT-rich.png'), Astro.site)} />
+    <meta property="og:image:alt" content="The MDT feed and a video conversation side by side" />
     <link rel="canonical" href={canonical} />
     <link rel="icon" href={asset('favicon.svg')} type="image/svg+xml" />
     <title>{title}</title>
   </head>
   <body>
-    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:p-4">Skip to content</a>
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-muted focus:p-4">Skip to content</a>
     <div class="wrap">
-      <header class="flex h-21 items-center justify-between border-b">
-        <a href={asset('')} aria-label="MDT home" class="brand">mdt<span class="text-muted-foreground">.</span></a>
+      <header class="flex h-16 items-center justify-between border-b">
+        <a href={asset('')} aria-label="MDT home" class="brand"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#6266dd"/><path fill="white" transform="translate(4 4) scale(.6667)" d="M2 19V5h4l6 7 6-7h4v14h-4v-8l-6 7-6-7v8z"/></svg> MDT</a>
         <nav aria-label="Main navigation" class="flex items-center gap-7">
           <a href={asset('#how-it-works')} class="text-link hidden sm:block">How it works</a>
           <a href="https://bsky.app/profile/mdt.sh" class="text-link">Bluesky ↗</a>
@@ -34,7 +36,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       </header>
       <slot />
       <footer class="mt-22 flex flex-wrap items-center justify-between gap-6 border-t py-8 text-xs text-muted-foreground">
-        <a href={asset('')} class="brand text-foreground" aria-label="MDT home">mdt.</a>
+        <a href={asset('')} class="brand text-foreground" aria-label="MDT home">MDT</a>
         <span>Markdown Tweet. A little more ownership.</span>
         <div class="flex gap-6"><a href={asset('format/')}>The file format</a><a href={asset('LICENSE.txt')}>MIT license</a><a href="https://bsky.app/profile/mdt.sh">@mdt.sh ↗</a></div>
       </footer>

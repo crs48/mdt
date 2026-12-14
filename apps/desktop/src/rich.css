@@ -1,0 +1,331 @@
+.rich-editor,
+.rich-writing,
+.link-option,
+.link-card {
+  min-width: 0;
+  max-width: 100%;
+}
+.rich-tools,
+.link-option label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--muted-foreground, #777);
+  font-size: 12px;
+  margin: 6px 0;
+}
+.rich-tools :is(select, button, input),
+.link-card button {
+  max-width: 100%;
+  color: inherit;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 5px 7px;
+  border-radius: 6px;
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rich-tools button {
+  display: inline-flex;
+  align-items: center;
+}
+.rich-tools :is(input, select) {
+  border-color: var(--border, #8885);
+  min-width: 0;
+}
+.rich-tools input {
+  flex: 1;
+  min-width: 110px;
+}
+.rich-tools.format button {
+  margin-left: auto;
+}
+.rich-tools button:hover,
+.link-card button:hover {
+  background: var(--accent, #8882);
+  color: var(--foreground, inherit);
+}
+.rich-writing {
+  position: relative;
+}
+.rich-writing.empty:before {
+  position: absolute;
+  content: attr(data-hint);
+  top: 10px;
+  pointer-events: none;
+  color: var(--muted-foreground, #777);
+}
+.rich-writing .ProseMirror {
+  outline: none;
+  min-height: 120px;
+  padding: 10px 0;
+  font-size: 16px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.rich-writing .ProseMirror :is(p, h1, h2, h3, blockquote) {
+  margin: 0 0 0.4em;
+}
+.rich-writing blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--ring);
+}
+.rich-writing a,
+.rich-writing code {
+  color: var(--ring);
+}
+.draft-file {
+  display: inline-block;
+  background: var(--accent);
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 5px;
+  max-width: 100%;
+}
+.draft-file img {
+  display: block;
+  max-height: 160px;
+  max-width: 100%;
+}
+.link-option {
+  margin: 10px 0;
+}
+.link-option label span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.link-option label input {
+  width: auto;
+  accent-color: var(--primary);
+}
+.link-card {
+  display: block;
+  margin: 0.6em 0;
+  border: 1px solid var(--border, #8885);
+  border-radius: 12px;
+  overflow: hidden;
+  font: normal 14px/1.45 system-ui;
+  text-align: left;
+}
+.link-card iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16/9;
+  border: 0;
+  background: #101114;
+}
+.link-card > a,
+.markdown .link-card > a {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  text-decoration: none;
+  color: inherit;
+}
+.link-card > a > span {
+  min-width: 0;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.link-card > a > img,
+.markdown .link-card > a > img {
+  width: 28%;
+  object-fit: cover;
+  max-height: 170px;
+  margin: 0;
+  border-radius: 0;
+}
+.link-card :is(small, strong, span span) {
+  display: block;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.link-card small,
+.link-card span span {
+  color: var(--muted-foreground, #777);
+  font-size: 12px;
+}
+.link-card strong {
+  margin: 3px 0;
+}
+.link-card small img,
+.markdown .link-card small img {
+  display: inline-block;
+  vertical-align: middle;
+  width: 16px;
+  height: 16px;
+  margin: 0 6px 0 0;
+}
+.link-card button {
+  width: 100%;
+  cursor: pointer;
+  font-size: 13px;
+  border-top: 1px solid var(--border, #8885);
+  padding: 9px;
+  color: var(--ring, currentColor);
+}
+.layout-article .markdown {
+  font:
+    1.12rem/1.7 Georgia,
+    serif;
+}
+.layout-poem .markdown p {
+  white-space: pre-wrap;
+  font:
+    italic 1.13rem/1.9 Georgia,
+    serif;
+}
+.layout-poster .markdown {
+  padding: 1.3em;
+  border-radius: 14px;
+  text-align: center;
+  background: linear-gradient(140deg, #8585fc26, #4ab5ac1a);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.block-editor .bn-container .bn-editor {
+  background: transparent;
+  color: inherit;
+  padding: 10px 8px 10px 48px;
+  min-height: 142px;
+  font: inherit;
+}
+.block-editor .bn-container {
+  --bn-colors-editor-background: transparent;
+  --bn-colors-editor-text: var(--foreground, #eee);
+  --bn-font-family: inherit;
+  min-width: 0;
+}
+.block-editor .bn-inline-content {
+  overflow-wrap: anywhere;
+}
+.block-editor .bn-container .bn-block-content {
+  padding: 3px 0;
+}
+.live-panel,
+details.byline,
+.join-draft {
+  border: 1px solid var(--border, #494955);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.live-panel > div,
+details.byline > div {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.live-panel > div strong {
+  margin-right: auto;
+  color: #77d7b5;
+}
+.live-panel small,
+details.byline p {
+  display: block;
+  color: var(--muted-foreground, #bbb);
+  margin: 4px 0;
+}
+.live-panel button,
+details.byline summary,
+.join-draft form button {
+  cursor: pointer;
+  color: var(--ring, #afb2ff);
+}
+details.byline > div {
+  padding: 6px 0;
+  border-top: 1px solid var(--border, #494955);
+}
+details.byline > div span {
+  flex: 1;
+  min-width: 80px;
+  white-space: pre-wrap;
+}
+details.byline strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.join-draft {
+  max-width: 740px;
+  margin: 40px auto;
+  background: var(--card);
+  color: var(--foreground);
+  padding: 24px;
+}
+.join-draft input,
+.join-draft form button {
+  padding: 9px 12px;
+  border: 1px solid var(--input);
+  border-radius: 7px;
+  background: var(--background);
+  color: inherit;
+  margin: 8px 8px 8px 0;
+  max-width: 100%;
+}
+.join-draft form button {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.block-editor .rich-tools button[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.block-editor .bn-container .bn-editor {
+  font-size: 16px;
+  line-height: 1.65;
+}
+.block-editor .bn-container .bn-editor .bn-inline-content::before {
+  color: var(--muted-foreground);
+}
+details.byline {
+  white-space: normal;
+  text-align: left;
+}
+.join-draft {
+  color-scheme: dark;
+}
+.join-draft h2 {
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+.join-draft form p {
+  margin-bottom: 14px;
+}
+.join-draft form button {
+  font-weight: 600;
+  cursor: pointer;
+}
+.join-draft form button:disabled {
+  cursor: default;
+}
+.join-draft pre {
+  overflow-wrap: anywhere;
+}
+
+/* Keep the nine formatting commands together on narrow screens. */
+@media (max-width: 520px) {
+  :is(.join-draft, .composer) .block-editor > .rich-tools:first-child {
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    width: auto;
+    gap: 0;
+  }
+  :is(.join-draft, .composer) .block-editor > .rich-tools:first-child button {
+    padding-inline: 0;
+    min-height: 38px;
+    justify-content: center;
+  }
+}

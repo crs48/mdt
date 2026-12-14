@@ -15,6 +15,51 @@ use std::{
 const MAX_STORED_BYTES: i64 = 512 * 1024 * 1024;
 const MAX_POSTS: i64 = 100_000;
 
+pub(crate) const VISIBLE: &str = "NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
+            AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
+            AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=p.id AND n.status='verified')
+            AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=p.id AND n.status='verified')";
+
+pub(crate) enum FeedQuery {
+    Chronological,
+    Hydrate,
+    CheckIds,
+}
+
+impl FeedQuery {
+    pub(crate) fn sql(self) -> String {
+        let columns = if matches!(self, Self::CheckIds) {
+            "p.id"
+        } else {
+            "p.data"
+        };
+        let scope = match self {
+            Self::Chronological => "(p.created,p.id)<(?1,?2)",
+            Self::Hydrate | Self::CheckIds => "p.id IN (SELECT value FROM json_each(?1))",
+        };
+        format!("SELECT {columns} FROM posts p
+            JOIN revision_nodes head ON head.id=p.id
+            JOIN post_audiences a ON a.post_id=p.id
+            LEFT JOIN post_audiences anchor ON anchor.post_id=a.root_id
+            LEFT JOIN posts origin ON origin.id=a.root_id
+            WHERE {scope}
+            AND p.rowid <= ?7
+            AND (?5 IS NOT NULL OR p.author=?4 OR (a.root_id IS NOT NULL
+                AND (a.circle_id IS NULL OR a.circle_id=anchor.circle_id)
+                AND (anchor.circle_id IS NULL OR (
+                    NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=origin.author)
+                    AND EXISTS(SELECT 1 FROM circles c JOIN circle_people member ON member.owner=c.owner AND member.id=c.id WHERE member.author=origin.author AND c.id=anchor.circle_id AND c.active=1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=c.owner))))))
+            AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
+            AND (?3=0 OR p.author IN (SELECT author FROM follows) OR p.author=?4)
+            AND (?5 IS NULL OR p.author=?5)
+            AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
+            AND head.status='verified'
+            AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=p.id AND n.status='verified')
+            AND (?6 IS NULL OR instr(json_extract(p.data,'$.body'),'#'||?6)>0)
+            ORDER BY p.created DESC,p.id DESC")
+    }
+}
+
 pub struct Store {
     db: Mutex<Connection>,
     identity: Identity,
@@ -125,9 +170,15 @@ impl Store {
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY,author TEXT NOT NULL,created INTEGER NOT NULL,data TEXT NOT NULL,bytes INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS reply_parent ON posts(json_extract(data,'$.metadata.reply_to'));
+            CREATE INDEX IF NOT EXISTS repost_link ON posts(substr(json_extract(data,'$.body'),1,85));
+            CREATE INDEX IF NOT EXISTS quote_link ON posts(substr(json_extract(data,'$.body'),1,84));
             CREATE INDEX IF NOT EXISTS feed_order ON posts(created DESC,id DESC);
             CREATE INDEX IF NOT EXISTS author_feed ON posts(author,created DESC,id DESC);
             CREATE TABLE IF NOT EXISTS post_files(post_id TEXT PRIMARY KEY,path TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS alert_preferences(id INTEGER PRIMARY KEY,data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS alert_cursor(id INTEGER PRIMARY KEY,seq INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS alert_reactions(author TEXT,post_id TEXT,kind TEXT,PRIMARY KEY(author,post_id,kind));
             CREATE TABLE IF NOT EXISTS public_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,post_id TEXT NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS follows(author TEXT PRIMARY KEY,name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS blocked(author TEXT PRIMARY KEY);
@@ -168,6 +219,7 @@ impl Store {
         crate::outbox::initialize(db)?;
         crate::revisions::initialize(db)?;
         crate::circles::initialize(db)?;
+        crate::morning::initialize(db)?;
         Ok(())
     }
 
@@ -588,47 +640,47 @@ impl Store {
         following: bool,
         author: Option<&str>,
     ) -> Result<FeedPage> {
+        self.filtered_feed(cursor, following, author, None)
+    }
+
+    pub fn filtered_feed(
+        &self,
+        cursor: Option<FeedCursor>,
+        following: bool,
+        author: Option<&str>,
+        tag: Option<&str>,
+    ) -> Result<FeedPage> {
+        if let Some(t) = tag {
+            ensure!(crate::directory::valid_tag(t), "Invalid tag");
+        }
         let db = self.connection()?;
         let cursor = cursor.unwrap_or(FeedCursor {
             created_at: 9_007_199_254_740_991,
             id: "~".into(),
         });
-        let mut query = db.prepare(
-            "SELECT p.data FROM posts p
-            JOIN revision_nodes head ON head.id=p.id
-            JOIN post_audiences a ON a.post_id=p.id
-            LEFT JOIN post_audiences anchor ON anchor.post_id=a.root_id
-            LEFT JOIN posts origin ON origin.id=a.root_id
-            WHERE (p.created,p.id)<(?1,?2)
-            AND (?5 IS NOT NULL OR p.author=?4 OR (a.root_id IS NOT NULL
-                AND (a.circle_id IS NULL OR a.circle_id=anchor.circle_id)
-                AND (anchor.circle_id IS NULL OR (
-                    NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=origin.author)
-                    AND EXISTS(SELECT 1 FROM circles c JOIN circle_people member ON member.owner=c.owner AND member.id=c.id WHERE member.author=origin.author AND c.id=anchor.circle_id AND c.active=1 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=c.owner))))))
-            AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
-            AND (?3=0 OR p.author IN (SELECT author FROM follows) OR p.author=?4)
-            AND (?5 IS NULL OR p.author=?5)
-            AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
-            AND head.status='verified'
-            AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=p.id AND n.status='verified')
-            ORDER BY p.created DESC,p.id DESC LIMIT 51",
+        let mut query = db.prepare_cached(&FeedQuery::Chronological.sql())?;
+        let raw = query.query_map(
+            params![
+                cursor.created_at.min(i64::MAX as u64) as i64,
+                cursor.id,
+                following,
+                self.identity.public_key(),
+                author,
+                tag,
+                i64::MAX
+            ],
+            |r| r.get::<_, String>(0),
         )?;
-        let raw = query
-            .query_map(
-                params![
-                    cursor.created_at.min(i64::MAX as u64) as i64,
-                    cursor.id,
-                    following,
-                    self.identity.public_key(),
-                    author
-                ],
-                |r| r.get::<_, String>(0),
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut posts: Vec<Document> = raw
-            .iter()
-            .map(|v| serde_json::from_str(v))
-            .collect::<std::result::Result<_, _>>()?;
+        let mut posts = Vec::new();
+        for row in raw {
+            let doc: Document = serde_json::from_str(&row?)?;
+            if tag.is_none_or(|t| crate::directory::tags(&doc.body).contains(t)) {
+                posts.push(doc);
+                if posts.len() == 51 {
+                    break;
+                }
+            }
+        }
         let more = posts.len() > 50;
         posts.truncate(50);
         let next = if more {

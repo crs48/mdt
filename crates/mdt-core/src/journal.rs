@@ -400,6 +400,7 @@ fn replay_change(
             ensure!(post.id == id, "Journal post ID mismatch");
             ensure!(
                 Path::new(relative) == library::relative_path(&post, true)
+                    || Path::new(relative) == library::ordinary_path(&post, true)
                     || Path::new(relative) == library::legacy_path(&post, true)
                     || Path::new(relative) == library::legacy_path(&post, false),
                 "Noncanonical journal post path"

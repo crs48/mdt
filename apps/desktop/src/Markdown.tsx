@@ -1,3 +1,6 @@
+import { LinkCard } from "./LinkCard";
+import { readDisplay, strip, visuals } from "./display";
+import { MediaPlayer } from "./Media";
 import { memo, useEffect, useId, useState, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -141,14 +144,24 @@ function Diagram({ source }: { source: string }) {
   );
 }
 export const Markdown = memo(function Markdown({
-  body,
+  body: raw,
+  collapsed = false,
   attachments = emptyAttachments,
   media = emptyMedia,
 }: {
   body: string;
+  collapsed?: boolean;
   attachments?: Attachment[];
   media?: Record<string, string>;
 }) {
+  const body = strip(raw);
+  const items = visuals(body, attachments, readDisplay(raw).cards);
+  const first = items[0]?.offset;
+  const cards = new Map(
+    items
+      .filter((i) => !collapsed || i.offset === first)
+      .map((i) => [i.offset, i.card]),
+  );
   return (
     <div className="markdown">
       <ReactMarkdown
@@ -166,42 +179,27 @@ export const Markdown = memo(function Markdown({
             ) : (
               <code className={className}>{children}</code>
             ),
-          a: ({ children, href }) => {
+          a: ({ children, href, node }) => {
+            const offset = node?.position?.start.offset;
+            const card = offset === undefined ? undefined : cards.get(offset);
+            if (card)
+              return (
+                <LinkCard key={card.url} card={card}>
+                  {children}
+                </LinkCard>
+              );
             const attachment = attachments.find(
               (a) => href === `media/${a.hash}`,
             );
             if (attachment) {
+              if (collapsed && offset !== first) return null;
               const url = media[attachment.hash];
               if (!url)
                 return <span>{children} · file not available locally</span>;
               return (
                 <span className="inline-media">
-                  {["video/mp4", "video/webm", "video/quicktime"].includes(
-                    attachment.mime,
-                  ) ? (
-                    <video
-                      src={url}
-                      controls
-                      preload="metadata"
-                      aria-label={attachment.name}
-                    />
-                  ) : null}
-                  {[
-                    "audio/mpeg",
-                    "audio/mp4",
-                    "audio/ogg",
-                    "audio/wav",
-                  ].includes(attachment.mime) ? (
-                    <audio
-                      src={url}
-                      controls
-                      preload="metadata"
-                      aria-label={attachment.name}
-                    />
-                  ) : null}
-                  <a href={url} download={attachment.name}>
-                    {children}
-                  </a>
+                  <MediaPlayer file={attachment} url={url} />
+                  {!attachment.mime.match(/^(audio|video|image)\//) && children}
                 </span>
               );
             }
@@ -221,20 +219,21 @@ export const Markdown = memo(function Markdown({
               </a>
             );
           },
-          img: ({ alt, src }) => {
+          img: ({ alt, src, node }) => {
             const attachment = attachments.find(
               (a) => src === `media/${a.hash}`,
             );
             const url = attachment && media[attachment.hash];
-            return attachment &&
-              url &&
-              /^image\/(png|jpeg|webp|gif|avif)$/.test(attachment.mime) ? (
-              <img
-                className="inline-image"
-                loading="lazy"
-                src={url}
-                alt={alt || attachment.name}
-              />
+            if (
+              attachment &&
+              collapsed &&
+              node?.position?.start.offset !== first
+            )
+              return null;
+            if (attachment && !/^(image|video|audio)\//.test(attachment.mime))
+              return <span>📎 {attachment.name}</span>;
+            return attachment && url ? (
+              <MediaPlayer file={attachment} url={url} alt={alt} />
             ) : (
               <span className="remote-image">
                 {attachment

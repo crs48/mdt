@@ -12,7 +12,18 @@ export type Config = {
   tools: boolean;
 };
 export type Message = { role: "user" | "assistant"; content: string };
-export type Workspace = { messages: Message[]; code: string };
+export type Conversation = {
+  location?: string;
+  id: string;
+  name: string;
+  messages: Message[];
+  code: string;
+};
+export type Workspace = {
+  messages: Message[];
+  code: string;
+  chats?: Conversation[];
+};
 export type Snapshot = {
   config: Config;
   workspace: Workspace;
@@ -94,6 +105,7 @@ export async function chat(
   onText: (text: string) => void,
   onActivity: (text: string) => void,
   onView: (html: string) => void,
+  library = false,
 ) {
   const { config } = snapshot;
   if (config.provider !== "local") {
@@ -103,7 +115,11 @@ export async function chat(
     };
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      const answer = await invoke<string>("vibe_cli_chat", { id, messages });
+      const answer = await invoke<string>("vibe_cli_chat", {
+        id,
+        messages,
+        library,
+      });
       if (signal.aborted)
         throw new DOMException("Generation stopped", "AbortError");
       onText(answer);
@@ -161,7 +177,7 @@ export async function chat(
   const agent = new ToolLoopAgent({
     model: provider(config.model),
     instructions: snapshot.instructions,
-    tools: config.tools ? tools : undefined,
+    tools: config.tools && library ? tools : undefined,
     stopWhen: isStepCount(6),
     maxOutputTokens: 4096,
     maxRetries: 0,

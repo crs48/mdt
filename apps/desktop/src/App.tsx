@@ -1,11 +1,74 @@
+import type { Place, Visit, Preview } from "./vibe-feed";
+import { MorningEditor, explain, type Recipe, type Proposal } from "./Morning";
+import { ActivityAlerts, useActivityAlerts } from "./ActivityAlerts";
 import { Circles, circleAddress } from "./Circles";
 import { readAudience } from "./audience";
+import { Directory, TagActivity, useDirectory } from "./Directory";
+import { Mark } from "./Mark";
+import {
+  ComposerEditor,
+  requiresSource,
+  DraftPreview,
+  draftValue,
+  restore,
+  prepare,
+} from "./ComposerEditor";
+import type { LiveRoom } from "./live";
+import { LivePanel } from "./LivePanel";
+import { chosen, strip, type Choices } from "./display";
+import { Gallery } from "./Media";
+import { relation, quoteBody, plain } from "./relations";
+import {
+  Activity,
+  Reactions,
+  countLabel,
+  RichPost,
+  ShareOptions,
+  useConversation,
+  type Kind,
+  type Tools,
+} from "./Social";
+import { motion, useReducedMotion, AnimatePresence } from "motion/react";
+import {
+  Bell,
+  Settings,
+  Copy,
+  Paperclip,
+  Rows3,
+  AlignLeft,
+  Bookmark,
+  House,
+  UsersRound,
+  LibraryBig,
+  Clapperboard,
+  UserRound,
+  Plus,
+  PanelRight,
+  ArrowRight,
+  FileText,
+  Check,
+  Reply,
+  Search,
+  RefreshCw,
+  Keyboard,
+  MessagesSquare,
+  SquarePen,
+} from "lucide-react";
+import { modifier } from "./KeyTips";
+import { parseSearch } from "./search";
+import {
+  Seal,
+  Excerpt,
+  Sheet,
+  Conversation,
+  shortcuts,
+  timeLabel,
+} from "./FeedTools";
 import { Seeding } from "./Seeding";
 import {
   lazy,
   Suspense,
   useCallback,
-  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -15,7 +78,6 @@ import {
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import {
-  Avatar,
   Button,
   Field,
   FieldLabel,
@@ -34,32 +96,36 @@ import { ConnectedPlatforms } from "./ConnectedPlatforms";
 import { Contacts } from "./Contacts";
 import { CrosspostOptions, SocialDeliveries } from "./Crossposting";
 import { Discovery } from "./Discovery";
-import { PostContent, hasInlineMedia } from "./PostContent";
+import { PostContent } from "./PostContent";
 import { PostActions } from "./PostActions";
 import { QuickActions } from "./QuickActions";
 import { SetupProgress, type OnboardingState } from "./Onboarding";
+import { watchInvites, parseInvite, type Invitation } from "./invites";
+const Join = lazy(() => import("./Join"));
+const Clips = lazy(() => import("./clips/Clips"));
 const Vibe = lazy(() => import("./Vibe"));
-const RichMarkdown = lazy(() =>
-  import("./Markdown").then((module) => ({ default: module.Markdown })),
-);
-function Markdown({
-  body,
-  attachments,
-}: {
-  body: string;
-  attachments?: Attachment[];
-}) {
-  return (
-    <Suspense fallback={<pre className="plain-fallback">{body}</pre>}>
-      <RichMarkdown body={body} attachments={attachments} />
-    </Suspense>
-  );
-}
 import type { Attachment, Cursor, Post, Snapshot } from "./types";
 
-type View = "feed" | "network" | "library" | "profile" | "vibe";
+function removeReference(text: string, a: Attachment) {
+  return text.replace(
+    new RegExp(String.raw`!?\[(?:\\.|[^\]\\\n])*\]\(media/${a.hash}\)`, "g"),
+    "",
+  );
+}
+type ThreadPart = {
+  options?: Choices;
+  key: string;
+  text: string;
+  files: Attachment[];
+};
+type View = "clips" | "feed" | "network" | "library" | "profile";
 type IconName =
-  | "vibe"
+  | "clips"
+  | "search"
+  | "refresh"
+  | "keys"
+  | "peek"
+  | "edit"
   | "feed"
   | "network"
   | "library"
@@ -69,35 +135,26 @@ type IconName =
   | "file"
   | "check"
   | "reply";
-const paths: Record<IconName, string> = {
-  vibe: "m8 5-6 7 6 7m8-14 6 7-6 7M14 3l-4 18",
-  feed: "M4 5h16M4 12h16M4 19h10",
-  network: "M12 5v6m0 0-7 6m7-6 7 6M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6z",
-  library: "M5 3h14v18H5zM8 7h8M8 11h8M8 15h5",
-  profile: "M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M4 22v-3a8 8 0 0 1 16 0v3",
-  plus: "M12 5v14M5 12h14",
-  arrow: "M5 12h14m-6-6 6 6-6 6",
-  file: "M6 2h8l4 4v16H6zM14 2v5h4",
-  check: "m5 12 4 4L19 6",
-  reply:
-    "M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z",
+const icons = {
+  clips: Clapperboard,
+  feed: House,
+  network: UsersRound,
+  library: LibraryBig,
+  profile: UserRound,
+  plus: Plus,
+  arrow: ArrowRight,
+  file: FileText,
+  check: Check,
+  reply: Reply,
+  search: Search,
+  refresh: RefreshCw,
+  keys: Keyboard,
+  peek: MessagesSquare,
+  edit: SquarePen,
 };
 function Icon({ name }: { name: IconName }) {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={paths[name]} />
-    </svg>
-  );
+  const Glyph = icons[name];
+  return <Glyph size={16} strokeWidth={1.65} aria-hidden />;
 }
 const short = (s: string) => `${s.slice(0, 8)}…${s.slice(-4)}`;
 const size = (n: number) =>
@@ -114,30 +171,79 @@ export function App({
   onboarding?: OnboardingState;
   onSetup: () => void;
 }) {
+  const [inCall, setInCall] = useState("");
   const [view, setView] = useState<View>("feed");
   const [data, setData] = useState<Snapshot>();
+  const [live, setLive] = useState<LiveRoom>();
+  useEffect(() => () => live?.stop(), [live]);
   const [body, setBody] = useState("");
-  const previewBody = useDeferredValue(body);
+  const [options, configure] = useState<Choices>({});
+  const draftText = draftValue(body, options);
+  const [copyState, setCopyState] = useState("");
+
+  async function copyText() {
+    const text = document.querySelector<HTMLElement>(
+      ".composer .preview .markdown",
+    )?.innerText;
+    if (!text) {
+      setCopyState("Preview loading…");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyState("Copied");
+    } catch {
+      setCopyState("Select text to copy");
+    }
+  }
+
   const [preview, setPreview] = useState(false);
+  useEffect(() => {
+    setCopyState("");
+  }, [body, preview]);
   const [composing, setComposing] = useState(false);
   const [savedDraft, setSavedDraft] = useState("");
   const [failedDraft, setFailedDraft] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [parts, setParts] = useState<ThreadPart[]>([]);
+  const [localFiles, setLocalFiles] = useState<Record<string, string>>({});
   const [circleId, setCircleId] = useState("");
-  const [replyAudience, setReplyAudience] = useState("");
-  const targeted = !!(circleId || replyAudience);
+  const [replyTo, setReplyTo] = useState<string | null>(null);
+  const [morningSelected, setMorning] = useState(false);
+  const [proposal, setProposal] = useState<Proposal>();
+  const [visit, setVisit] = useState<Visit>();
+  const [clearSearch, clearLiveSearch] = useState<{ id: string }>();
+  const [draftPreview, displayDraft] = useState<Preview>();
+  const [liveError, showLiveError] = useState("");
+  const [compareSaved, compare] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [appliedDraft, setAppliedDraft] = useState<Proposal>();
+  const [chatRequest, openChat] = useState<{ morning: boolean }>();
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [destinations, setDestinations] = useState<string[]>([]);
   const [lastCrosspost, setLastCrosspost] = useState<string>();
-  const [crosspostValid, setCrosspostValid] = useState(true);
+  const [validated, setValidated] = useState<string>("");
+  const projectionKey = useMemo(
+    () => JSON.stringify([body, attachments, destinations]),
+    [body, attachments, destinations],
+  );
+  const crosspostValid =
+    destinations.length === 0 || validated === projectionKey;
+  const setCrosspostValid = useCallback(
+    (ok: boolean) => setValidated(ok ? projectionKey : ""),
+    [projectionKey],
+  );
   const pendingAction = useRef(false);
   const snapshotRequest = useRef(0);
-  const currentFilter = useRef(following);
+  const [person, setPerson] = useState("");
+  const [tag, setTag] = useState("");
+  const morning = morningSelected && !person && !tag;
+  const scope = JSON.stringify([following, person, tag, morning]);
+  const currentFilter = useRef(scope);
   useLayoutEffect(() => {
-    currentFilter.current = following;
-  }, [following]);
+    currentFilter.current = scope;
+  }, [scope]);
   const scrollPositions = useRef<Partial<Record<View, number>>>({});
   const publishRequest = useRef({ content: "", key: "" });
   const { toaster, setNotice, setError } = useNotifications();
@@ -149,22 +255,629 @@ export function App({
     undefined,
   );
   const draftQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const composer = useRef<HTMLElement>(null);
+  function focusWriting() {
+    requestAnimationFrame(() =>
+      composer.current
+        ?.querySelector<HTMLElement>(".rich-editor :is(.bn-editor,textarea)")
+        ?.focus({ preventScroll: true }),
+    );
+  }
   const editor = useRef<HTMLTextAreaElement>(null);
-  const bytes = new TextEncoder().encode(body).length;
+  const quoteId = replyTo?.startsWith("quote:") ? replyTo.slice(6) : null;
+  const parent = quoteId ? null : replyTo;
+  const signedBody = quoteId ? quoteBody(quoteId, body) : body;
+  const bytes = new TextEncoder().encode(signedBody).length;
   const articleMode = body.startsWith("# ");
-  const expanded = composing || !!body || !!attachments.length || !!replyTo;
+  const [composeError, setComposeError] = useState("");
+  const [notificationSettings, setNotificationSettings] = useState(false);
+  const [activity, setActivity] = useState(false);
+  const desktop = isTauri() && data?.mobile === false;
+  const alerts = useActivityAlerts(desktop, activity, setActivity);
+  const [help, setHelp] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const [selected, select] = useState("");
+  const [peek, setPeek] = useState<Post>();
+  const [trail, setTrail] = useState<Post[]>([]);
+  function drillInto(next: Post) {
+    if (peek && peek.id !== next.id)
+      setTrail((previous) => [...previous.slice(-23), peek]);
+    setPeek(next);
+  }
+  function backToThread() {
+    setPeek(trail.at(-1));
+    setTrail((previous) => previous.slice(0, -1));
+  }
+  const searchInput = useRef<HTMLInputElement>(null);
+  const posts = data?.feed.posts ?? [];
+  const [feedUpdate, setFeedUpdate] = useState("");
+  const ranking = useMemo(
+    () => new Map(data?.morning?.entries.map((e) => [e.id, e])),
+    [data?.morning],
+  );
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [bookmarks, setBookmarks] = useState<string[]>([]);
+  useEffect(() => {
+    if (!data?.author) return;
+    try {
+      const ids: unknown = JSON.parse(
+        localStorage.getItem("saved:" + data.author) || "[]",
+      );
+      if (Array.isArray(ids))
+        setBookmarks(ids.filter((id) => typeof id === "string"));
+    } catch {
+      setError("Could not read saved posts on this device.");
+    }
+  }, [data?.author, setError]);
+  function bookmark(id: string) {
+    if (!data) return;
+    const ids = bookmarks.includes(id)
+      ? bookmarks.filter((x) => x !== id)
+      : [id, ...bookmarks];
+    try {
+      localStorage.setItem("saved:" + data.author, JSON.stringify(ids));
+      setBookmarks(ids);
+    } catch {
+      setError("Could not save this bookmark on your device.");
+    }
+  }
+  const term = searching ? query.trim().toLowerCase() : "";
+  const criteria = useMemo(() => parseSearch(term), [term]);
+  const filtered = useMemo(
+    () =>
+      posts.filter(
+        (p) =>
+          (!savedOnly || bookmarks.includes(p.id)) &&
+          (!person || p.metadata.author === person) &&
+          criteria.matches(p),
+      ),
+    [posts, person, criteria, savedOnly, bookmarks],
+  );
+  const lens = view === "feed" ? visit?.location : undefined;
+  const draft = lens?.draft;
+  const showingDraft = draft && !compareSaved && draftPreview;
+  const movements = useMemo(() => {
+    if (!showingDraft) return new Map<string, string>();
+    const before = new Map(showingDraft[0].current.map((e, i) => [e.id, i]));
+    return new Map(
+      showingDraft[0].proposed.map((e, i) => {
+        const was = before.get(e.id);
+        const change =
+          was === undefined
+            ? "New"
+            : was > i
+              ? "↑ " + (was - i)
+              : was < i
+                ? "↓ " + (i - was)
+                : "";
+        return [
+          e.id,
+          [change, e.reasons.join(" · ")].filter(Boolean).join("  ·  "),
+        ];
+      }),
+    );
+  }, [showingDraft]);
+  const liveQuery = lens?.search || "";
+  const visible = useMemo(() => {
+    const source = showingDraft ? showingDraft[1] : filtered;
+    if (!liveQuery) return source;
+    const search = parseSearch(liveQuery.toLowerCase());
+    return source.filter(search.matches);
+  }, [filtered, showingDraft, liveQuery]);
+  const target = visible.find((p) => p.id === selected) ?? visible[0];
+  const [wide, setWide] = useState(
+    () => matchMedia("(min-width: 1100px)").matches,
+  );
+  useEffect(() => {
+    const screen = matchMedia("(min-width: 1100px)");
+    const update = () => setWide(screen.matches);
+    screen.addEventListener("change", update);
+    return () => screen.removeEventListener("change", update);
+  }, []);
+  const [showReader, setShowReader] = useState(() => {
+    try {
+      return localStorage.getItem("mdt-reader") === "on";
+    } catch {
+      return false;
+    }
+  });
+  const split = wide && showReader && view === "feed" && !chatOpen;
+  const reading = split ? target : undefined;
+  function capture(): Place {
+    return {
+      view,
+      following,
+      morning,
+      savedOnly,
+      person,
+      tag,
+      query,
+      searching,
+      selected: peek?.id || selected,
+      y: window.scrollY,
+      reader: showReader,
+    };
+  }
+  const restorePosition = useRef<number | undefined>(undefined);
+  function showVisit(next: Visit, restore = false) {
+    const origin = next.location.origin;
+    const changed = next.location.search || next.location.draft;
+    if (
+      restore ||
+      next.id !== visit?.id ||
+      next.location.search !== visit?.location.search ||
+      draft !== next.location.draft
+    ) {
+      setFollowing(origin.following);
+      setMorning(origin.morning);
+      setPerson(origin.person);
+      setTag(origin.tag);
+      setSavedOnly(origin.savedOnly);
+      setQuery(origin.query);
+      setSearching(origin.searching);
+      select(origin.selected);
+      setShowReader(origin.reader);
+      setView(restore || !changed ? origin.view : "feed");
+      restorePosition.current = restore || !changed ? origin.y : 0;
+    }
+    if (restore || next.id !== visit?.id || draft !== next.location.draft) {
+      displayDraft(undefined);
+      showLiveError("");
+      compare(false);
+    }
+    setVisit(restore ? undefined : next);
+  }
+  useLayoutEffect(() => {
+    if (restorePosition.current !== undefined) {
+      window.scrollTo({ top: restorePosition.current, behavior: "instant" });
+      restorePosition.current = undefined;
+    }
+  }, [view, visit]);
+  useEffect(() => {
+    if (!draft) return;
+    let active = true,
+      pending = false;
+    const update = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const result = await invoke<Preview>("morning_preview", {
+          base: draft.base.revision,
+          plan: draft.plan,
+        });
+        if (active) {
+          displayDraft(result);
+          showLiveError("");
+        }
+      } catch (e) {
+        if (active) {
+          displayDraft(undefined);
+          showLiveError(String(e));
+        }
+      } finally {
+        pending = false;
+      }
+    };
+    void update();
+    const timer = setInterval(update, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [draft, data]);
+  function toggleReader() {
+    const index = readerIndex();
+    const id = (reading ?? visible[index] ?? target)?.id;
+    if (id) select(id);
+    setShowReader(!showReader);
+    try {
+      localStorage.setItem("mdt-reader", showReader ? "off" : "on");
+    } catch {}
+    requestAnimationFrame(() => {
+      const row = rowAt(visible.findIndex((p) => p.id === id));
+      row?.scrollIntoView({ block: "nearest" });
+      if (!searching) row?.focus({ preventScroll: true });
+    });
+  }
+  const social = useConversation(data?.feed.posts, peek ?? reading, setError);
+  const {
+    rows: threadPosts,
+    index: postIndex,
+    setSession: setSessionPosts,
+  } = social;
+  const [source, setSource] = useState<Post>();
+  const replyAudience =
+    parent && source ? readAudience(source.body)?.id : undefined;
+  const targetCircle = replyTo ? "" : circleId;
+  const targeted = !!(targetCircle || replyAudience);
+  function audienceName(id: string) {
+    const joined = data?.circles?.filter((c) => !c.pending && c.id === id);
+    return joined?.length === 1 ? circleAddress(joined[0]) : id;
+  }
+
+  function react(p: Post, kind: Kind) {
+    void social.react(p, kind, (added, removed) => {
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              feed: {
+                ...current.feed,
+                posts: [
+                  ...(current.morning ? [] : added),
+                  ...current.feed.posts.filter((item) => !removed.has(item.id)),
+                ],
+              },
+            }
+          : current,
+      );
+      if (peek && removed.has(peek.id)) closePeek();
+      if (!added.length && !removed.size) return;
+      setNotice(
+        added.length
+          ? kind === "bookmark"
+            ? "Bookmarked publicly on MDT"
+            : kind === "like"
+              ? "Liked publicly on MDT"
+              : "Reposted to MDT"
+          : kind === "bookmark"
+            ? "Public bookmark withdrawn"
+            : kind === "like"
+              ? "Like withdrawn"
+              : "Repost withdrawn",
+      );
+    });
+  }
+  const motionOff = useReducedMotion();
+  const [compact, setCompact] = useState(() => {
+    try {
+      return localStorage.getItem("density") === "compact";
+    } catch {
+      return false;
+    }
+  });
+  function toggleDensity() {
+    const next = !compact;
+    const index = readerIndex();
+    const y = rowAt(index)?.getBoundingClientRect().top;
+    setCompact(next);
+    try {
+      localStorage.setItem("density", next ? "compact" : "comfortable");
+    } catch {}
+    requestAnimationFrame(() => {
+      const row = rowAt(index);
+      if (row && y !== undefined)
+        window.scrollBy(0, row.getBoundingClientRect().top - y);
+    });
+  }
+  const replyCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const {
+      metadata: { reply_to },
+    } of threadPosts)
+      if (reply_to) counts.set(reply_to, (counts.get(reply_to) ?? 0) + 1);
+    for (const [id, stats] of Object.entries(social.counts))
+      if (stats.replies) counts.set(id, stats.replies);
+    return counts;
+  }, [threadPosts, social.counts]);
+  const directory = useDirectory(data, setError);
+  const { people } = directory;
+  function rowAt(index: number) {
+    return document.querySelectorAll<HTMLElement>(".feed>.post")[index];
+  }
+  function readerIndex() {
+    const rows = document.querySelectorAll<HTMLElement>(".feed>.post");
+    const active = visible.findIndex((p) => p.id === selected);
+    const inFrame = (row: HTMLElement) => {
+      const box = row.getBoundingClientRect();
+      return box.bottom > 125 && box.top < innerHeight - 65;
+    };
+    return rows[active] && inFrame(rows[active])
+      ? active
+      : Array.from(rows).findIndex(inFrame);
+  }
+  function move(step: number, mode: "search" | "peek" | "read") {
+    const i =
+      mode === "read" && !split
+        ? readerIndex()
+        : visible.findIndex(
+            (p) => p.id === (mode === "peek" ? peek?.id : target?.id),
+          );
+    const index = Math.min(
+      visible.length - 1,
+      Math.max(
+        0,
+        i +
+          (mode === "read" && !split && visible[i]?.id !== selected ? 0 : step),
+      ),
+    );
+    const item = visible[index];
+    if (!item) return;
+    select(item.id);
+    if (mode === "peek") {
+      setTrail([]);
+      setPeek(item);
+    }
+    if (mode === "read") rowAt(index)?.focus({ preventScroll: true });
+    rowAt(index)?.scrollIntoView({ block: "nearest" });
+  }
+  function closePeek() {
+    setTrail([]);
+    setPeek(undefined);
+    const i = visible.findIndex((p) => p.id === selected);
+    const dialog = document.querySelector("dialog.sheet");
+    const restore = () => {
+      if (searching) searchInput.current?.focus({ preventScroll: true });
+      else if (i >= 0) rowAt(i)?.focus({ preventScroll: true });
+    };
+    if (dialog) dialog.addEventListener("close", restore, { once: true });
+    else restore();
+  }
+  function home() {
+    if (view !== "feed") {
+      navigate("feed");
+      return;
+    }
+    filter();
+    setSavedOnly(false);
+    setFollowing(false);
+    setMorning(false);
+  }
+  function filter(author = "", namespace = "") {
+    setTag(namespace);
+    navigate("feed");
+    setQuery("");
+    setSearching(false);
+    setPerson(author);
+    select("");
+    window.scrollTo(0, 0);
+  }
+  const restoreFeed = useRef<Snapshot | null>(null);
+  const origin = useRef({
+    y: 0,
+    id: "",
+    person: "",
+    tag: "",
+    savedOnly: false,
+    following: false,
+    snapshot: null as Snapshot | null,
+    focus: null as HTMLElement | null,
+  });
+  function exitSearch() {
+    const start = origin.current;
+    setSavedOnly(start.savedOnly);
+    if (
+      start.following !== following ||
+      start.person !== person ||
+      start.tag !== tag
+    ) {
+      restoreFeed.current = start.snapshot;
+      if (start.snapshot) setData(start.snapshot);
+      ++snapshotRequest.current;
+      setFollowing(start.following);
+    }
+    setSearching(false);
+    setQuery("");
+    select(origin.current.id);
+    setPerson(origin.current.person);
+    setTag(start.tag);
+    requestAnimationFrame(() => {
+      const { focus, id, y } = origin.current;
+      const row = Array.from(
+        document.querySelectorAll<HTMLElement>(".feed>.post"),
+      ).find((el) => el.dataset.post === id);
+      const previous =
+        focus?.isConnected && focus !== document.body ? focus : row;
+      previous?.focus({ preventScroll: true });
+      window.scrollTo(0, y);
+    });
+  }
+  function byAuthor(author: string) {
+    if (!searching) return filter(author);
+    setPerson(author);
+    select("");
+    window.scrollTo(0, 0);
+    searchInput.current?.focus();
+  }
+  function search() {
+    if (!searching)
+      origin.current = {
+        y:
+          view === "feed"
+            ? window.scrollY
+            : (scrollPositions.current.feed ?? 0),
+        id: selected,
+        person,
+        tag,
+        savedOnly,
+        following,
+        snapshot: data ?? null,
+        focus: document.activeElement as HTMLElement,
+      };
+    if (view !== "feed") scrollPositions.current.feed = 0;
+    navigate("feed");
+    setSearching(true);
+    window.scrollTo(0, 0);
+    if (searching) searchInput.current?.focus();
+  }
+  // Keyboard commands may start a concurrent render after the dialog closes.
+  // Focus the mounted field before paint, regardless of frame timing.
+  useLayoutEffect(() => {
+    if (searching && view === "feed") searchInput.current?.focus();
+  }, [searching, view]);
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        invitation?.kind === "compose" ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        directory.section ||
+        activity ||
+        notificationSettings ||
+        social.share ||
+        document.querySelector(
+          "[role=menu],.quick-actions-dialog,.viewer[open]",
+        ) ||
+        composing ||
+        help
+      )
+        return;
+      const el = e.target as HTMLElement;
+      if (
+        el.isContentEditable ||
+        el.closest("input,textarea,select,video,audio,[role=textbox]")
+      )
+        return;
+      if (peek) {
+        if (e.key === "j" || e.key === "k")
+          move(e.key === "j" ? 1 : -1, "peek");
+        else if (e.key === "r") compose(peek.id);
+        else if (e.key === "l" && peek && !e.repeat) react(peek, "like");
+        else if (e.key === "q" && peek) compose("quote:" + peek.id);
+        else if (e.key === " " && !el.closest("button,a,summary,video"))
+          closePeek();
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (e.key === "c") compose();
+      else if (e.key === "v" && wide && view === "feed" && !e.repeat)
+        toggleReader();
+      else if (e.key === "d" && view === "feed") toggleDensity();
+      else if (e.key === "/") search();
+      else if (e.key === "?") setHelp(true);
+      else if (
+        view === "feed" &&
+        e.key === "Escape" &&
+        (searching || person || tag)
+      )
+        searching ? exitSearch() : filter();
+      else if (view === "feed" && target) {
+        const item = reading ?? visible[readerIndex()];
+        if (e.key === "j" || e.key === "k")
+          move(e.key === "j" ? 1 : -1, "read");
+        else if (e.key === "b" && item) bookmark(item.id);
+        else if (e.key === "r" && item) compose(item.id);
+        else if (e.key === "l" && item && !e.repeat) react(item, "like");
+        else if (e.key === "q" && item) compose("quote:" + item.id);
+        else if (
+          (e.key === " " || e.key === "Enter") &&
+          item &&
+          !el.closest("button,a,summary,video,[role=button]")
+        ) {
+          select(item.id);
+          setPeek(item);
+        } else return;
+      } else return;
+      e.preventDefault();
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
   const canPublish =
     !busy &&
     !!data &&
     (targeted || crosspostValid) &&
+    !(targeted && (live || parts.length || quoteId)) &&
     (!!body.trim() || !!attachments.length) &&
-    bytes <= 262144;
+    bytes <= 262144 &&
+    parts.every(
+      ({ text, files }) =>
+        (!!text.trim() || files.length > 0) &&
+        new TextEncoder().encode(text).length <= 262144,
+    ) &&
+    !(destinations.length && (quoteId || parts.length));
 
-  function audienceName(id: string) {
-    const joined = data?.circles.filter((c) => !c.pending && c.id === id);
-    return joined?.length === 1 ? circleAddress(joined[0]) : id;
+  const selections = useRef(new Map<string | null, [number, number]>());
+  function rememberSelection() {
+    const field = editor.current;
+    if (field?.value)
+      selections.current.set(replyTo, [
+        field.selectionStart,
+        field.selectionEnd,
+      ]);
+    else selections.current.delete(replyTo);
   }
+  const [invitation, setInvitation] = useState<Invitation>();
+  const openInvite = useRef<(next: Invitation) => void>(() => {});
+  openInvite.current = (next) => {
+    if (invitation?.token === next.token && invitation.kind === next.kind) {
+      if (next.kind === "call") navigate("clips");
+      return;
+    }
+    if (inCall || invitation?.kind === "compose") {
+      setError("Leave the current session before opening another invite.");
+      return;
+    }
+    setInvitation(next);
+    if (next.kind === "call") navigate("clips");
+  };
+  useEffect(() => {
+    if (!desktop) return;
+    let sequence = 0;
+    const receive = async (raw: string) => {
+      const id = ++sequence;
+      try {
+        const invite = parseInvite(raw);
+        if (!invite) throw Error();
+        // An incoming link must never select an arbitrary network destination.
+        const { config } = await invoke<{ config: { url: string } }>(
+          "network_request",
+          { request: { method: "network_status" } },
+        );
+        if (id !== sequence) return;
+        if (new URL(config.url).origin !== invite.origin) {
+          setError(
+            "This invitation uses a different tracker. Join in your browser or change your tracker in Network.",
+          );
+          return;
+        }
+        openInvite.current(invite);
+      } catch {
+        if (id === sequence)
+          setError(
+            "Could not verify this MDT invitation. Try joining in your browser.",
+          );
+      }
+    };
+    const stop = watchInvites(receive, () =>
+      setError("Unable to open MDT invitations. Try joining in your browser."),
+    );
+    function paste(event: ClipboardEvent) {
+      if (
+        event.defaultPrevented ||
+        !(event.target instanceof HTMLElement) ||
+        event.target.closest(
+          "input, textarea, [contenteditable], [role=textbox]",
+        ) ||
+        document.querySelector("dialog[open]") ||
+        !document.querySelector(".clip-root:not([hidden]) .call-cover")
+      )
+        return;
+      const raw = event.clipboardData?.getData("text/plain").trim();
+      if (!raw || !parseInvite(raw)) return;
+      event.preventDefault();
+      void receive(raw);
+    }
+    window.addEventListener("paste", paste);
+    return () => {
+      window.removeEventListener("paste", paste);
+      sequence++;
+      stop();
+    };
+  }, [desktop, setError]);
   function navigate(next: View) {
+    setVisit(undefined);
+    if (composing) rememberSelection();
+    if (next !== view) setTrail([]);
+    if (composing && replyTo) switchDraft(null);
+    setComposing(false);
+    setPeek(undefined);
     if (next === view) return;
     scrollPositions.current[view] = window.scrollY;
     setView(next);
@@ -175,38 +888,110 @@ export function App({
       behavior: "instant",
     });
   }, [view]);
-  function compose(reply: string | null = null, audience = "") {
-    setReplyAudience(audience);
-    if (reply) setCircleId("");
-    navigate("feed");
-    setComposing(true);
-    setReplyTo(reply);
-    setPreview(false);
-    requestAnimationFrame(() => {
-      editor.current?.focus({ preventScroll: true });
-      window.scrollTo({ top: 0, behavior: "instant" });
-    });
+  const drafts = useRef(
+    new Map<
+      string | null,
+      {
+        body: string;
+        options: Choices;
+        attachments: Attachment[];
+        destinations: string[];
+        parts: ThreadPart[];
+      }
+    >(),
+  );
+  function switchDraft(next: string | null, published = false) {
+    if (!published && replyTo === next) return;
+    if (
+      published ||
+      (!body && !attachments.length && !destinations.length && !parts.length)
+    )
+      drafts.current.delete(replyTo);
+    else
+      drafts.current.set(replyTo, {
+        body,
+        options,
+        attachments,
+        destinations,
+        parts,
+      });
+    const draft = drafts.current.get(next);
+    setBody(draft?.body ?? "");
+    configure(draft?.options ?? {});
+    setParts(draft?.parts ?? []);
+    setAttachments(draft?.attachments ?? []);
+    setDestinations(draft?.destinations ?? []);
+    setValidated("");
+    setReplyTo(next);
   }
+  const replyOrigin = useRef<Post | undefined>(undefined);
+  function compose(reply: string | null = null) {
+    if (pendingAction.current || !data || composing) return;
+    replyOrigin.current = peek;
+    const sourceId = reply?.replace(/^quote:/, "");
+    setSource(
+      sourceId
+        ? sourceId === peek?.id
+          ? peek
+          : postIndex.get(sourceId)
+        : undefined,
+    );
+    switchDraft(reply);
+    if (!reply && tag && !body && !attachments.length) setBody("#" + tag + " ");
+    navigate("feed");
+    setComposeError("");
+    setComposing(true);
+
+    setPreview(false);
+  }
+  useLayoutEffect(() => {
+    const field = editor.current;
+    if (!composing || !field) return;
+    const end = field.value.length;
+    const [start, finish] = selections.current.get(replyTo) ?? [end, end];
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(start, finish);
+  }, [composing, replyTo]);
   const mediaUrls = useMemo(
     () =>
       Object.fromEntries(
-        Object.entries(data?.media ?? {}).map(([hash, path]) => [
-          hash,
-          convertFileSrc(path),
-        ]),
+        Object.entries({
+          ...localFiles,
+          ...social.context.media,
+          ...data?.media,
+        }).map(([hash, path]) => [hash, convertFileSrc(path)]),
       ),
-    [data?.media],
+    [data?.media, localFiles, social.context.media],
   );
 
+  const tools: Tools = {
+    groupName: audienceName,
+    counts: social.counts,
+    saved: bookmarks,
+    bookmark,
+    index: postIndex,
+    open: drillInto,
+    share: social.setShare,
+    like: (p) => react(p, "like"),
+    busy: busy || social.busy,
+    media: mediaUrls,
+    save: (a) => void action(() => saveMedia(a)),
+  };
   const refresh = useCallback(
     async (cursor: Cursor | null = null) => {
       // An earlier crosspost may finish after the user switches feed filters.
-      if (following !== currentFilter.current) return;
+      if (scope !== currentFilter.current) return;
       const request = ++snapshotRequest.current;
-      const next = await invoke<Snapshot>("snapshot", { cursor, following });
+      const next = await invoke<Snapshot>("snapshot", {
+        cursor,
+        morning,
+        following,
+        author: person || null,
+        tag: tag || null,
+      });
       if (
         request !== snapshotRequest.current ||
-        following !== currentFilter.current
+        scope !== currentFilter.current
       )
         return;
       setData((current) =>
@@ -214,6 +999,16 @@ export function App({
           ? {
               ...next,
               media: { ...current.media, ...next.media },
+              morning: next.morning
+                ? {
+                    ...next.morning,
+                    first: current.morning?.first ?? next.morning.first,
+                    entries: [
+                      ...(current.morning?.entries ?? []),
+                      ...next.morning.entries,
+                    ],
+                  }
+                : null,
               feed: {
                 ...next.feed,
                 posts: [
@@ -228,33 +1023,157 @@ export function App({
             }
           : next,
       );
+      if (!cursor) {
+        setSessionPosts([]);
+        setFeedUpdate("");
+      }
       if (!initialized.current) {
+        const [text, opts] = restore(next.draft);
         if (next.draft) {
-          const saved = localStorage.getItem(
-            "mdt-draft-audience-" + next.author,
-          );
-          if (saved) {
-            const target = JSON.parse(saved);
-            setCircleId(target.circleId ?? "");
-            setReplyTo(target.replyTo ?? null);
-            setReplyAudience(target.replyAudience ?? "");
-          }
+          try {
+            const saved = JSON.parse(
+              localStorage.getItem("mdt-draft-audience-" + next.author) || "{}",
+            );
+            if (typeof saved.circleId === "string") setCircleId(saved.circleId);
+          } catch {}
         }
-        setBody(next.draft);
-        setSavedDraft(next.draft);
+        setBody(text);
+        configure(opts);
+        setSavedDraft(text);
         setName(next.name);
         initialized.current = true;
       }
     },
-    [following],
+    [following, scope, person, tag, morning],
   );
   useEffect(() => {
+    if (restoreFeed.current) {
+      setData(restoreFeed.current);
+      restoreFeed.current = null;
+      return;
+    }
     if (isTauri()) void refresh().catch((e) => setError(String(e)));
     else
       setError(
         "Open the native MDT app with pnpm desktop to use your local identity and peer network.",
       );
   }, [refresh, setError]);
+  useEffect(() => {
+    if (!initialized.current || replyTo) return;
+    draftTimer.current = setTimeout(() => {
+      draftQueue.current = draftQueue.current
+        .catch(() => undefined)
+        .then(async () => {
+          await invoke("save_setting", { key: "draft", value: draftText });
+          setSavedDraft(body);
+          setFailedDraft(null);
+        });
+      void draftQueue.current.catch((e) => {
+        setFailedDraft(body);
+        setError(`Could not save draft: ${e}`);
+      });
+    }, 350);
+    return () => clearTimeout(draftTimer.current);
+  }, [body, draftText, replyTo, setError]);
+
+  useEffect(() => {
+    if (!morning || !data?.morning || view !== "feed") return;
+    const edition = data.morning;
+    let active = true;
+    let pending = false;
+    const poll = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const removed = new Set<string>();
+        const posts = data.feed.posts;
+        for (let i = 0; i < Math.max(posts.length, 1); i += 1000) {
+          const status = await invoke<{
+            generation: string;
+            removed: string[];
+            first: string[];
+          }>("morning_status", {
+            ids: posts.slice(i, i + 1000).map((p) => p.id),
+          });
+          if (!active) return;
+          status.removed.forEach((id) => removed.add(id));
+          if (status.generation !== edition.generation) {
+            const first = edition.first;
+            const count = status.first.filter(
+              (id) => !first.includes(id),
+            ).length;
+            setFeedUpdate(
+              count
+                ? count + " new in first group"
+                : JSON.stringify(status.first) !== JSON.stringify(first)
+                  ? "Feed updated"
+                  : "",
+            );
+          }
+        }
+        if (removed.size) {
+          setData((current) =>
+            current?.morning === edition
+              ? {
+                  ...current,
+                  feed: {
+                    ...current.feed,
+                    posts: current.feed.posts.filter((p) => !removed.has(p.id)),
+                  },
+                }
+              : current,
+          );
+          setPeek((p) => (p && removed.has(p.id) ? undefined : p));
+          setTrail((previous) => previous.filter((p) => !removed.has(p.id)));
+        }
+      } catch {
+        if (active) setFeedUpdate("Refresh to retry");
+      } finally {
+        pending = false;
+      }
+    };
+    void poll();
+    const interval = window.setInterval(poll, 5000);
+    window.addEventListener("focus", poll);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener("focus", poll);
+    };
+  }, [morning, data, view]);
+
+  async function refreshWithSync() {
+    await refresh();
+    if (!morning) return;
+    const status = await invoke<{
+      busy: boolean;
+      config: { enabled: boolean; sync_connections: boolean };
+    }>("network_request", { request: { method: "network_status" } });
+    if (
+      status.config.enabled &&
+      status.config.sync_connections &&
+      !status.busy
+    ) {
+      const result = await invoke<{ status: string; detail: string }>(
+        "network_request",
+        { request: { method: "discover" } },
+      );
+      if (result.status === "needs_attention") setError(result.detail);
+      await refresh();
+    }
+  }
+
+  function appliedMorning() {
+    setVisit(undefined);
+    setAppliedDraft(proposal);
+    setProposal(undefined);
+    filter();
+    setSavedOnly(false);
+    setMorning(true);
+    setFollowing(false);
+    if (morning) void refresh().catch((e) => setError(String(e)));
+  }
+
   const knownCircles = useRef("");
   knownCircles.current = JSON.stringify(data?.circles ?? []);
   useEffect(() => {
@@ -280,130 +1199,140 @@ export function App({
     };
   }, [refresh]);
   useEffect(() => {
-    if (!initialized.current) return;
-    draftTimer.current = setTimeout(() => {
-      draftQueue.current = draftQueue.current
-        .catch(() => undefined)
-        .then(async () => {
-          await invoke("save_setting", { key: "draft", value: body });
-          setSavedDraft(body);
-          setFailedDraft(null);
-        });
-      void draftQueue.current.catch((e) => {
-        setFailedDraft(body);
-        setError(`Could not save draft: ${e}`);
-      });
-    }, 350);
-    return () => clearTimeout(draftTimer.current);
-  }, [body, setError]);
-
+    if (data?.author)
+      localStorage.setItem(
+        "mdt-draft-audience-" + data.author,
+        JSON.stringify({ circleId }),
+      );
+  }, [data?.author, circleId]);
   async function action(task: () => Promise<void>) {
     if (pendingAction.current) return;
     pendingAction.current = true;
+    setComposeError("");
     setBusy(true);
     setError("");
     setNotice("");
     try {
       await task();
     } catch (e) {
-      setError(String(e));
-      if (task === publish)
-        requestAnimationFrame(() =>
-          editor.current?.focus({ preventScroll: true }),
-        );
+      if (composing) setComposeError(String(e));
+      else setError(String(e));
+      if (task === publish) focusWriting();
     } finally {
       pendingAction.current = false;
       setBusy(false);
     }
   }
-  useEffect(() => {
-    if (data?.author)
-      localStorage.setItem(
-        "mdt-draft-audience-" + data.author,
-        JSON.stringify({ circleId, replyTo, replyAudience }),
-      );
-  }, [data?.author, circleId, replyTo, replyAudience]);
   async function publish() {
     clearTimeout(draftTimer.current);
+    const root = drafts.current.get(null);
+    const standalone = replyTo
+      ? draftValue(root?.body ?? "", root?.options ?? {})
+      : draftText;
     // Flush the latest text so a fast, failed publish still leaves a saved draft.
     draftQueue.current = draftQueue.current
       .catch(() => undefined)
       .then(async () => {
-        await invoke("save_setting", { key: "draft", value: body });
-        setSavedDraft(body);
+        await invoke("save_setting", { key: "draft", value: standalone });
+        setSavedDraft(standalone);
         setFailedDraft(null);
       });
     // The publish command can still save the signed file if draft saving fails.
     await draftQueue.current.catch(() => setFailedDraft(body));
+    const credits = await live?.freeze(body);
+    const [formatted, ...thread] = await Promise.all([
+      prepare(body, options, credits),
+      ...parts.map((p) => prepare(p.text, p.options)),
+    ]);
+    const ready = quoteId ? quoteBody(quoteId, formatted) : formatted;
     const content = JSON.stringify({
-      body,
+      ready,
+      parts,
       replyTo,
       attachments,
       destinations: targeted ? [] : destinations,
-      circleId: circleId || null,
+      circleId: targetCircle || null,
     });
     if (publishRequest.current.content !== content)
       publishRequest.current = { content, key: crypto.randomUUID() };
-    const result = await invoke<{
-      post: Post;
-      unresolved_mentions: string[];
-    }>("publish", {
-      body,
-      replyTo,
-      attachments,
-      destinations: targeted ? [] : destinations,
-      circleId: circleId || null,
-      idempotencyKey: publishRequest.current.key,
-    });
-    if (!targeted && destinations.length) setLastCrosspost(result.post.id);
-    setBody("");
-    setAttachments([]);
-    setCircleId("");
-    setReplyAudience("");
-    setReplyTo(null);
+    const chain =
+      live || parts.length || quoteId
+        ? await invoke<Post[]>("publish_chain", {
+            parts: [ready, ...thread],
+            parent,
+            attachments: [attachments, ...parts.map((p) => p.files)],
+            idempotencyKey: publishRequest.current.key,
+          })
+        : null;
+    const result = chain
+      ? { post: chain[0], unresolved_mentions: [] }
+      : await invoke<{
+          post: Post;
+          unresolved_mentions: string[];
+        }>("publish", {
+          body: ready,
+          replyTo,
+          attachments,
+          destinations: targeted ? [] : destinations,
+          circleId: targetCircle || null,
+          idempotencyKey: publishRequest.current.key,
+        });
+    if (live) {
+      void live
+        .published(result.post.id)
+        .catch(() =>
+          setError(
+            "Post saved. The relay could not confirm publication to guests.",
+          ),
+        );
+      setLive(undefined);
+    }
+    publishRequest.current = { content: "", key: "" };
+    setLastCrosspost(
+      !targeted && destinations.length ? result.post.id : undefined,
+    );
+    selections.current.delete(replyTo);
+    if (!replyTo) setCircleId("");
+    switchDraft(null, true);
     setPreview(false);
     setComposing(false);
     setSavedDraft("");
-    // The native command has committed the signed file. Show it immediately;
-    // refreshing caches and delivering remote copies are separate operations.
     ++snapshotRequest.current;
-    setData((current) =>
-      current
-        ? {
-            ...current,
-            draft: "",
-            feed: following
-              ? current.feed
-              : {
-                  ...current.feed,
-                  posts: [
-                    result.post,
-                    ...current.feed.posts.filter(
-                      (post) => post.id !== result.post.id,
-                    ),
-                  ],
-                },
-          }
-        : current,
-    );
-    void refresh().catch((error) =>
-      setError(`Post saved. Could not refresh the feed: ${error}`),
-    );
+    setTrail([]);
+    const published = chain ? [...chain].reverse() : [result.post];
+    setSessionPosts((previous) => [...published, ...previous]);
+    if (parent)
+      setPeek(parts.length ? result.post : (source ?? postIndex.get(parent)));
+    else if (morning) setPeek(result.post);
+    else {
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              feed: {
+                ...current.feed,
+                posts: [
+                  ...published,
+                  ...current.feed.posts.filter(
+                    (p) => !published.some((newPost) => p.id === newPost.id),
+                  ),
+                ],
+              },
+            }
+          : current,
+      );
+      if (following || parts.length || quoteId) setPeek(result.post);
+    }
     setNotice(
       result.unresolved_mentions.length
         ? `Published locally. These Bluesky handles could not be verified and remain plain text: ${result.unresolved_mentions.join(", ")}.`
         : "Posted to MDT. Saved on this device and ready to share.",
     );
-    if (destinations.length)
+    if (!targeted && destinations.length)
       void invoke<Array<{ status: string }>>("deliver_post", {
         id: result.post.id,
       })
         .then((deliveries) => {
-          void refresh().catch((error) =>
-            setError(
-              `Crossposts processed. Could not refresh the feed: ${error}`,
-            ),
-          );
           setNotice(
             deliveries.every((value) => value.status === "sent")
               ? "Published to your selected platforms."
@@ -418,7 +1347,13 @@ export function App({
       .then(setTicket)
       .catch((e) => setError(`Post saved; peer networking unavailable: ${e}`));
   }
-  async function attachFiles() {
+  function updatePart(i: number, patch: Partial<ThreadPart>) {
+    setParts((current) =>
+      current.map((p, n) => (i === n ? { ...p, ...patch } : p)),
+    );
+  }
+  async function attachFiles(index?: number) {
+    const existing = index === undefined ? attachments : parts[index].files;
     const selected = await open({
       fileAccessMode: "copy",
       multiple: true,
@@ -427,14 +1362,27 @@ export function App({
     });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
-    if (paths.length + attachments.length > 32)
+    if (paths.length + existing.length > 32)
       throw new Error("Choose up to 32 files per post.");
     const added: Attachment[] = [];
-    for (const path of paths)
-      added.push(await invoke<Attachment>("attach", { path }));
-    setAttachments((current) => [
-      ...new Map([...current, ...added].map((a) => [a.hash, a])).values(),
-    ]);
+    const urls: Record<string, string> = {};
+    for (const path of paths) {
+      const result = await invoke<{ attachment: Attachment; path: string }>(
+        "attach",
+        { path },
+      );
+      added.push(result.attachment);
+      urls[result.attachment.hash] = result.path;
+    }
+    const total = new Map([...existing, ...added].map((a) => [a.hash, a.size]));
+    if ([...total.values()].reduce((a, b) => a + b, 0) > 100 * 1024 * 1024)
+      throw Error("Attachments exceed 100 MiB");
+    setLocalFiles((prev) => ({ ...prev, ...urls }));
+    const files = [
+      ...new Map([...existing, ...added].map((a) => [a.hash, a])).values(),
+    ];
+    if (index === undefined) setAttachments(files);
+    else updatePart(index, { files });
   }
   async function exportPost(post: Post) {
     if (data?.mobile) {
@@ -508,32 +1456,135 @@ export function App({
   }
   const tabs: { view: View; label: string; icon: IconName }[] = [
     { view: "feed", label: "Home", icon: "feed" },
-    { view: "network", label: "Your network", icon: "network" },
+    { view: "network", label: "Network", icon: "network" },
     { view: "library", label: "Library", icon: "library" },
-    { view: "vibe", label: "Vibe", icon: "vibe" },
-    { view: "profile", label: "Your profile", icon: "profile" },
+    {
+      view: "clips",
+      label: inCall ? "Clips · " + inCall : "Clips",
+      icon: "clips",
+    },
+    { view: "profile", label: "Profile", icon: "profile" },
   ];
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <Button
-          className="brand"
-          onClick={() => navigate("feed")}
-          aria-label="MDT home"
+    <div
+      className="shell"
+      data-split={split}
+      data-live-dock={chatOpen && !split}
+    >
+      {proposal && (
+        <MorningEditor
+          proposal={proposal}
+          close={() => setProposal(undefined)}
+          applied={appliedMorning}
+          vibe={
+            view === "feed"
+              ? () => {
+                  setProposal(undefined);
+                  openChat({ morning: true });
+                }
+              : undefined
+          }
+        />
+      )}
+      {invitation?.kind === "compose" && (
+        <Sheet title="Shared draft" close={() => setInvitation(undefined)}>
+          <Suspense fallback="Opening draft…">
+            <Join token={invitation.token} initialName={data?.name} />
+          </Suspense>
+        </Sheet>
+      )}
+      {desktop && notificationSettings && (
+        <Sheet
+          title="Settings · Notifications"
+          close={() => setNotificationSettings(false)}
         >
-          MDT
+          <ActivityAlerts expanded />
+        </Sheet>
+      )}
+      {activity && !notificationSettings && (
+        <Sheet title="Activity" close={() => setActivity(false)}>
+          {desktop && (
+            <ActivityAlerts customize={() => setNotificationSettings(true)} />
+          )}
+          <TagActivity
+            tokens={directory.tokens}
+            open={(post) => {
+              setActivity(false);
+              navigate("feed");
+              setPeek(post);
+            }}
+          />
+          <Activity
+            key={alerts.version}
+            open={(post) => {
+              setActivity(false);
+              navigate("feed");
+              setPeek(post);
+            }}
+          />
+        </Sheet>
+      )}
+      {social.share && (
+        <Sheet title="Share post" close={() => social.setShare(undefined)}>
+          <ShareOptions
+            post={social.share}
+            reposted={!!social.counts[social.share.id]?.reposted}
+            bookmarked={!!social.counts[social.share.id]?.bookmarked}
+            publicSave={() => react(social.share!, "bookmark")}
+            disabled={social.busy}
+            toggle={() => react(social.share!, "repost")}
+            quote={() => {
+              compose("quote:" + social.share!.id);
+              social.setShare(undefined);
+            }}
+          />
+        </Sheet>
+      )}
+
+      {help && (
+        <Sheet title="Keyboard shortcuts" close={() => setHelp(false)}>
+          <div className="keys">
+            {shortcuts.map(([label, key]) => (
+              <div key={label}>
+                {label}
+                <kbd>{key}</kbd>
+              </div>
+            ))}
+          </div>
+        </Sheet>
+      )}
+      <aside className="sidebar">
+        <Button className="brand" onClick={home} aria-label="MDT home">
+          <Mark /> MDT
         </Button>
-        <div className="sidebar-tag">Markdown Tweet</div>
+        <Button
+          data-tip="Search posts|/"
+          className="nav-item side-search"
+          onClick={search}
+        >
+          <Icon name="search" />
+          Search <kbd>/</kbd>
+        </Button>
+
         <nav aria-label="Main navigation">
           {tabs.map((tab) => (
             <Button
               key={tab.view}
               aria-label={tab.label}
-              className={`nav-item ${view === tab.view ? "active" : ""}`}
+              className={`nav-item section-${tab.view} ${view === tab.view ? "active" : ""}`}
               aria-current={view === tab.view ? "page" : undefined}
-              onClick={() => navigate(tab.view)}
+              onClick={() =>
+                tab.view === "feed" ? home() : navigate(tab.view)
+              }
             >
+              {view === tab.view && !motionOff && (
+                <motion.span
+                  className="active-rail"
+                  layoutId="active-nav"
+                  transition={{ type: "spring", stiffness: 550, damping: 40 }}
+                />
+              )}
               <Icon name={tab.icon} />
               <span>{tab.label}</span>
             </Button>
@@ -541,13 +1592,48 @@ export function App({
         </nav>
         <Button
           variant="primary"
-          className={`write-button ${view === "vibe" ? "hide-in-vibe" : ""} ${view === "feed" && expanded ? "hide-while-writing" : ""}`}
+          className={`write-button ${view === "feed" && composing ? "hide-while-writing" : ""}`}
           aria-label="Write a post"
+          data-tip="Write a post|C"
           onClick={() => compose()}
         >
-          <Icon name="plus" /> <span>New post</span>
+          <Icon name="edit" />{" "}
+          <span>
+            {body || attachments.length || replyTo
+              ? "Resume draft"
+              : "New post"}
+          </span>
+          <kbd>C</kbd>
         </Button>
+        <Directory
+          state={directory}
+          person={person}
+          tag={tag}
+          choose={(kind, id) => {
+            setSavedOnly(false);
+            setFollowing(false);
+            if (kind === "Tags") filter("", tag === id ? "" : id);
+            else filter(person === id ? "" : id);
+          }}
+        />
         <div className="sidebar-bottom">
+          {desktop && (
+            <Button
+              className="nav-item"
+              onClick={() => setNotificationSettings(true)}
+            >
+              <Settings size={16} />
+              Settings
+            </Button>
+          )}
+          <Button
+            className="nav-item"
+            data-tip="Keyboard shortcuts|?"
+            onClick={() => setHelp(true)}
+          >
+            <Icon name="keys" />
+            Shortcuts <kbd>?</kbd>
+          </Button>
           <div className="network-status">
             <span className="dot" />{" "}
             {onboarding?.network.config.enabled
@@ -564,7 +1650,7 @@ export function App({
           </div>
         </div>
         <Button className="profile-button" onClick={() => navigate("profile")}>
-          <Avatar name={data?.name || "M"} />
+          <Seal id={data?.author ?? "me"} />
           <span>
             <strong>{data?.name || "Your identity"}</strong>
             <small>{data ? short(data.author) : "Loading…"}</small>
@@ -572,36 +1658,157 @@ export function App({
         </Button>
       </aside>
 
-      <main className={view === "feed" ? "timeline" : "settings"}>
+      <main
+        className={view === "feed" ? "timeline" : "settings"}
+        data-compact={compact}
+      >
         <header className="page-header">
           <div>
             <h1>
+              <Icon name={view} />
               {view === "feed"
                 ? "Home"
                 : view === "network"
                   ? "Network"
                   : view === "library"
                     ? "Library"
-                    : view === "vibe"
-                      ? "Vibe"
+                    : view === "clips"
+                      ? "Clips"
                       : "Profile"}
             </h1>
           </div>
           <div className="page-actions">
+            {view === "feed" && (
+              <Button
+                variant="ghost"
+                className={alerts.unread ? "activity-unread" : undefined}
+                aria-label={
+                  alerts.unread ? "Activity, new updates" : "Activity"
+                }
+                data-tip="Activity"
+                onClick={() => setActivity(true)}
+              >
+                <Bell size={16} />
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              className="mobile-search"
+              onClick={search}
+              aria-label="Search posts"
+              data-tip="Search posts|/"
+            >
+              <Icon name="search" />
+            </Button>
+            {wide && view === "feed" && (
+              <Button
+                variant="ghost"
+                className="density"
+                aria-pressed={split}
+                aria-label="Reading pane"
+                data-tip={
+                  split ? "Close reading pane|V" : "Open reading pane|V"
+                }
+                onClick={toggleReader}
+              >
+                <PanelRight size={16} />
+              </Button>
+            )}
             <QuickActions
               actions={[
                 {
                   id: "compose",
-                  label: "New post",
-                  detail: "Write in Markdown",
+                  label: body ? "Resume draft" : "New post",
+                  detail: "C",
                   keywords: ["write", "compose", "tweet"],
                   run: () => compose(),
+                },
+                {
+                  id: "search",
+                  label: "Search posts",
+                  detail: "/",
+                  run: search,
+                },
+                {
+                  id: "tags",
+                  label: "Browse tags",
+                  detail: "Directory",
+                  keywords: ["groups", "channels", "invite"],
+                  run: () => directory.show("Tags"),
+                },
+                {
+                  id: "people",
+                  label: "Browse people",
+                  detail: "Directory",
+                  keywords: ["directory", "authors"],
+                  run: () => directory.show("People"),
+                },
+                {
+                  id: "activity",
+                  label: "Activity",
+                  detail: "Replies and reactions",
+                  run: () => setActivity(true),
+                },
+                ...(desktop
+                  ? [
+                      {
+                        id: "notifications",
+                        label: "Notification settings",
+                        detail: "Desktop",
+                        keywords: ["alerts", "quiet hours", "snooze", "mute"],
+                        run: () => setNotificationSettings(true),
+                      },
+                    ]
+                  : []),
+                ...(wide && view === "feed"
+                  ? [
+                      {
+                        id: "reader",
+                        label: split
+                          ? "Close reading pane"
+                          : "Open reading pane",
+                        keywords: ["split", "preview", "thread"],
+                        detail: "V",
+                        run: toggleReader,
+                      },
+                    ]
+                  : []),
+                {
+                  id: "density",
+                  label: compact ? "Expand feed" : "Compact feed",
+                  detail: "D",
+                  run: () => {
+                    navigate("feed");
+                    toggleDensity();
+                  },
+                },
+                {
+                  id: "bookmarks",
+                  label: savedOnly ? "Show all posts" : "Show saved posts",
+                  detail: "In this feed",
+                  run: () => {
+                    filter();
+                    setSavedOnly(!savedOnly);
+                  },
+                },
+                {
+                  id: "keys",
+                  label: "Keyboard shortcuts",
+                  detail: "?",
+                  run: () => setHelp(true),
+                },
+                {
+                  id: "vibe",
+                  label: "New AI chat",
+                  detail: "Vibe",
+                  run: () => openChat({ morning: false }),
                 },
                 ...tabs.map((tab) => ({
                   id: tab.view,
                   label: tab.label,
                   detail: "Go to",
-                  run: () => navigate(tab.view),
+                  run: () =>
+                    tab.view === "feed" ? home() : navigate(tab.view),
                 })),
                 {
                   id: "import",
@@ -618,9 +1825,20 @@ export function App({
               <Button
                 variant="ghost"
                 disabled={busy}
-                onClick={() => action(() => refresh())}
+                aria-label="Refresh"
+                data-tip="Refresh"
+                onClick={() => action(refreshWithSync)}
               >
-                Refresh
+                <motion.span
+                  animate={busy && !motionOff ? { rotate: 360 } : { rotate: 0 }}
+                  transition={{
+                    duration: busy ? 0.7 : 0,
+                    repeat: busy ? Infinity : 0,
+                    ease: "linear",
+                  }}
+                >
+                  <Icon name="refresh" />
+                </motion.span>
               </Button>
             ) : null}
           </div>
@@ -628,222 +1846,661 @@ export function App({
         {view === "feed" ? (
           <>
             <SetupProgress state={onboarding} />
-            {data?.circles.some((c) => c.pending) && (
+            {data?.circles?.some((c) => c.pending) && (
               <Button onClick={() => navigate("network")}>
                 Review circle invitations (
                 {data.circles.filter((c) => c.pending).length})
               </Button>
             )}
-            <div className="feed-tabs">
-              <SegmentedControl
-                aria-label="Feed filter"
-                value={following ? "following" : "all"}
-                onValueChange={(value) => setFollowing(value === "following")}
-              >
-                <SegmentedControlItem value="all">
-                  Your feed
-                </SegmentedControlItem>
-                <SegmentedControlItem value="following">
-                  Following
-                </SegmentedControlItem>
-              </SegmentedControl>
-            </div>
-            <section
-              className={`composer ${expanded ? "is-expanded" : "is-compact"}`}
-              aria-label="New post"
-              onKeyDown={(event) => {
-                if (
-                  (event.metaKey || event.ctrlKey) &&
-                  !event.altKey &&
-                  !event.shiftKey &&
-                  event.key === "Enter" &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  if (canPublish) void action(publish);
-                }
-              }}
+
+            <div
+              className="feed-tabs"
+              data-morning={morning}
+              data-following={following}
             >
-              <div className="composer-heading">
-                <Avatar name={data?.name || "M"} />
-                <strong>
-                  {articleMode ? "Write an article" : data?.name || "You"}
-                </strong>
-                <span className="composer-audience">
-                  Public
-                  {replyAudience ? " · For " + audienceName(replyAudience) : ""}
-                </span>
-                {!replyTo && (
-                  <select
-                    aria-label="Intended audience"
-                    disabled={busy}
-                    value={circleId}
-                    onChange={(e) => setCircleId(e.target.value)}
+              {searching ? (
+                <div className="find">
+                  {(savedOnly || following || person || tag) && (
+                    <span className="search-scopes">
+                      {savedOnly && (
+                        <button
+                          onClick={() => {
+                            setSavedOnly(false);
+                            byAuthor(person);
+                          }}
+                        >
+                          Saved ×
+                        </button>
+                      )}
+                      {following && (
+                        <button
+                          onClick={() => {
+                            setFollowing(false);
+                            byAuthor(person);
+                          }}
+                        >
+                          Following ×
+                        </button>
+                      )}
+                      {tag && (
+                        <button onClick={() => setTag("")}>#{tag} ×</button>
+                      )}
+                      {person && (
+                        <button onClick={() => byAuthor("")}>
+                          {people.find(([id]) => id === person)?.[1] ||
+                            short(person)}{" "}
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  )}
+                  <Icon name="search" />
+                  <input
+                    ref={searchInput}
+                    aria-label="Search loaded posts"
+                    placeholder="Search loaded posts and authors…"
+                    value={query}
+                    onChange={(e) => {
+                      window.scrollTo(0, 0);
+                      setQuery(e.target.value);
+                      select("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        exitSearch();
+                      }
+                      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                        e.preventDefault();
+                        move(e.key === "ArrowDown" ? 1 : -1, "search");
+                      }
+                      if (e.key === "Enter" && target) {
+                        e.preventDefault();
+                        setPeek(target);
+                      }
+                    }}
+                  />
+                  <small role="status">
+                    {visible.length}{" "}
+                    {visible.length === 1 ? "result" : "results"}
+                  </small>
+                  <Button variant="ghost" onClick={exitSearch}>
+                    Esc
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <SegmentedControl
+                    aria-label="Feed filter"
+                    value={
+                      morning ? "morning" : following ? "following" : "all"
+                    }
+                    onValueChange={(value) => {
+                      filter();
+                      setFollowing(value === "following");
+                      setMorning(value === "morning");
+                    }}
                   >
-                    <option value="">Everyone</option>
-                    {data?.circles
-                      .filter((c) => !c.pending)
-                      .map((c) => (
-                        <option key={c.owner + c.id} value={c.id}>
-                          {circleAddress(c)}
-                        </option>
-                      ))}
-                  </select>
-                )}
-                {circleId &&
-                  !replyTo &&
-                  data?.circles
-                    .filter((c) => c.id === circleId && !c.pending)
-                    .map((c) => (
-                      <details key={c.owner + c.id}>
-                        <summary>
-                          Who’s in this circle? ({c.members.length})
-                        </summary>
-                        <ul>
-                          {c.members.map((m) => (
-                            <li key={m.author} title={m.author}>
-                              {m.name || short(m.author)}
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    ))}
-                {expanded && !body.trim() ? (
+                    <SegmentedControlItem value="all">
+                      All posts
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="following">
+                      Following
+                    </SegmentedControlItem>
+                    <SegmentedControlItem
+                      value="morning"
+                      className="morning-tab"
+                    >
+                      Morning
+                    </SegmentedControlItem>
+                  </SegmentedControl>
+                  <button
+                    className="saved-filter"
+                    aria-pressed={savedOnly}
+                    onClick={() => {
+                      setSavedOnly(!savedOnly);
+                      select("");
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    <Bookmark size={14} /> Saved
+                    {bookmarks.length ? " " + bookmarks.length : ""}
+                  </button>
+                  {tag ? (
+                    <Button
+                      className="author-filter"
+                      variant="ghost"
+                      data-tip={`Clear filter #${tag}`}
+                      onClick={() => filter()}
+                    >
+                      #{tag} ×
+                    </Button>
+                  ) : person ? (
+                    <Button
+                      className="author-filter"
+                      variant="ghost"
+                      onClick={() => filter()}
+                    >
+                      {people.find(([id]) => id === person)?.[1] ||
+                        short(person)}{" "}
+                      ×
+                    </Button>
+                  ) : (
+                    <span className="feed-caption">
+                      {visible.length} loaded
+                    </span>
+                  )}
                   <Button
                     variant="ghost"
-                    disabled={busy}
+                    className="density"
+                    data-tip={compact ? "Expand feed|D" : "Compact feed|D"}
+                    aria-label="Compact view"
+                    aria-pressed={compact}
+                    onClick={toggleDensity}
+                  >
+                    {compact ? <AlignLeft /> : <Rows3 />}
+                  </Button>
+                </>
+              )}
+            </div>
+            {searching && !query && (
+              <div className="search-syntax">
+                {[
+                  "from:",
+                  "via:",
+                  "has:link",
+                  "has:media",
+                  "is:reply",
+                  "is:quote",
+                  "is:repost",
+                  "is:like",
+                  "is:bookmark",
+                ].map((option) => (
+                  <button
+                    key={option}
                     onClick={() => {
-                      setBody("# Your title\n\nYour subtitle\n\n");
-                      editor.current?.focus();
+                      setQuery(option);
+                      searchInput.current?.focus();
                     }}
                   >
-                    Write an article
-                  </Button>
-                ) : null}
+                    {option}
+                  </button>
+                ))}
               </div>
-              {replyTo ? (
-                <div className="reply-label">
-                  Replying to {short(replyTo)}{" "}
-                  <Button
-                    onClick={() => {
-                      setReplyTo(null);
-                      setReplyAudience("");
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              ) : null}
-              <Tabs
-                value={preview ? "preview" : "write"}
-                onValueChange={(value) => setPreview(value === "preview")}
-              >
-                <div className="editor-tabs" hidden={!expanded}>
-                  <TabsList aria-label="Post editor">
-                    <TabsTab value="write">Write</TabsTab>
-                    <TabsTab value="preview">Preview</TabsTab>
-                  </TabsList>
-                  <span>Markdown, diagrams & math</span>
-                </div>
-                <TabsPanel value="write" keepMounted>
-                  <Textarea
-                    ref={editor}
-                    aria-label={
-                      articleMode ? "Article Markdown" : "Post Markdown"
-                    }
-                    className={articleMode ? "article-editor" : undefined}
-                    value={body}
-                    disabled={busy}
-                    onValueChange={setBody}
-                    onFocus={() => setComposing(true)}
-                    onBlur={(event) => {
-                      if (
-                        !event.currentTarget
-                          .closest(".composer")
-                          ?.contains(event.relatedTarget)
-                      )
-                        setComposing(false);
-                    }}
-                    placeholder="What’s on your mind?"
-                    rows={expanded ? 4 : 2}
-                  />
-                </TabsPanel>
-                <TabsPanel value="preview" className="preview">
-                  <Markdown
-                    body={previewBody || "*Your preview will appear here.*"}
-                  />
-                </TabsPanel>
-              </Tabs>
-              {attachments.length ? (
-                <ul className="attachment-list">
-                  {attachments.map((a) => (
-                    <li key={a.hash}>
-                      <Icon name="file" />
-                      <span>
-                        {a.name} <small>{size(a.size)}</small>
-                      </span>
+            )}
+            <AnimatePresence>
+              {(composing || peek) && (
+                <Sheet
+                  back={peek && trail.length ? backToThread : undefined}
+                  actionSlot={
+                    !peek &&
+                    !live &&
+                    !targeted &&
+                    !replyTo &&
+                    !parts.length &&
+                    !destinations.length && (
                       <Button
-                        aria-label={`Remove ${a.name}`}
+                        variant="ghost"
+                        className="together"
                         disabled={busy}
                         onClick={() =>
-                          setAttachments((current) =>
-                            current.filter((x) => x.hash !== a.hash),
-                          )
+                          action(async () => {
+                            if (requiresSource(body))
+                              throw Error(
+                                "This draft uses extended Markdown. Remove unsupported blocks before sharing.",
+                              );
+                            const { LiveRoom } = await import("./live");
+                            const session = await LiveRoom.open(
+                              data!.name,
+                              body,
+                            );
+                            // Only unfurl remote URLs on the host when the host explicitly enables them.
+                            configure({
+                              ...options,
+                              links: chosen(body, options),
+                            });
+                            setLive(session);
+                          })
                         }
                       >
-                        ×
+                        <UsersRound size={15} /> Write together
                       </Button>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <div hidden={!expanded} className="composer-tools">
-                {!targeted && (
-                  <CrosspostOptions
-                    body={body}
-                    attachments={attachments}
-                    destinations={destinations}
-                    onChange={setDestinations}
-                    onValid={setCrosspostValid}
-                    refreshKey={data}
-                    disabled={busy}
-                    onConnect={() => navigate("profile")}
-                  />
-                )}
-                <div className="composer-footer">
-                  <Button
-                    variant="ghost"
-                    disabled={busy || !data}
-                    onClick={() => action(attachFiles)}
-                  >
-                    <Icon name="plus" /> Attach media
-                  </Button>
-                  <span className="draft-status" role="status">
-                    {bytes > 240000
-                      ? `${size(bytes)} / 256 KiB`
-                      : body
-                        ? failedDraft === body
-                          ? "Text not saved"
-                          : savedDraft === body
-                            ? "Text saved"
-                            : "Saving text…"
-                        : "Markdown supported"}
-                  </span>
-                  <Button
-                    variant="primary"
-                    disabled={!canPublish}
-                    title="Publish (⌘/Ctrl + Enter)"
-                    pendingAnnouncement="Publishing post"
-                    onClick={() => action(publish)}
-                  >
-                    {!targeted && destinations.length
-                      ? `Publish to ${destinations.length + 1} platforms`
-                      : "Publish"}{" "}
-                    <Icon name="arrow" />
-                  </Button>
-                </div>
-              </div>
-            </section>
+                    )
+                  }
+                  title={
+                    peek
+                      ? "Conversation"
+                      : "Public " +
+                        (parts.length
+                          ? "thread"
+                          : quoteId
+                            ? "quote"
+                            : replyTo
+                              ? "reply"
+                              : articleMode
+                                ? "article"
+                                : "post") +
+                        " · " +
+                        (data?.name || "You")
+                  }
+                  close={() => {
+                    if (busy) return;
+                    if (live) {
+                      setComposeError(
+                        "Publish or end the shared session before closing.",
+                      );
+                      return;
+                    }
+                    if (peek) {
+                      closePeek();
+                      return;
+                    }
+                    rememberSelection();
+                    setComposing(false);
+                    if (replyTo) {
+                      switchDraft(null);
+                      setPeek(replyOrigin.current);
+                    }
+                  }}
+                >
+                  {peek ? (
+                    <Conversation
+                      tools={tools}
+                      key={peek.id}
+                      phrase={criteria.phrase}
+                      open={drillInto}
+                      post={peek}
+                      posts={threadPosts}
+                      reply={compose}
+                    />
+                  ) : (
+                    <section
+                      ref={composer}
+                      className="composer is-expanded"
+                      aria-label="New post"
+                      onKeyDown={(event) => {
+                        if (
+                          (event.metaKey || event.ctrlKey) &&
+                          !event.altKey &&
+                          !event.shiftKey &&
+                          event.key === "Enter" &&
+                          !event.nativeEvent.isComposing
+                        ) {
+                          event.preventDefault();
+                          if (canPublish) void action(publish);
+                        }
+                      }}
+                    >
+                      {quoteId && source && (
+                        <div className="quote-preview">
+                          <strong>Quoting {source.metadata.name}</strong>
+                          <p>{plain(source).slice(0, 240)}</p>
+                        </div>
+                      )}
+                      {parent && (
+                        <div className="reply-label">
+                          <Reply size={14} />
+                          <span>
+                            Replying to{" "}
+                            <strong>
+                              {source?.metadata.name || short(parent)}
+                            </strong>
+                          </span>
+                          <span>{source ? plain(source) : ""}</span>
+                        </div>
+                      )}
+                      {!live &&
+                        !parts.length &&
+                        (circleId ||
+                          data?.circles?.some((c) => !c.pending)) && (
+                          <>
+                            {!replyTo && (
+                              <select
+                                aria-label="Intended audience"
+                                disabled={busy}
+                                value={circleId}
+                                onChange={(e) => setCircleId(e.target.value)}
+                              >
+                                <option value="">Everyone</option>
+                                {data?.circles
+                                  ?.filter((c) => !c.pending)
+                                  .map((c) => (
+                                    <option key={c.owner + c.id} value={c.id}>
+                                      {circleAddress(c)}
+                                    </option>
+                                  ))}
+                              </select>
+                            )}
+                            {circleId &&
+                              !replyTo &&
+                              data?.circles
+                                ?.filter((c) => c.id === circleId && !c.pending)
+                                .map((c) => (
+                                  <details key={c.owner + c.id}>
+                                    <summary>
+                                      Who’s in this circle? ({c.members.length})
+                                    </summary>
+                                    <ul>
+                                      {c.members.map((m) => (
+                                        <li key={m.author} title={m.author}>
+                                          {m.name || short(m.author)}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </details>
+                                ))}
+                          </>
+                        )}
+                      {live ? (
+                        <LivePanel
+                          live={live}
+                          disabled={busy}
+                          close={() =>
+                            action(async () => {
+                              try {
+                                await live.close();
+                              } catch (e) {
+                                setError(
+                                  "The link may remain active until expiry. " +
+                                    String(e),
+                                );
+                              } finally {
+                                live.stop();
+                                setLive(undefined);
+                              }
+                            })
+                          }
+                        />
+                      ) : null}
+                      <Tabs
+                        value={preview ? "preview" : "write"}
+                        onValueChange={(value) => {
+                          setPreview(value === "preview");
+                          if (value === "write") focusWriting();
+                        }}
+                      >
+                        <div className="editor-tabs">
+                          <TabsList aria-label="Post editor">
+                            <TabsTab value="write">Write</TabsTab>
+                            <TabsTab value="preview">Preview</TabsTab>
+                          </TabsList>
+                          {preview && body.trim() && (
+                            <Button
+                              className="copy-text"
+                              variant="ghost"
+                              onClick={copyText}
+                            >
+                              {copyState === "Copied" ? <Check /> : <Copy />}
+                              {copyState || "Copy plain text"}
+                            </Button>
+                          )}
+                          {!live && !body && !replyTo && !preview && (
+                            <Button
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => {
+                                setBody("# ");
+                                focusWriting();
+                              }}
+                            >
+                              Write an article
+                            </Button>
+                          )}
+                        </div>
+                        <TabsPanel value="write" keepMounted>
+                          <ComposerEditor
+                            session={live?.session}
+                            text={body}
+                            options={options}
+                            configure={configure}
+                            onChange={setBody}
+                            files={attachments}
+                            media={mediaUrls}
+                            disabled={busy}
+                            placeholder={
+                              quoteId
+                                ? "Add your thoughts…"
+                                : replyTo
+                                  ? "Write a reply…"
+                                  : "What’s on your mind?"
+                            }
+                            source={
+                              <Textarea
+                                ref={editor}
+                                aria-label={
+                                  articleMode
+                                    ? "Article Markdown"
+                                    : "Post Markdown"
+                                }
+                                className={
+                                  articleMode ? "article-editor" : undefined
+                                }
+                                value={body}
+                                disabled={busy}
+                                onValueChange={setBody}
+
+                                placeholder={
+                                  quoteId
+                                    ? "Add your thoughts…"
+                                    : replyTo
+                                      ? "Write a reply…"
+                                      : "What’s on your mind?"
+                                }
+                                rows={4}
+                              />
+                            }
+                          />
+                        </TabsPanel>
+                        <TabsPanel value="preview" className="preview">
+                          <DraftPreview body={body} options={options}>
+                            {(value) => (
+                              <PostContent
+                                full
+                                attachments={attachments}
+                                media={mediaUrls}
+                                body={
+                                  value ||
+                                  (attachments.length
+                                    ? ""
+                                    : "*Your preview will appear here.*")
+                                }
+                              />
+                            )}
+                          </DraftPreview>
+                        </TabsPanel>
+                      </Tabs>
+                      <Gallery
+                        files={attachments}
+                        media={mediaUrls}
+                        body={preview ? body : ""}
+                        disabled={busy}
+                        remove={(a) => {
+                          setBody(removeReference(body, a));
+                          setAttachments((current) =>
+                            current.filter((x) => x.hash !== a.hash),
+                          );
+                        }}
+                      />
+                      {parts.map(
+                        ({ key, text, files, options: partOptions }, i) => (
+                          <div className="thread-part" key={key}>
+                            <div>
+                              Post {i + 2} of {parts.length + 1}
+                              {!preview && (
+                                <button
+                                  disabled={busy}
+                                  onClick={() => action(() => attachFiles(i))}
+                                  aria-label={"Attach to post " + (i + 2)}
+                                >
+                                  <Paperclip size={13} /> Attach
+                                </button>
+                              )}
+                              <button
+                                disabled={busy}
+                                onClick={() =>
+                                  setParts(parts.filter((_, n) => i !== n))
+                                }
+                              >
+                                Remove
+                              </button>
+                            </div>
+                            {preview ? (
+                              <DraftPreview body={text} options={partOptions}>
+                                {(value) => (
+                                  <PostContent
+                                    full
+                                    body={value}
+                                    attachments={files}
+                                    media={mediaUrls}
+                                  />
+                                )}
+                              </DraftPreview>
+                            ) : (
+                              <ComposerEditor
+                                text={text}
+                                options={partOptions}
+                                configure={(options) =>
+                                  updatePart(i, { options })
+                                }
+                                onChange={(text) => updatePart(i, { text })}
+                                files={files}
+                                media={mediaUrls}
+                                disabled={busy}
+                                placeholder="Continue the thread…"
+                                source={
+                                  <textarea
+                                    autoFocus
+                                    disabled={busy}
+                                    aria-label={"Thread post " + (i + 2)}
+                                    rows={3}
+                                    value={text}
+                                    placeholder="Continue the thread…"
+                                    onChange={(e) =>
+                                      updatePart(i, { text: e.target.value })
+                                    }
+                                  />
+                                }
+                              />
+                            )}
+                            <Gallery
+                              files={files}
+                              media={mediaUrls}
+                              body={preview ? text : ""}
+                              disabled={busy}
+                              remove={(a) =>
+                                updatePart(i, {
+                                  text: removeReference(text, a),
+                                  files: files.filter((f) => f.hash !== a.hash),
+                                })
+                              }
+                            />
+                          </div>
+                        ),
+                      )}
+                      {!live &&
+                        !preview &&
+                        !destinations.length &&
+                        !targeted &&
+                        parts.length < 24 && (
+                          <button
+                            disabled={busy}
+                            className="add-part"
+                            onClick={() =>
+                              setParts([
+                                ...parts,
+                                {
+                                  key: crypto.randomUUID(),
+                                  text: "",
+                                  files: [],
+                                },
+                              ])
+                            }
+                          >
+                            <Plus size={14} />
+                            Add another post
+                          </button>
+                        )}
+                      <div className="composer-tools">
+                        {targeted ? (
+                          <p className="mdt-only">
+                            Public · For{" "}
+                            {audienceName(targetCircle || replyAudience || "")}
+                          </p>
+                        ) : live ? (
+                          <p className="mdt-only">
+                            Publishing permanently locks the text and line
+                            credits.
+                          </p>
+                        ) : quoteId || parts.length ? (
+                          <p className="mdt-only">
+                            Public on MDT ·{" "}
+                            {parts.length
+                              ? "Thread drafts stay in this session"
+                              : "Quote includes a link to the original"}
+                          </p>
+                        ) : (
+                          <CrosspostOptions
+                            reply={!!replyTo}
+                            body={body}
+                            attachments={attachments}
+                            destinations={destinations}
+                            onChange={setDestinations}
+                            onValid={setCrosspostValid}
+                            refreshKey={data}
+                            disabled={busy}
+                            onConnect={() => navigate("profile")}
+                          />
+                        )}
+                        {composeError && (
+                          <p role="alert" className="compose-error">
+                            {composeError}
+                          </p>
+                        )}
+                        <div className="composer-footer">
+                          <Button
+                            variant="ghost"
+                            disabled={busy || !data}
+                            onClick={() => action(attachFiles)}
+                          >
+                            <Paperclip /> Attach
+                          </Button>
+                          <span className="draft-status" role="status">
+                            {bytes > 240000
+                              ? `${size(bytes)} / 256 KiB`
+                              : body
+                                ? replyTo
+                                  ? "Kept this session"
+                                  : failedDraft === body
+                                    ? "Text not saved"
+                                    : savedDraft === body
+                                      ? "Text saved"
+                                      : "Saving text…"
+                                : ""}
+                          </span>
+                          <Button
+                            variant="primary"
+                            disabled={!canPublish}
+                            data-tip="Publish|Mod + Enter"
+                            pendingAnnouncement="Publishing post"
+                            onClick={() => action(publish)}
+                          >
+                            {parts.length
+                              ? "Publish thread"
+                              : quoteId
+                                ? "Publish quote"
+                                : !targeted && destinations.length
+                                  ? `Publish to ${destinations.length + 1} platforms`
+                                  : "Publish"}{" "}
+                            <kbd>{modifier} ↵</kbd>
+                          </Button>
+                        </div>
+                      </div>
+                    </section>
+                  )}
+                </Sheet>
+              )}
+            </AnimatePresence>
             {lastCrosspost && (
               <SocialDeliveries
                 postId={lastCrosspost}
@@ -851,102 +2508,202 @@ export function App({
                 onError={setError}
               />
             )}
-            <div className="feed">
-              {data?.feed.posts.length ? (
-                data.feed.posts.map((post) => (
-                  <article className="post" key={post.id}>
+            {morning && data?.morning && (
+              <div className="morning-bar">
+                <small>
+                  Following · Ranked{" "}
+                  {new Date(data.morning.updated * 1000).toLocaleTimeString()}
+                </small>
+                {feedUpdate && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => action(() => refresh())}
+                  >
+                    {feedUpdate} ↑
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    action(async () => {
+                      const base = await invoke<Recipe>("morning_recipe");
+                      setProposal({ base, plan: base.plan });
+                    })
+                  }
+                >
+                  Customize
+                </Button>
+              </div>
+            )}
+            {lens && visit && (draft || liveQuery || visit.working) && (
+              <div className="live-strip" role="status">
+                <div>
+                  <strong>
+                    {visit.working
+                      ? "Updating feed…"
+                      : draft
+                        ? compareSaved
+                          ? "Original feed"
+                          : "Morning preview"
+                        : "Live search"}
+                  </strong>
+                  <span>
+                    {liveError ||
+                      [
+                        draft && !draftPreview
+                          ? "Ranking…"
+                          : visible.length +
+                            (visible.length === 1 ? " post" : " posts"),
+                        showingDraft ? "First group" : "Loaded feed",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                  </span>
+                </div>
+                {liveQuery && (
+                  <button
+                    className="live-query"
+                    title="Clear Vibe search"
+                    disabled={visit.working}
+                    onClick={() => {
+                      clearLiveSearch({ id: visit.id });
+                      showVisit({
+                        ...visit,
+                        location: { ...lens, search: undefined },
+                      });
+                    }}
+                  >
+                    {liveQuery} ×
+                  </button>
+                )}
+                {draft && draftPreview && (
+                  <>
+                    <button onClick={() => compare((v) => !v)}>
+                      {compareSaved ? "Show draft" : "Show original"}
+                    </button>
+                    <button
+                      className="live-review"
+                      onClick={() => setProposal(draft)}
+                    >
+                      Review & apply
+                    </button>
+                  </>
+                )}
+                <button
+                  aria-label="Return to original context"
+                  title="Return to original context"
+                  onClick={() => showVisit(visit, true)}
+                >
+                  ↩ Return
+                </button>
+              </div>
+            )}
+            <div
+              className="feed"
+              aria-label="Posts"
+              data-vibe={!!(liveQuery || showingDraft)}
+              key={scope}
+            >
+              {data && visible.length ? (
+                visible.map((post) => (
+                  <article
+                    className="post"
+                    key={post.id}
+                    tabIndex={post === target ? 0 : -1}
+                    data-post={post.id}
+                    data-current={
+                      post.id === (searching || split ? target?.id : selected)
+                    }
+                    onFocus={() => select(post.id)}
+                    onClick={(e) => {
+                      if (
+                        !(e.target as HTMLElement).closest(
+                          "button,a,input,textarea,video,audio,summary,.post-details",
+                        ) &&
+                        !window.getSelection()?.toString()
+                      ) {
+                        select(post.id);
+                        if (!split) setPeek(post);
+                      }
+                    }}
+                  >
                     <div className="post-heading">
-                      <Avatar name={post.metadata.name} />
+                      <Seal id={post.metadata.author} />
                       <div>
-                        <strong>{post.metadata.name}</strong>
+                        <button
+                          className="byline"
+                          data-tip="Filter by author"
+                          onClick={() => byAuthor(post.metadata.author)}
+                        >
+                          {post.metadata.name}
+                        </button>
+                        {compact && post.metadata.attachments.length > 0 ? (
+                          <span title="Attachments">
+                            <Icon name="file" />
+                          </span>
+                        ) : null}
+                        <time
+                          dateTime={new Date(
+                            post.metadata.created_at * 1000,
+                          ).toISOString()}
+                        >
+                          {timeLabel(post.metadata.created_at)}
+                        </time>
                       </div>
-                      <time
-                        dateTime={new Date(
-                          post.metadata.created_at * 1000,
-                        ).toISOString()}
-                      >
-                        {new Date(
-                          post.metadata.created_at * 1000,
-                        ).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          year:
-                            new Date(
-                              post.metadata.created_at * 1000,
-                            ).getFullYear() !== new Date().getFullYear()
-                              ? "numeric"
-                              : undefined,
-                        })}
-                      </time>
                     </div>
                     {post.metadata.source ? (
-                      <p className="import-label">
-                        Imported from {post.metadata.source.platform} · source
-                        attribution supplied by importer
+                      <p
+                        title="Source supplied by the importer"
+                        className="import-label"
+                      >
+                        Imported · {post.metadata.source.platform} ·{" "}
+                        {post.metadata.source.account}
                       </p>
                     ) : null}
                     {post.metadata.reply_to ? (
-                      <p className="reply-label">
-                        Reply to {short(post.metadata.reply_to)}
-                      </p>
+                      <button
+                        className="reply-label"
+                        disabled={!postIndex.has(post.metadata.reply_to)}
+                        onClick={() =>
+                          setPeek(postIndex.get(post.metadata.reply_to!))
+                        }
+                      >
+                        {postIndex.get(post.metadata.reply_to)?.metadata
+                          .author === post.metadata.author
+                          ? "Show thread ↗"
+                          : "Reply to " +
+                            (postIndex.get(post.metadata.reply_to)?.metadata
+                              .name || short(post.metadata.reply_to))}
+                      </button>
                     ) : null}
-                    <PostContent
-                      key={post.id}
-                      groupName={audienceName}
-                      body={post.body}
-                      attachments={post.metadata.attachments}
-                      media={mediaUrls}
-                    />
-                    {post.metadata.attachments.map((a) => (
-                      <div className="media-item" key={a.hash}>
-                        {data.media[a.hash] &&
-                        !hasInlineMedia(post.body, a.hash) &&
-                        [
-                          "image/png",
-                          "image/jpeg",
-                          "image/webp",
-                          "image/gif",
-                          "image/avif",
-                        ].includes(a.mime) ? (
-                          <img
-                            loading="lazy"
-                            src={convertFileSrc(data.media[a.hash])}
-                            alt={a.name}
-                          />
-                        ) : null}
-                        {data.media[a.hash] &&
-                        !hasInlineMedia(post.body, a.hash) &&
-                        ["video/mp4", "video/webm", "video/quicktime"].includes(
-                          a.mime,
-                        ) ? (
-                          <video
-                            controls
-                            preload="metadata"
-                            src={convertFileSrc(data.media[a.hash])}
-                            aria-label={a.name}
-                          />
-                        ) : null}
-                        <div className="file-row">
-                          <Icon name="file" />
-                          <span>
-                            {a.name}
-                            <small>
-                              {size(a.size)} ·{" "}
-                              {data.media[a.hash]
-                                ? "Verified file"
-                                : "Waiting for a peer with this file"}
-                            </small>
-                          </span>
-                          <Button
-                            variant="ghost"
-                            disabled={!data.media[a.hash] || busy}
-                            onClick={() => action(() => saveMedia(a))}
-                          >
-                            Save
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+                    {term || compact ? (
+                      <Excerpt
+                        body={
+                          relation(post)
+                            ? relation(post)!.kind +
+                              " · " +
+                              (strip(relation(post)!.text) ||
+                                postIndex.get(relation(post)!.id)?.metadata
+                                  .name ||
+                                "Post unavailable")
+                            : strip(post.body)
+                        }
+                        term={criteria.phrase}
+                      />
+                    ) : (
+                      <RichPost post={post} tools={tools} />
+                    )}
+                    {movements.get(post.id) && (
+                      <small className="live-reason">
+                        {movements.get(post.id)}
+                      </small>
+                    )}
+                    {!showingDraft && morning && ranking.has(post.id) && (
+                      <details className="morning-why">
+                        <summary>Why this post?</summary>Following ·{" "}
+                        {explain(ranking.get(post.id)!)}
+                      </details>
+                    )}
                     <PostActions
                       post={post}
                       author={data.author}
@@ -972,15 +2729,60 @@ export function App({
                     >
                       <Button
                         variant="ghost"
-                        onClick={() =>
-                          compose(post.id, readAudience(post.body)?.id)
-                        }
+                        onClick={() => compose(post.id)}
+                        data-tip="Reply|R"
+                        aria-label="Reply"
                       >
-                        <Icon name="reply" /> Reply
+                        <Icon name="reply" />
                       </Button>
+                      <Button
+                        variant="ghost"
+                        data-tip="Open conversation|Space"
+                        data-thread={replyCounts.has(post.id)}
+                        aria-label="Conversation"
+                        onClick={() => {
+                          select(post.id);
+                          setPeek(post);
+                        }}
+                      >
+                        <Icon name="peek" />
+                        {countLabel(replyCounts.get(post.id))}
+                      </Button>
+                      <Reactions post={post} tools={tools} />
                     </PostActions>
                   </article>
                 ))
+              ) : !data ? (
+                <section className="empty">Loading posts…</section>
+              ) : liveQuery || showingDraft ? (
+                <section className="empty">
+                  <h2>No matches in this view</h2>
+                  <p>Try a broader search or return to your feed.</p>
+                </section>
+              ) : term || person || tag || following || savedOnly ? (
+                <section className="empty">
+                  <h2>
+                    {savedOnly && !bookmarks.length
+                      ? "No saved posts yet"
+                      : "No matches in " + posts.length + " loaded posts"}
+                  </h2>
+                  {savedOnly && (
+                    <p>
+                      Bookmarks stay on this device. Load older posts to find
+                      earlier saves.
+                    </p>
+                  )}
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      filter();
+                      setSavedOnly(false);
+                      setFollowing(false);
+                    }}
+                  >
+                    Show all posts
+                  </Button>
+                </section>
               ) : (
                 <section className="empty">
                   <h2>A small beginning.</h2>
@@ -998,24 +2800,42 @@ export function App({
                 </section>
               )}
             </div>
-            {data?.feed.next ? (
+            {data?.feed.next && !showingDraft ? (
               <Button
                 variant="secondary"
                 className="next-page"
                 disabled={busy}
-                onClick={() => action(() => refresh(data.feed.next))}
+                onClick={async () => {
+                  await action(() => refresh(data.feed.next));
+                  searchInput.current?.focus({ preventScroll: true });
+                }}
               >
-                Older posts <Icon name="arrow" />
+                {searching ? "Search older posts" : "Load older posts"}{" "}
+                <Icon name="arrow" />
               </Button>
             ) : null}
           </>
         ) : null}
 
-        {view === "vibe" ? (
-          <Suspense fallback={<p className="panel">Loading Vibe…</p>}>
-            <Vibe mobile={data?.mobile ?? false} />
-          </Suspense>
-        ) : null}
+        {(view === "clips" || inCall) && (
+          <div className="clip-root" hidden={view !== "clips"}>
+            <Suspense fallback={<p className="panel">Opening Clips…</p>}>
+              <Clips
+                key={invitation?.kind === "call" ? invitation.token : "host"}
+                token={
+                  invitation?.kind === "call" ? invitation.token : undefined
+                }
+                initialName={data?.name}
+                dismiss={
+                  invitation?.kind === "call"
+                    ? () => setInvitation(undefined)
+                    : undefined
+                }
+                onActive={setInCall}
+              />
+            </Suspense>
+          </div>
+        )}
         {view === "network" ? (
           <section className="panel">
             <Discovery
@@ -1023,7 +2843,7 @@ export function App({
               onError={setError}
               onNotice={setNotice}
             />
-            {data && (
+            {data?.circles && (
               <Circles
                 author={data.author}
                 circles={data.circles}
@@ -1211,6 +3031,84 @@ export function App({
           </section>
         ) : null}
       </main>
+      {split && (
+        <aside className="reader" aria-label="Reading pane">
+          <header>
+            <strong>Conversation</strong>
+            {reading && (
+              <span>
+                {visible.indexOf(reading) + 1} / {visible.length}
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              aria-label="Close reading pane"
+              data-tip="Close reading pane|V"
+              onClick={toggleReader}
+            >
+              <PanelRight size={15} />
+            </Button>
+          </header>
+          {reading ? (
+            <div className="reader-body" key={reading.id}>
+              <Conversation
+                post={reading}
+                tools={tools}
+                posts={threadPosts}
+                phrase={peek ? "" : criteria.phrase}
+                open={drillInto}
+                reply={compose}
+              />
+            </div>
+          ) : (
+            <p>No post selected</p>
+          )}
+        </aside>
+      )}
+      {data && (
+        <Suspense fallback={null}>
+          <Vibe
+            key={data.author}
+            mobile={data.mobile}
+            request={chatRequest}
+            capture={capture}
+            onVisit={showVisit}
+            onOpen={setChatOpen}
+            visit={visit}
+            clearSearch={clearSearch}
+            appliedDraft={appliedDraft}
+            available={visible}
+            reviewing={!!proposal}
+            onProposal={setProposal}
+            page={
+              view === "feed"
+                ? proposal
+                  ? "Morning"
+                  : tag
+                    ? "#" + tag
+                    : person
+                      ? data.contacts.find((c) => c.author === person)?.name ||
+                        "Author"
+                      : savedOnly
+                        ? "Saved"
+                        : morning
+                          ? "Morning"
+                          : following
+                            ? "Following"
+                            : "All posts"
+                : view[0].toUpperCase() + view.slice(1)
+            }
+            posts={view === "feed" ? filtered : []}
+            selected={
+              peek ??
+              (view === "feed"
+                ? (reading ?? visible.find((p) => p.id === selected))
+                : undefined)
+            }
+            morning={view === "feed" && (morning || !!proposal)}
+          />
+        </Suspense>
+      )}
       <Notifications toaster={toaster} />
     </div>
   );
