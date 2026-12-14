@@ -3,6 +3,7 @@ WORKDIR /src
 ENV CARGO_BUILD_JOBS=2
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY algorithms/morning.edn ./algorithms/morning.edn
 COPY vendor/n0-dns-resolver ./vendor/n0-dns-resolver
 COPY apps/desktop/src-tauri ./apps/desktop/src-tauri
 COPY tests/network ./tests/network

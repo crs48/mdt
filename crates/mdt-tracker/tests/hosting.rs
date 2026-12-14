@@ -474,7 +474,7 @@ async fn encrypted_rosters_reach_offline_members_and_paired_devices() {
     download(&bob, &client).await;
     assert!(bob.circles().unwrap()[0].pending);
     bob.choose_circle(&c.owner, &c.id, true).unwrap();
-    let hint = bob.owned_audience("crs.land/engineers").unwrap();
+    let hint = bob.owned_audience("https://crs.land/o/engineers").unwrap();
     let post = bob.publish(hint.attach("Walk?").unwrap(), None).unwrap();
     assert_eq!(
         post.body,
@@ -502,7 +502,7 @@ async fn encrypted_rosters_reach_offline_members_and_paired_devices() {
     client.put_mail(&initial).await.unwrap(); // Older snapshots cannot undo removal.
     download(&bob, &client).await;
     assert!(bob.circles().unwrap().is_empty());
-    assert!(bob.owned_audience("crs.land/engineers").is_err());
+    assert!(bob.owned_audience("https://crs.land/o/engineers").is_err());
     download(&device, &client).await;
     assert!(device.circles().unwrap().is_empty());
     download(&eve, &client).await;

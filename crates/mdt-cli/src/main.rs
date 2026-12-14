@@ -276,7 +276,7 @@ enum Command {
     },
     /// Publish Markdown from a file or - for stdin. Retry with the same idempotency key.
     Post {
-        /// Address this public post to a joined circle by ID or handle/slug.
+        /// Address this public post to a joined circle by ID or handle/o/slug.
         #[arg(long)]
         circle: Option<String>,
         #[arg(default_value = "-", conflicts_with = "stdin")]

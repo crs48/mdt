@@ -7,7 +7,7 @@ const request = <T,>(value: object) =>
   invoke<T>("network_request", { request: value });
 const short = (key: string) => key.slice(0, 12) + "…" + key.slice(-6);
 export const circleAddress = (c: Circle) =>
-  (c.handle || short(c.owner)) + "/" + c.label;
+  (c.handle || short(c.owner)) + "/o/" + c.label;
 
 export function Circles({
   circles,

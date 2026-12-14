@@ -205,7 +205,7 @@ Create a circle, invite an MDT account, and sync pending changes with the config
 echo '{"method":"save_circle","label":"engineers"}' | mdt rpc -
 echo '{"method":"circle_invitation","id":"K3yq7mV2_nP8sW4x","recipient":"<member-author-key>","name":"Alex","active":true}' | mdt rpc -
 echo '{"method":"sync_circles"}' | mdt rpc -
-mdt post walk.md --circle crs.land/engineers
+mdt post walk.md --circle crs.land/o/engineers
 ```
 
-Replace the example ID with the returned ID. A joined circle can be addressed by its ID or its local `handle/slug` address. List private invitations and rosters with `{"method":"circles"}`. Accept a pending invitation with `{"method":"choose_circle","owner":"<creator-author-key>","id":"<circle-id>","active":true}`. Only the opaque ID appears in the public audience directive. [Circle membership and delivery](PROTOCOL.md#public-posts-addressed-to-circles).
+Replace the example ID with the returned ID. A joined circle can be addressed by its ID, its local `handle/o/slug` address, or a full HTTPS URL such as `https://crs.land/o/engineers`. The older bare `handle/slug` spelling still works. List private invitations and rosters with `{"method":"circles"}`. Accept a pending invitation with `{"method":"choose_circle","owner":"<creator-author-key>","id":"<circle-id>","active":true}`. Only the opaque ID appears in the public audience directive. [Circle membership and delivery](PROTOCOL.md#public-posts-addressed-to-circles).

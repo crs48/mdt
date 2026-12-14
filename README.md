@@ -42,7 +42,7 @@ phone builds, full file round trips, and iOS/Android distribution have
 
 - Ed25519 author signatures over canonical Markdown and metadata; offline
   verification, strict headers, and tamper rejection.
-- Public circle posts with opaque audience IDs, private handle/slug addresses and encrypted roster delivery to members and paired devices. [Circle format and invitations](docs/PROTOCOL.md#public-posts-addressed-to-circles).
+- Public circle posts with opaque audience IDs, private `handle/o/slug` addresses and encrypted roster delivery to members and paired devices. [Circle format and invitations](docs/PROTOCOL.md#public-posts-addressed-to-circles).
 - Offline publishing, saved text drafts, SQLite transactions, chronological feed,
   replies, profile names, follow/unfollow, and a local publication record.
 - Markdown, fenced Mermaid diagrams, inline/display LaTeX math, and local fonts.
