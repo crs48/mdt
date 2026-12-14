@@ -1,0 +1,149 @@
+// Run after cargo build -p mdt-cli and npm ci --prefix apps/site.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const cwd = process.cwd();
+const dir = mkdtempSync(join(tmpdir(), "mdt-website-"));
+const profile = join(dir, "author");
+const site = join(dir, "site");
+const config = join(dir, "config.json");
+const cli = resolve(process.env.MDT_CLI || "target/debug/mdt");
+const read = (name) => readFileSync(join(site, name), "utf8");
+const originalFetch = globalThis.fetch;
+const now = Date.now;
+function mdt(args, input) {
+  return JSON.parse(
+    execFileSync(cli, ["--profile", profile, ...args], {
+      encoding: "utf8",
+      input,
+    }),
+  ).data;
+}
+function publish(hosting) {
+  writeFileSync(
+    config,
+    JSON.stringify({
+      hosting,
+      bio: "A & B",
+      about: "A **tiny** site.",
+      recommendations: [
+        {
+          name: "Jo",
+          note: "Read <this>!",
+          url: "https://jo.example/",
+          start: "https://jo.example/one",
+        },
+      ],
+    }),
+  );
+  return mdt(["site", site, "--config", config]);
+}
+try {
+  const post = mdt(
+    ["post", "--literal", "--stdin"],
+    "# First 🌱\n\n<script>oops()</script>\n\n[unsafe](javascript:alert(1))",
+  ).post;
+  const circle = mdt(
+    ["rpc", "-"],
+    JSON.stringify({ method: "save_circle", label: "friends" }),
+  );
+  const addressed = mdt(
+    ["post", "--literal", "--stdin", "--circle", circle.id],
+    "Circle only",
+  ).post;
+  assert.equal(publish("pages"), 1);
+  symlinkSync(
+    resolve("apps/site/node_modules"),
+    join(site, "node_modules"),
+    "junction",
+  );
+  process.chdir(site);
+  process.env.SITE_URL = "https://reader.github.io/notes";
+  process.env.MDT_TRACKER = "https://tracker.example";
+  const build = () =>
+    execFileSync(process.execPath, ["build.mjs"], { stdio: "pipe" });
+  build();
+  const html = read("dist/index.html");
+  assert.match(html, /First 🌱/);
+  assert.doesNotMatch(html, /Circle only|<script>oops|href="javascript:/);
+  assert.match(html, /mdt:\/\/follow\//);
+  assert.match(read("dist/people/index.html"), /Read &lt;this&gt;!/);
+  assert.ok(
+    read("dist/feed.xml").includes(
+      "https://reader.github.io/notes/p/" + post.id + "/",
+    ),
+  );
+  assert.ok(
+    read("dist/p/" + post.id + "/index.html").includes("../../style.css"),
+  );
+  writeFileSync(
+    "site-data/posts.json",
+    JSON.stringify([{ ...post, body: "tampered" }]),
+  );
+  assert.throws(build, /content ID/);
+  assert.equal(read("dist/index.html"), html);
+  const signed = JSON.parse(read("site-data/profile.json"));
+  signed.profile.settings.bio = "forged";
+  writeFileSync("site-data/profile.json", JSON.stringify(signed));
+  assert.throws(build, /signature/);
+  assert.equal(publish("live"), 0);
+  assert.equal(read("site-data/posts.json"), "[]");
+  const revision = mdt(
+    ["revise", post.id, "-", "--idempotency-key", "edit"],
+    "Current version",
+  ).post;
+  let posts = [addressed, revision];
+  let searches = 0;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url.origin, process.env.MDT_TRACKER);
+    if (url.pathname === "/v1/posts/" + post.id) return Response.json(post);
+    assert.equal(url.pathname, "/v1/search");
+    assert.equal(JSON.parse(options.body).author, post.metadata.author);
+    searches++;
+    return Response.json({ posts, next: null });
+  };
+  const { default: serve } = await import(
+    pathToFileURL(join(site, "api/site.mjs"))
+  );
+  async function get(url, status = 200) {
+    const res = {
+      setHeader() {},
+      end(body) {
+        this.body = body;
+      },
+    };
+    await serve({ url, method: "GET" }, res);
+    assert.equal(res.statusCode, status);
+    return res.body;
+  }
+  const home = await get("/notes/");
+  assert.match(home, /Current version/);
+  assert.doesNotMatch(home, /Circle only/);
+  assert.match(await get("/api/site?route=people"), /Start here/);
+  await get("/site-data/posts.json", 404);
+  assert.equal(JSON.parse(await get("/latest.json")).stamp, revision.id);
+  assert.equal(searches, 1);
+  posts = [];
+  Date.now = () => now() + 11000;
+  assert.equal(JSON.parse(await get("/latest.json")).stamp, "");
+  assert.doesNotMatch(await get("/notes/"), /Current version/);
+  assert.equal(searches, 2);
+  console.log(
+    "Static export, subpaths, signatures, recommendations, live updates and removal passed.",
+  );
+} finally {
+  Date.now = now;
+  globalThis.fetch = originalFetch;
+  process.chdir(cwd);
+  rmSync(dir, { recursive: true, force: true });
+}

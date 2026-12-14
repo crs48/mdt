@@ -11,6 +11,8 @@ This checklist tracks the remaining end-to-end work. An unchecked item is not a 
 - [x] Run a tracker with expiring signed presence and a verified Bluesky binding endpoint (live account linking remains to validate; X attestation is not implemented).
 - [x] Discover imported connections, synchronize their posts and report new matches (verified loopback integration; live provider binding still needs validation).
 - [x] Serve public post pages on MDT hosting.
+- [x] Export signed personal sites with themes, author recommendations, RSS and follow confirmation. Exercise the snapshot, scheduled build and live refresh locally.
+- [ ] Verify deployment on GitHub Pages with a custom domain, Railway, Vercel and a VPS, plus OS-level follow links on packaged clients.
 - [ ] Serve production native OAuth metadata/callbacks on MDT hosting.
 - [x] Complete the live Bluesky sign-in/import flow for `crs.land`: 157 posts, 11 media files, 42 following and 7 followers.
 - [ ] Complete the live X sign-in/import flow (public OAuth Client ID required).

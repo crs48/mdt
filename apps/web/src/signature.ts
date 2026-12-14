@@ -1,6 +1,6 @@
 import type { Post } from "../../desktop/src/types";
 
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   return `{${Object.keys(value)
@@ -68,20 +68,23 @@ export async function verify(post: Post) {
   ).join("");
   if (id !== post.id)
     throw new Error("This post does not match its content ID");
+  await verifyBytes(post.metadata.author, post.signature, payload);
+}
+
+export async function verifyBytes(
+  author: string,
+  signature: string,
+  payload: Uint8Array<ArrayBuffer>,
+) {
   const key = await crypto.subtle.importKey(
     "raw",
-    fromHex(post.metadata.author),
+    fromHex(author),
     { name: "Ed25519" },
     false,
     ["verify"],
   );
   if (
-    !(await crypto.subtle.verify(
-      "Ed25519",
-      key,
-      fromHex(post.signature),
-      payload,
-    ))
+    !(await crypto.subtle.verify("Ed25519", key, fromHex(signature), payload))
   )
     throw new Error("This post’s author signature is invalid");
 }

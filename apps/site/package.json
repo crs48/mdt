@@ -1,0 +1,16 @@
+{
+  "name": "mdt-personal-site",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "markdown-it": "14.2.0"
+  }
+}

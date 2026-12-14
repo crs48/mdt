@@ -25,6 +25,7 @@ mime_guess = "2"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 zip = { version = "6", default-features = false, features = ["deflate"] }
 pulldown-cmark = "0.13"
+url = "2"
 crypto_box = { version = "0.9.1", features = ["seal"] }
 
 [dev-dependencies]

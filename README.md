@@ -38,6 +38,14 @@ seeding policy, and mobile file pickers. See [mobile behavior and release checks
 phone builds, full file round trips, and iOS/Android distribution have
 **not yet been validated**. This is not a production release.
 
+## Turn your profile into a website
+
+Open **Your profile → Personal website**, choose a theme, and add a short bio, a portrait, links, or a pinned post. Under **People**, introduce someone by website or MDT key, explain why you recommend them and optionally link to a favorite piece of theirs. Following from a website asks for confirmation in MDT.
+
+Under **Publish**, export to a dedicated folder. GitHub Pages is the default. Push the folder to a separate public repository and enable GitHub Actions in its Pages settings. The snapshot includes your recent public standalone posts and media. Readers can use the site and RSS without an account or a running MDT server. You can keep editing the exported CSS and templates between exports.
+
+For automatic updates, choose scheduled GitHub Pages builds or a live server on Railway, Vercel or a VPS. Both use your public tracker cache. See the [hosting guide](apps/site/README.md) and [CLI instructions](docs/CLI.md#personal-websites).
+
 ## What works
 
 - Ed25519 author signatures over canonical Markdown and metadata; offline

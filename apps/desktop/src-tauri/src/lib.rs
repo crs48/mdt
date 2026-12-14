@@ -525,6 +525,35 @@ async fn attach(
     .await
 }
 #[tauri::command]
+async fn site_settings(state: State<'_, AppState>) -> CommandResult<serde_json::Value> {
+    let store = state.store.clone();
+    blocking(move || {
+        let posts = store.site_posts()?;
+        let options = posts.iter().map(|p| serde_json::json!({
+            "id": p.root_id(), "title": p.body.lines().find(|line| !line.starts_with("<!--") && !line.trim().is_empty())
+                .unwrap_or("Media post").chars().take(100).collect::<String>()
+        })).collect::<Vec<_>>();
+        Ok(serde_json::json!({"settings": store.site_settings()?, "posts": options}))
+    }).await
+}
+
+#[tauri::command]
+async fn save_site(
+    state: State<'_, AppState>,
+    settings: mdt_core::website::Settings,
+    directory: Option<PathBuf>,
+) -> CommandResult<Option<usize>> {
+    let store = state.store.clone();
+    blocking(move || {
+        store.save_site_settings(&settings)?;
+        directory
+            .map(|root| mdt_api::website::export(&store, &settings, &root))
+            .transpose()
+    })
+    .await
+}
+
+#[tauri::command]
 async fn export_post(
     state: State<'_, AppState>,
     id: String,
@@ -877,6 +906,8 @@ pub fn run() {
                     deliver_post,
                     retry_delivery,
                     attach,
+                    site_settings,
+                    save_site,
                     export_post,
                     export_media,
                     import_post,
