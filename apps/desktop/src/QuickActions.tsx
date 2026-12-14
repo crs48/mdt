@@ -10,7 +10,7 @@ import {
   PanelRight,
   Bookmark,
   UserRound,
-  SquareTerminal,
+  Sparkles,
   FileInput,
 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -55,7 +55,7 @@ function ActionIcon({ id }: { id: string }) {
         reader: PanelRight,
         bookmarks: Bookmark,
         profile: UserRound,
-        vibe: SquareTerminal,
+        vibe: Sparkles,
       } as Record<string, typeof House>
     )[id] ?? FileInput;
   return <Icon size={15} strokeWidth={1.6} />;

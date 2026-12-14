@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-lab", "crates/mdt-mobile", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "crates/mdt-tracker", "apps/desktop/src-tauri"]
+members = ["crates/mdt-algo", "crates/mdt-core", "crates/mdt-net", "crates/mdt-lab", "crates/mdt-mobile", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "crates/mdt-tracker", "apps/desktop/src-tauri"]
 exclude = ["vendor/n0-dns-resolver"]
 default-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli"]
 resolver = "2"
@@ -21,6 +21,7 @@ hex = "0.4"
 rand = "0.8"
 sha2 = "0.10"
 iroh = "=1.5.0"
+mdt-algo = { path = "crates/mdt-algo" }
 mdt-core = { path = "crates/mdt-core" }
 mdt-net = { path = "crates/mdt-net" }
 mdt-social = { path = "crates/mdt-social" }

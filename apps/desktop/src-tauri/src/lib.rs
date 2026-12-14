@@ -68,6 +68,7 @@ struct Snapshot {
     author: String,
     draft: String,
     feed: FeedPage,
+    morning: Option<mdt_core::morning::Details>,
     contacts: Vec<Contact>,
     circles: Vec<mdt_core::circles::Circle>,
     deliveries: Vec<Delivery>,
@@ -181,6 +182,51 @@ async fn tag_activity(
     blocking(move || store.tag_activity(&invites)).await
 }
 #[tauri::command]
+async fn morning_recipe(state: State<'_, AppState>) -> CommandResult<mdt_core::morning::Recipe> {
+    let store = state.store.clone();
+    blocking(move || store.morning_recipe()).await
+}
+
+#[tauri::command]
+async fn morning_compare(
+    state: State<'_, AppState>,
+    base: String,
+    plan: String,
+) -> CommandResult<mdt_core::morning::Comparison> {
+    let store = state.store.clone();
+    blocking(move || store.compare_morning(&base, &plan)).await
+}
+
+#[tauri::command]
+async fn morning_preview(
+    state: State<'_, AppState>,
+    base: String,
+    plan: String,
+) -> CommandResult<(mdt_core::morning::Comparison, Vec<mdt_core::Document>)> {
+    let store = state.store.clone();
+    blocking(move || store.preview_morning(&base, &plan)).await
+}
+
+#[tauri::command]
+async fn morning_apply(
+    state: State<'_, AppState>,
+    base: String,
+    plan: String,
+) -> CommandResult<mdt_core::morning::Recipe> {
+    let store = state.store.clone();
+    blocking(move || store.apply_morning(&base, &plan)).await
+}
+
+#[tauri::command]
+async fn morning_status(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CommandResult<mdt_core::morning::Status> {
+    let store = state.store.clone();
+    blocking(move || store.morning_status(&ids)).await
+}
+
+#[tauri::command]
 async fn snapshot(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -188,10 +234,19 @@ async fn snapshot(
     following: bool,
     author: Option<String>,
     tag: Option<String>,
+    morning: Option<bool>,
 ) -> CommandResult<Snapshot> {
     let store = state.store.clone();
     blocking(move || {
-        let feed = store.filtered_feed(cursor, following, author.as_deref(), tag.as_deref())?;
+        let (feed, morning) = if morning.unwrap_or(false) {
+            let (page, details) = store.morning_page(cursor)?;
+            (page, Some(details))
+        } else {
+            (
+                store.filtered_feed(cursor, following, author.as_deref(), tag.as_deref())?,
+                None,
+            )
+        };
         let media = media_paths(&app, &store, &feed.posts)?;
         Ok(Snapshot {
             mobile: cfg!(mobile),
@@ -202,6 +257,7 @@ async fn snapshot(
             circles: store.circles()?,
             deliveries: store.deliveries()?,
             feed,
+            morning,
             media,
         })
     })
@@ -603,11 +659,32 @@ async fn vibe_tool(
     blocking(move || mdt_vibe::mcp::call(&Catalog::open(&root)?, &name, args, private)).await
 }
 #[tauri::command]
-async fn vibe_cli_chat(
+async fn morning_chat(
     state: State<'_, AppState>,
     id: String,
     messages: Vec<Message>,
 ) -> CommandResult<String> {
+    // Editing rules never needs the Vibe catalog, even with private data enabled.
+    state
+        .vibe
+        .cli_chat(&id, messages, serde_json::Value::Null)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn vibe_cli_chat(
+    library: Option<bool>,
+    state: State<'_, AppState>,
+    id: String,
+    messages: Vec<Message>,
+) -> CommandResult<String> {
+    if !library.unwrap_or(false) {
+        return state
+            .vibe
+            .cli_chat(&id, messages, serde_json::Value::Null)
+            .await
+            .map_err(|e| e.to_string());
+    }
     let root = state.store.root().to_path_buf();
     let private = state
         .vibe
@@ -765,6 +842,11 @@ pub fn run() {
                     verify_tag_invite,
                     tag_activity,
                     snapshot,
+                    morning_recipe,
+                    morning_compare,
+                    morning_preview,
+                    morning_apply,
+                    morning_status,
                     conversation,
                     activity,
                     #[cfg(desktop)]
@@ -820,6 +902,7 @@ pub fn run() {
                     vibe_request,
                     vibe_cancel,
                     vibe_tool,
+                    morning_chat,
                     vibe_cli_chat,
                     vibe_open_preview,
                     vibe_export_view

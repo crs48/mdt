@@ -4312,6 +4312,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mdt-algo"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mdt-api"
 version = "0.1.0"
 dependencies = [
@@ -4383,6 +4392,7 @@ dependencies = [
  "ed25519-dalek 2.2.0",
  "fs2",
  "hex",
+ "mdt-algo",
  "mime_guess",
  "pulldown-cmark",
  "rand 0.8.8",
