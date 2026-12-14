@@ -1,3 +1,4 @@
+import { Badge } from "./components/shadcn";
 import type { Attribution } from "./vibe-client";
 import "./ai-badge.css";
 
@@ -43,7 +44,7 @@ export function AiBadge({
   if (!Array.isArray(ai) || !ai.length) return null;
   const tip = "AI assisted · " + ai.slice(0, 8).map(label).join(", ");
   return (
-    <span
+    <Badge
       className="ai-badge"
       tabIndex={0}
       role="img"
@@ -53,6 +54,6 @@ export function AiBadge({
       onClick={(e) => e.stopPropagation()}
     >
       AI
-    </span>
+    </Badge>
   );
 }

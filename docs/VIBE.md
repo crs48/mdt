@@ -2,7 +2,9 @@
 
 Open **New AI chat** in the bottom right or from Quick actions. Each conversation has its own messages, composer, generated HTML and pending reply. Hover over the stack to spread the avatars apart. Hover over an avatar to read recent messages, then click or tap to continue. Minimize a chat to leave it running.
 
-While a reply is pending, a muted status line shows the provider, attached context, elapsed time and current activity. Steps come from MDT actions and provider events. Some providers only report a wait and a final answer. Reduced motion turns off the shimmer. Activity labels never contain raw tool output or private reasoning.
+While a reply is pending, a muted status line shows the provider, attached context, elapsed time and current activity. Steps come from MDT actions and provider events. Some providers only report a wait and a final answer. Expand the activity line to see recent steps while a reply is in progress. Reduced motion turns off the shimmer. Activity labels never contain raw tool output or private reasoning.
+
+Scroll up to read older messages while a response streams. The down arrow returns to the latest message. Copy controls on individual drafts and code blocks copy just that text. Shift+Enter inserts a line break.
 
 The selected model receives a separate naming request with the first prompt. Open the title menu to rename the chat, ask the model to refresh its name from recent messages and context labels, open its HTML view, or delete the chat locally. If naming fails, the first few words serve as the title.
 
@@ -72,3 +74,9 @@ Only synced data is searchable. The UI must not imply access to every device on 
 ## Models from a phone
 
 Mobile retains Vibe chat, data tools, and generated views. Enable **Allow a model on my local network** to connect to a computer you control by private IPv4 or unique-local IPv6 address. The default remains loopback only; public hosts, link-local addresses, embedded credentials, and redirects remain disallowed. HTTP traffic is unencrypted. Codex and Claude executable adapters require desktop. See [mobile validation](MOBILE.md).
+
+## Chat components
+
+The desktop app includes local adaptations of [AI Elements](https://elements.ai-sdk.dev/components) in `components/ai-elements` and [shadcn/ui](https://ui.shadcn.com/docs/components) in `components/shadcn`. Both directories contain the respective license notices. The components use MDT theme tokens and the app's existing Tailwind setup.
+
+Chat state, permissions and submission stay in Vibe. Context attachments are references to MDT content. Pasting a file never uploads it. The model may provide validated draft choices and suggested text through the existing schema. Markdown and fenced code render as text, and HTML previews still open through the native isolated preview command.

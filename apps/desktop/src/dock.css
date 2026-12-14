@@ -252,7 +252,7 @@
   max-width: 135px;
 }
 .vd-context small,
-.vd-welcome p,
+.vd-welcome [data-slot="empty-description"],
 .vd-scroll .small {
   font-size: 12px;
   color: var(--dim);
@@ -273,13 +273,13 @@
   width: 25px;
   height: 25px;
 }
-.vd-welcome h2 {
+.vd-welcome [data-slot="empty-title"] {
   font-size: 21px;
   letter-spacing: -0.7px;
   margin: 10px 0 5px;
   font-weight: 570;
 }
-.vd-welcome p {
+.vd-welcome [data-slot="empty-description"] {
   max-width: 310px;
   margin: 0 0 18px;
   line-height: 1.6;
@@ -297,7 +297,7 @@
   line-height: 1.58;
   overflow-wrap: anywhere;
 }
-.vd-log article[data-speaker="user"] {
+.vd-log [data-slot="bubble"][data-align="end"] {
   background: var(--accent);
   padding: 10px 14px;
   border-radius: 15px 15px 3px 15px;
@@ -643,7 +643,7 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
   padding: 3px 1px;
   flex: none;
 }
-.vd .vd-suggestions .ui-button {
+.vd .vd-suggestions [data-slot="button"] {
   flex: none;
   white-space: nowrap;
   min-height: 29px;
@@ -655,7 +655,7 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
   font-size: 12px;
   padding: 5px 10px;
 }
-.vd .vd-suggestions .ui-button:hover {
+.vd .vd-suggestions [data-slot="button"]:hover {
   border-color: var(--glow);
   background: var(--accent);
 }
@@ -664,31 +664,11 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.vd-local + pre,
-.vd-local + .ai-badge + pre {
-  font: inherit;
-  border: 1px solid var(--line);
-  padding: 12px;
-}
 .vd-choices {
   display: grid;
   gap: 8px;
   margin-top: 12px;
 }
-.vd-choices > div {
-  border: 1px solid var(--line);
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--background);
-}
-.vd-choices strong {
-  font-size: 12px;
-  color: var(--dim);
-}
-.vd-choices p {
-  white-space: pre-wrap;
-}
-
 .vd-activity {
   display: flex;
   flex-wrap: wrap;
@@ -704,17 +684,17 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
 }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   @supports (background-clip: text) {
-    .vd-activity > span {
+    .vd-activity > .vd-shimmer {
       background: linear-gradient(
           105deg,
-          var(--dim) 36%,
+          var(--dim) calc(50% - var(--spread)),
           var(--foreground) 50%,
-          var(--dim) 64%
+          var(--dim) calc(50% + var(--spread))
         )
         100% 0 / 260% 100%;
       background-clip: text;
       -webkit-text-fill-color: transparent;
-      animation: vd-glint 2.15s ease-in-out infinite;
+      animation: vd-glint var(--duration) ease-in-out infinite;
     }
   }
 }
@@ -722,4 +702,119 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
   to {
     background-position: 0 0;
   }
+}
+
+.vd-conversation {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.vd .vd-jump {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 1px solid var(--input);
+  background: var(--card);
+  border-radius: 50%;
+  box-shadow: 0 3px 9px #0005;
+}
+.vd .vd-jump:hover {
+  background: var(--background);
+}
+.vd .vd-log [data-slot="button"] {
+  width: 25px;
+  height: 25px;
+  padding: 4px;
+  margin: 0;
+  border: none;
+  color: var(--dim);
+}
+.vd .vd-log [data-slot="button"]:hover {
+  color: var(--foreground);
+}
+.vd .vd-log [data-slot="button"] svg {
+  width: 14px;
+  height: 14px;
+}
+.vd-actions {
+  display: flex;
+  margin-top: 3px;
+}
+.vd-choices {
+  grid-template-columns: minmax(0, 1fr);
+}
+.vd-code,
+.vd-artifact {
+  background: var(--background);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-top: 8px;
+  min-width: 0;
+}
+.vd-choices .vd-artifact {
+  margin-top: 0;
+}
+.vd-artifact-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 12px;
+  padding: 5px 7px 2px 12px;
+}
+.vd-artifact-header strong {
+  font-weight: 550;
+}
+.vd-artifact-header button {
+  margin-left: auto !important;
+}
+.vd-log .vd-artifact pre {
+  font: inherit;
+  padding: 2px 12px 11px;
+  margin: 0;
+}
+.vd-log .vd-code pre {
+  white-space: pre;
+  overflow: auto;
+  margin: 0;
+}
+.vd-task summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--dim);
+  list-style: none;
+}
+.vd-task summary::-webkit-details-marker {
+  display: none;
+}
+.vd-task svg {
+  width: 13px;
+  height: 13px;
+}
+.vd-task[open] summary > svg {
+  transform: rotate(180deg);
+}
+.vd-task-content {
+  padding-left: 10px;
+  border-left: 1px solid var(--input);
+  margin: 6px 0 10px 4px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.vd-task-content > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vd form:has(> .vd-compose) {
+  flex: none;
+  margin: 0;
+}
+.vd .vd-warning[data-variant="destructive"] {
+  border-color: color-mix(in srgb, var(--destructive) 35%, transparent);
 }

@@ -1,3 +1,22 @@
+import { Alert } from "./components/shadcn";
+import {
+  Message as ChatMessage,
+  MessageActions,
+  CopyAction,
+} from "./components/ai-elements/message";
+import {
+  Conversation as ChatConversation,
+  ConversationEmptyState,
+} from "./components/ai-elements/conversation";
+import { Attachments, Attachment } from "./components/ai-elements/attachments";
+import {
+  PromptInput,
+  PromptInputTextarea,
+  PromptInputFooter,
+  PromptInputSubmit,
+} from "./components/ai-elements/prompt-input";
+import { CodeBlock } from "./components/ai-elements/code-block";
+import { DraftArtifact } from "./components/ai-elements/artifact";
 import { AiBadge, aiCredit } from "./AiBadge";
 import { Activity, type ActivityState } from "./Activity";
 import { progressChannel } from "./vibe-client";
@@ -28,7 +47,6 @@ import {
   RefreshCw,
   Trash2,
   Code2,
-  StopCircle,
   MessagesSquare,
   Paperclip,
   FileText,
@@ -240,8 +258,7 @@ export default function Vibe({
   const controllers = useRef(new Map<string, AbortController>());
   const titleJobs = useRef(new Map<string, AbortController>());
   const follow = useRef(true);
-  const input = useRef<HTMLTextAreaElement>(null),
-    chatLog = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const queue = useRef(Promise.resolve<unknown>(null));
   const saveNeeded = useRef(false);
   const handled = useRef<Props["request"]>(undefined);
@@ -526,10 +543,6 @@ export default function Vibe({
         .querySelector(".vd-avatar[aria-pressed=true]")
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [focus, mode]);
-  useLayoutEffect(() => {
-    const el = chatLog.current;
-    if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [viewing, current?.messages, current?.report, mode]);
   const configure = (patch: Partial<Config>) =>
     setSnapshot((v) => (v ? { ...v, config: { ...v.config, ...patch } } : v));
   function stopTitle(id: string) {
@@ -630,7 +643,18 @@ export default function Vibe({
     const activity = (step: string) =>
       patch(t.id, (s) =>
         s.busy && s.activity?.started === started
-          ? { activity: { ...s.activity, step } }
+          ? {
+              activity: {
+                ...s.activity,
+                step,
+                previous:
+                  s.activity.step === step
+                    ? s.activity.previous
+                    : [...(s.activity.previous ?? []), s.activity.step].slice(
+                        -18,
+                      ),
+              },
+            }
           : {},
       );
     const r = t.report;
@@ -967,7 +991,9 @@ export default function Vibe({
           ...t.context.map((c) =>
             c.kind === "thread"
               ? (c.thread?.filter(allowed).length ?? 0) + " in thread"
-              : c.kind,
+              : c.kind === "page" && c.count
+                ? c.count + (c.count === 1 ? " post" : " posts")
+                : c.kind,
           ),
         ].join(" · "),
       },
@@ -1667,7 +1693,7 @@ export default function Vibe({
             </div>
           ) : (
             <>
-              <div className="vd-context">
+              <Attachments>
                 {t.report ? (
                   <button
                     aria-label="End feedback"
@@ -1679,32 +1705,29 @@ export default function Vibe({
                 ) : (
                   <>
                     {t.context.map((c) => (
-                      <button
+                      <Attachment
                         key={c.kind}
                         disabled={t.busy}
-                        aria-label={"Remove " + c.label}
+                        label={c.label}
+                        count={c.count}
                         title={
                           "Remove " +
                           c.label +
                           (c.kind === "page" ? " and its post excerpts" : "")
                         }
-                        onClick={() => toggle(c.kind)}
-                      >
-                        {c.kind === "post" ? (
-                          <FileText />
-                        ) : c.kind === "rules" ? (
-                          <SlidersHorizontal />
-                        ) : c.kind === "library" ? (
-                          <Library />
-                        ) : (
-                          <Layers />
-                        )}
-                        <span>
-                          {c.label}
-                          {c.count ? " · " + c.count + " posts" : ""}
-                        </span>
-                        <X />
-                      </button>
+                        onRemove={() => toggle(c.kind)}
+                        icon={
+                          c.kind === "post" ? (
+                            <FileText />
+                          ) : c.kind === "rules" ? (
+                            <SlidersHorizontal />
+                          ) : c.kind === "library" ? (
+                            <Library />
+                          ) : (
+                            <Layers />
+                          )
+                        }
+                      />
                     ))}
                     {!t.context.length && <small>General chat</small>}
                     {icon(
@@ -1722,31 +1745,27 @@ export default function Vibe({
                     )}
                   </>
                 )}
-              </div>
-              <div
-                ref={chatLog}
-                onScroll={(e) => {
-                  const el = e.currentTarget;
-                  follow.current =
-                    el.scrollHeight - el.clientHeight - el.scrollTop < 60;
-                }}
+              </Attachments>
+              <ChatConversation
+                key={t.id}
+                follow={follow}
                 className="vd-log"
                 role="log"
                 aria-label="Conversation"
                 aria-busy={!!t.busy}
               >
                 {!t.messages.length && !t.report ? (
-                  <div className="vd-welcome">
-                    <Sparkles />
-                    <h2>
-                      {t.target !== undefined
+                  <ConversationEmptyState
+                    icon={<Sparkles />}
+                    title={
+                      t.target !== undefined
                         ? t.target
                           ? "What do you want to say back?"
                           : "What do you want to write?"
-                        : "What’s on your mind?"}
-                    </h2>
-                    <p>
-                      {disabled
+                        : "What’s on your mind?"
+                    }
+                    description={
+                      disabled
                         ? "Choose a model to get started."
                         : t.context.length
                           ? "Your message and the context above go to " +
@@ -1754,17 +1773,18 @@ export default function Vibe({
                             ". Remove a chip to leave it out."
                           : "No page context attached. Only this conversation goes to " +
                             provider +
-                            "."}
-                    </p>
+                            "."
+                    }
+                  >
                     {disabled && (
                       <button onClick={() => show("settings")}>
                         Choose a model
                       </button>
                     )}
-                  </div>
+                  </ConversationEmptyState>
                 ) : (
                   t.messages.map((m, i) => (
-                    <article key={i} data-speaker={m.role}>
+                    <ChatMessage key={i} from={m.role}>
                       {t.busy && i === t.messages.length - 1 && t.activity && (
                         <Activity state={t.activity} />
                       )}
@@ -1772,16 +1792,23 @@ export default function Vibe({
                         <>
                           <span className="vd-local">{m.content}</span>
                           {m.preview && (
-                            <>
+                            <DraftArtifact
+                              title={
+                                m.preview.startsWith("#mdt.sh/o/feedback")
+                                  ? "Public feedback"
+                                  : "Draft"
+                              }
+                              text={m.preview}
+                            >
                               <AiBadge ai={m.ai} />
-                              <pre>{m.preview}</pre>
-                            </>
+                            </DraftArtifact>
                           )}
                         </>
                       ) : m.role === "user" ? (
                         m.content
                       ) : (
                         <Markdown
+                          components={{ pre: CodeBlock }}
                           allowedElements={[
                             "p",
                             "ul",
@@ -1804,7 +1831,19 @@ export default function Vibe({
                       {!!m.elements?.choices.length && (
                         <Choices choices={m.elements.choices} />
                       )}
-                    </article>
+                      {m.role === "assistant" &&
+                        !m.local &&
+                        !m.elements?.choices.length &&
+                        m.content &&
+                        !(t.busy && i === t.messages.length - 1) && (
+                          <MessageActions>
+                            <CopyAction
+                              label="Copy response"
+                              code={m.content}
+                            />
+                          </MessageActions>
+                        )}
+                    </ChatMessage>
                   ))
                 )}
                 {!t.report && t.scene?.draft && (
@@ -1820,13 +1859,22 @@ export default function Vibe({
                 {!t.report && t.code && (
                   <button onClick={() => show("view")}>Open HTML draft</button>
                 )}
-              </div>
+              </ChatConversation>
               <Suggestions
                 items={suggestions(t)}
                 send={(message) => void send(t, message)}
               />
-              <div className="vd-compose">
-                <textarea
+              <PromptInput
+                className="vd-compose"
+                onSubmit={() => {
+                  if (
+                    !t.busy &&
+                    (t.report || !disabled || feedbackRequest(t.prompt))
+                  )
+                    void send(t);
+                }}
+              >
+                <PromptInputTextarea
                   ref={input}
                   aria-label="Message to AI"
                   rows={2}
@@ -1847,20 +1895,10 @@ export default function Vibe({
                           : "Ask Vibe anything…"
                   }
                   onChange={(e) => patch(t.id, { prompt: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === "Enter" &&
-                      !e.shiftKey &&
-                      !e.nativeEvent.isComposing
-                    ) {
-                      e.preventDefault();
-                      if (t.report || !disabled || feedbackRequest(t.prompt))
-                        void send(t);
-                    }
-                  }}
                 />
-                <div>
+                <PromptInputFooter>
                   <button
+                    type="button"
                     className="vd-provider"
                     onClick={() => show("settings")}
                   >
@@ -1888,36 +1926,39 @@ export default function Vibe({
                       )}
                     </>
                   )}
-                  {t.busy && !t.report
-                    ? icon("Stop response", <StopCircle />, () => {
-                        controllers.current.get(t.id)?.abort();
-                        patch(t.id, {
-                          messages: t.messages.filter((m) => m.content),
-                        });
-                      })
-                    : icon(
-                        "Send",
-                        <ArrowUp />,
-                        () => void send(t),
-                        !!t.busy ||
-                          (!t.report &&
+                  <PromptInputSubmit
+                    status={t.busy && !t.report ? "streaming" : "ready"}
+                    disabled={
+                      t.busy
+                        ? !!t.report
+                        : (!t.report &&
                             disabled &&
                             !feedbackRequest(t.prompt)) ||
-                          !t.prompt.trim(),
-                      )}
-                </div>
-              </div>
+                          !t.prompt.trim()
+                    }
+                    onStop={() => {
+                      controllers.current.get(t.id)?.abort();
+                      patch(t.id, {
+                        messages: t.messages.filter((m) => m.content),
+                      });
+                    }}
+                  />
+                </PromptInputFooter>
+              </PromptInput>
             </>
           )}
           {(error || t.error || activity) && (
-            <div className="vd-warning" role="status">
+            <Alert
+              className="vd-warning"
+              variant={error || t.error ? "destructive" : "default"}
+            >
               {error || t.error || activity}
               {icon("Dismiss notice", <X />, () => {
                 setError("");
                 patch(t.id, { error: "" });
                 setActivity("");
               })}
-            </div>
+            </Alert>
           )}
         </section>
       )}
@@ -1949,7 +1990,7 @@ export default function Vibe({
               regular(peek.messages)
                 .slice(-6)
                 .map((m, i) => (
-                  <article key={i} data-speaker={m.role}>
+                  <ChatMessage key={i} from={m.role}>
                     <Markdown
                       allowedElements={[
                         "p",
@@ -1964,7 +2005,7 @@ export default function Vibe({
                     >
                       {m.content || "Thinking…"}
                     </Markdown>
-                  </article>
+                  </ChatMessage>
                 ))
             ) : (
               <p>

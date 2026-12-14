@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { Button } from "./components/ui";
+import {
+  Suggestions as Row,
+  Suggestion,
+} from "./components/ai-elements/suggestion";
+import { DraftArtifact } from "./components/ai-elements/artifact";
 
 // Both CLI and tool-capable models use the same limited, display-only vocabulary.
 export const elementsSchema = z
@@ -40,12 +44,7 @@ export function Choices({ choices }: { choices: Elements["choices"] }) {
   return (
     <div className="vd-choices">
       {choices.map(({ title, text }, i) => (
-        <div key={i}>
-          <strong>
-            {i + 1} · {title}
-          </strong>
-          <p>{text}</p>
-        </div>
+        <DraftArtifact key={i} title={i + 1 + " · " + title} text={text} />
       ))}
     </div>
   );
@@ -59,7 +58,7 @@ export function Suggestions({
 }) {
   if (!items.length) return null;
   return (
-    <div
+    <Row
       key={JSON.stringify(items)}
       className="vd-suggestions"
       role="group"
@@ -70,10 +69,8 @@ export function Suggestions({
       }}
     >
       {[...new Set(items)].map((text) => (
-        <Button key={text} variant="secondary" onClick={() => send(text)}>
-          {text}
-        </Button>
+        <Suggestion key={text} suggestion={text} onClick={send} />
       ))}
-    </div>
+    </Row>
   );
 }
