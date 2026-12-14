@@ -2,6 +2,7 @@
 
 import json
 import os
+import plistlib
 from pathlib import Path
 import socket
 import struct
@@ -61,6 +62,13 @@ def main():
         subprocess.run(["ditto", "-x", "-k", archive, root], check=True)
         app = root / "MDT.app"
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        if not any("mdt" in item.get("CFBundleURLSchemes", [])
+                   for item in info.get("CFBundleURLTypes", [])):
+            raise RuntimeError("The preview does not register MDT invitations")
+        for key in ("NSCameraUsageDescription", "NSMicrophoneUsageDescription"):
+            if not info.get(key):
+                raise RuntimeError(f"Missing {key}")
         binary = app / "Contents/MacOS/mdt-app"
         subprocess.run(["lipo", binary, "-verify_arch", "arm64"], check=True)
         smoke_test(binary, Path(temp) / "profile")

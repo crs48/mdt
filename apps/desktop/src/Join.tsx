@@ -1,7 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { LiveRoom } from "../../desktop/src/live";
-import { LivePanel } from "../../desktop/src/LivePanel";
-import BlockEditor from "../../desktop/src/BlockEditor";
+import { useRef, useEffect, useState, useSyncExternalStore } from "react";
+import { LiveRoom } from "./live";
+import { LivePanel } from "./LivePanel";
+import BlockEditor from "./BlockEditor";
 function Guest({ live }: { live: LiveRoom }) {
   const { text, locked, post } = useSyncExternalStore(
     live.subscribe,
@@ -36,11 +36,24 @@ function Guest({ live }: { live: LiveRoom }) {
     </>
   );
 }
-export default function Join() {
+export default function Join({
+  token,
+  initialName = "",
+}: {
+  token: string;
+  initialName?: string;
+}) {
   const [live, setLive] = useState<LiveRoom>(),
-    [name, setName] = useState(""),
+    [name, setName] = useState(initialName.slice(0, 60)),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   return (
     <section className="join-draft">
       <h2>Write together</h2>
@@ -52,7 +65,9 @@ export default function Join() {
             e.preventDefault();
             setBusy(true);
             try {
-              setLive(await LiveRoom.open(name, "", location.hash.slice(9)));
+              const room = await LiveRoom.open(name, "", token);
+              if (mounted.current) setLive(room);
+              else room.stop();
             } catch (e) {
               setError(String(e));
             } finally {

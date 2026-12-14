@@ -1,5 +1,7 @@
 import { lazy, Suspense } from "react";
-const Join = lazy(() => import("./Join"));
+const Clips = lazy(() => import("../../desktop/src/clips/Clips"));
+import { parseInvite } from "../../desktop/src/invites";
+const Join = lazy(() => import("../../desktop/src/Join"));
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Avatar, Button, Input } from "../../desktop/src/components/ui";
@@ -166,6 +168,39 @@ function Home() {
   );
 }
 function App() {
+  const [url, setUrl] = useState(location.href);
+  useEffect(() => {
+    const change = () => setUrl(location.href);
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+  const invite = parseInvite(url);
+  const native = invite && url.replace("https://", "mdt://join/");
+  useEffect(() => {
+    if (native && window.top === window.self && !document.hidden) {
+      try {
+        window.location.assign(native);
+      } catch {
+        /* Browser join stays available. */
+      }
+    }
+  }, [native]);
+  if (!invite && /^#(call|compose)=/.test(location.hash))
+    return (
+      <p role="alert">Invalid invitation. Ask the host for a fresh link.</p>
+    );
+  const handoff = native && (
+    <div className="handoff">
+      <a href={native}>Open in MDT</a> or join here in your browser
+    </div>
+  );
+  if (invite?.kind === "call")
+    return (
+      <Suspense fallback="Opening call…">
+        {handoff}
+        <Clips key={url} token={invite.token} />
+      </Suspense>
+    );
   const id = location.pathname.match(/^\/p\/([0-9a-f]{64})$/)?.[1];
   return (
     <div className="public-web">
@@ -176,9 +211,10 @@ function App() {
         <a href="/v1/info">Network info</a>
       </header>
       <main>
-        {location.hash.startsWith("#compose=") ? (
+        {invite?.kind === "compose" ? (
           <Suspense fallback="Opening draft…">
-            <Join />
+            {handoff}
+            <Join key={url} token={invite.token} />
           </Suspense>
         ) : id ? (
           <PublicPost id={id} />

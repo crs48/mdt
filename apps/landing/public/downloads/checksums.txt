@@ -1,1 +1,1 @@
-2b41b7857feb99c5e1d5cc18764738b4b8a3c9b5ab05d22e1045b4475bf916b4  MDT-0.1.0-preview.2-macos-arm64.zip
+62a5ed945d0cc97780d2dcb4ab37624726a5990bfdd9a9cbd51279b896f620dd  MDT-0.1.0-preview.3-macos-arm64.zip

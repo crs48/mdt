@@ -105,7 +105,7 @@
   gap: 9px;
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: -.35px;
+  letter-spacing: -0.35px;
 }
 .public-web p {
   color: var(--ink);
@@ -151,4 +151,16 @@
   .public-web header {
     gap: 8px;
   }
+}
+.handoff {
+  text-align: center;
+  font-size: 14px;
+  padding: 12px;
+  color: var(--muted);
+}
+.handoff a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  margin-right: 4px;
 }

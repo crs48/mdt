@@ -38,6 +38,7 @@ import {
   House,
   UsersRound,
   LibraryBig,
+  Clapperboard,
   UserRound,
   SquareTerminal,
   Plus,
@@ -98,6 +99,9 @@ import { PostContent } from "./PostContent";
 import { PostActions } from "./PostActions";
 import { QuickActions } from "./QuickActions";
 import { SetupProgress, type OnboardingState } from "./Onboarding";
+import { watchInvites, parseInvite, type Invitation } from "./invites";
+const Join = lazy(() => import("./Join"));
+const Clips = lazy(() => import("./clips/Clips"));
 const Vibe = lazy(() => import("./Vibe"));
 import type { Attachment, Cursor, Post, Snapshot } from "./types";
 
@@ -113,8 +117,9 @@ type ThreadPart = {
   text: string;
   files: Attachment[];
 };
-type View = "feed" | "network" | "library" | "profile" | "vibe";
+type View = "clips" | "feed" | "network" | "library" | "profile" | "vibe";
 type IconName =
+  | "clips"
   | "search"
   | "refresh"
   | "keys"
@@ -131,6 +136,7 @@ type IconName =
   | "check"
   | "reply";
 const icons = {
+  clips: Clapperboard,
   feed: House,
   network: UsersRound,
   library: LibraryBig,
@@ -166,6 +172,7 @@ export function App({
   onboarding?: OnboardingState;
   onSetup: () => void;
 }) {
+  const [inCall, setInCall] = useState("");
   const [view, setView] = useState<View>("feed");
   const [data, setData] = useState<Snapshot>();
   const [live, setLive] = useState<LiveRoom>();
@@ -574,6 +581,7 @@ export function App({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        invitation?.kind === "compose" ||
         e.defaultPrevented ||
         e.isComposing ||
         e.metaKey ||
@@ -666,6 +674,74 @@ export function App({
       ]);
     else selections.current.delete(replyTo);
   }
+  const [invitation, setInvitation] = useState<Invitation>();
+  const openInvite = useRef<(next: Invitation) => void>(() => {});
+  openInvite.current = (next) => {
+    if (invitation?.token === next.token && invitation.kind === next.kind) {
+      if (next.kind === "call") navigate("clips");
+      return;
+    }
+    if (inCall || invitation?.kind === "compose") {
+      setError("Leave the current session before opening another invite.");
+      return;
+    }
+    setInvitation(next);
+    if (next.kind === "call") navigate("clips");
+  };
+  useEffect(() => {
+    if (!desktop) return;
+    let sequence = 0;
+    const receive = async (raw: string) => {
+      const id = ++sequence;
+      try {
+        const invite = parseInvite(raw);
+        if (!invite) throw Error();
+        // An incoming link must never select an arbitrary network destination.
+        const { config } = await invoke<{ config: { url: string } }>(
+          "network_request",
+          { request: { method: "network_status" } },
+        );
+        if (id !== sequence) return;
+        if (new URL(config.url).origin !== invite.origin) {
+          setError(
+            "This invitation uses a different tracker. Join in your browser or change your tracker in Network.",
+          );
+          return;
+        }
+        openInvite.current(invite);
+      } catch {
+        if (id === sequence)
+          setError(
+            "Could not verify this MDT invitation. Try joining in your browser.",
+          );
+      }
+    };
+    const stop = watchInvites(receive, () =>
+      setError("Unable to open MDT invitations. Try joining in your browser."),
+    );
+    function paste(event: ClipboardEvent) {
+      if (
+        event.defaultPrevented ||
+        !(event.target instanceof HTMLElement) ||
+        event.target.closest(
+          "input, textarea, [contenteditable], [role=textbox]",
+        ) ||
+        document.querySelector("dialog[open]") ||
+        !document.querySelector(".clip-root:not([hidden]) .call-cover")
+      )
+        return;
+      const raw = event.clipboardData?.getData("text/plain").trim();
+      if (!raw || !parseInvite(raw)) return;
+      event.preventDefault();
+      void receive(raw);
+    }
+    window.addEventListener("paste", paste);
+    return () => {
+      window.removeEventListener("paste", paste);
+      sequence++;
+      stop();
+    };
+  }, [desktop, setError]);
   function navigate(next: View) {
     if (composing) rememberSelection();
     if (next !== view) setTrail([]);
@@ -1139,12 +1215,24 @@ export function App({
     { view: "feed", label: "Home", icon: "feed" },
     { view: "network", label: "Network", icon: "network" },
     { view: "library", label: "Library", icon: "library" },
+    {
+      view: "clips",
+      label: inCall ? "Clips · " + inCall : "Clips",
+      icon: "clips",
+    },
     { view: "vibe", label: "Vibe", icon: "vibe" },
     { view: "profile", label: "Profile", icon: "profile" },
   ];
 
   return (
     <div className="shell" data-split={split}>
+      {invitation?.kind === "compose" && (
+        <Sheet title="Shared draft" close={() => setInvitation(undefined)}>
+          <Suspense fallback="Opening draft…">
+            <Join token={invitation.token} initialName={data?.name} />
+          </Suspense>
+        </Sheet>
+      )}
       {desktop && notificationSettings && (
         <Sheet
           title="Settings · Notifications"
@@ -1325,7 +1413,9 @@ export function App({
                     ? "Library"
                     : view === "vibe"
                       ? "Vibe"
-                      : "Profile"}
+                      : view === "clips"
+                        ? "Clips"
+                        : "Profile"}
             </h1>
           </div>
           <div className="page-actions">
@@ -2338,6 +2428,25 @@ export function App({
           </>
         ) : null}
 
+        {(view === "clips" || inCall) && (
+          <div className="clip-root" hidden={view !== "clips"}>
+            <Suspense fallback={<p className="panel">Opening Clips…</p>}>
+              <Clips
+                key={invitation?.kind === "call" ? invitation.token : "host"}
+                token={
+                  invitation?.kind === "call" ? invitation.token : undefined
+                }
+                initialName={data?.name}
+                dismiss={
+                  invitation?.kind === "call"
+                    ? () => setInvitation(undefined)
+                    : undefined
+                }
+                onActive={setInCall}
+              />
+            </Suspense>
+          </div>
+        )}
         {view === "vibe" ? (
           <Suspense fallback={<p className="panel">Loading Vibe…</p>}>
             <Vibe mobile={data?.mobile ?? false} />
