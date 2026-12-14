@@ -55,7 +55,14 @@ workspace(async (_, page) => {
   assert.doesNotMatch(await post.innerText(), /mdt\.audience|abcdefghijklmnop/);
   await page.keyboard.press("c");
   assert.equal(await audience.inputValue(), "");
-  console.log("Circle selection, cross-post exclusion and reset passed");
+  const tag = "#crs.land/o/engineers";
+  await page.locator(".composer textarea").first().fill(tag);
+  await page.locator(".composer-footer .primary").click();
+  await page.waitForFunction(() => window.requests.length === 2);
+  const tagged = await page.evaluate(() => window.requests.at(-1));
+  assert.equal(tagged.body, tag);
+  assert.equal(tagged.circleId, null);
+  console.log("Circle selection, cross-post exclusion, reset and tags passed");
 }).catch((error) => {
   console.error(error);
   process.exitCode = 1;
