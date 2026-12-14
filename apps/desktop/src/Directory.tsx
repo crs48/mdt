@@ -129,7 +129,7 @@ export function Directory({
             className={
               "nav-item " + ((isTag ? tag : person) === id ? "active" : "")
             }
-            title={id}
+            data-tip={id}
             onClick={() => select(kind, id)}
           >
             {isTag ? <Hash size={15} /> : <Seal id={id} />}

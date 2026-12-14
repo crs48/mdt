@@ -139,9 +139,13 @@ function Recordings() {
 
 export default function Clips({
   token,
+  initialName = "",
+  dismiss,
   onActive,
 }: {
   token?: string;
+  initialName?: string;
+  dismiss?: () => void;
   onActive?: (active: string) => void;
 }) {
   const host = token === undefined;
@@ -240,7 +244,7 @@ export default function Clips({
     camera: true,
     muted: false,
   });
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName.slice(0, 40));
   const self = useRef({ name: "", camera: true, muted: false });
   function announce() {
     if (channel.current?.readyState === "open")
@@ -702,7 +706,7 @@ export default function Clips({
               </h2>
               <p>
                 {host
-                  ? "Send a link. Your friend joins in their browser, no account needed."
+                  ? "Send a link to a friend, or paste an invite here to join. Friends can use MDT or a browser."
                   : "Check your camera and microphone before you join the conversation."}
               </p>
               <button
@@ -715,6 +719,11 @@ export default function Clips({
                 <ArrowUpRight />
               </button>
             </div>
+            {dismiss && (
+              <button className="dismiss-invite" onClick={dismiss}>
+                Back to Clips
+              </button>
+            )}
             <div className="cover-foot">
               <LockKeyhole /> Recording starts only when you both agree.
             </div>

@@ -1,83 +1,135 @@
-import { useEffect, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect } from "react";
 
-type Tip = { label: string; key?: string; left: number; top: number };
+const controls =
+  "button,[role=button],[role=tab],[role=switch],[role=menuitem],[role=radio],[role=menuitemcheckbox],.quick-action,[data-tip]";
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+export const modifier = mac ? "⌘" : "Ctrl";
 
-// Wait for intent on the first hover. Adjacent controls share that wait.
+function describe(el: HTMLElement) {
+  const [explicit, key] = el.dataset.tip?.split("|") ?? [];
+  const hint = el.querySelector("kbd,.key-hint");
+  const shortcut =
+    key || el.getAttribute("aria-keyshortcuts") || hint?.textContent?.trim();
+  const label =
+    explicit ||
+    el.getAttribute("aria-label") ||
+    el.title ||
+    el
+      .getAttribute("aria-labelledby")
+      ?.split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(" ") ||
+    (hint
+      ? el.textContent?.replace(hint.textContent || "", "")
+      : el.textContent) ||
+    el.querySelector("[aria-label]")?.getAttribute("aria-label") ||
+    el.querySelector("img")?.alt;
+  return {
+    label: label?.trim().replace(/\s+/g, " "),
+    key: shortcut?.replace("Mod", modifier),
+  };
+}
+
+// Delegation covers native controls, SDK buttons and dynamically mounted dialogs.
 export function KeyTips() {
-  const [tip, setTip] = useState<Tip>();
-  const reduced = useReducedMotion();
   useEffect(() => {
     let timer: number | undefined,
       warmUntil = 0,
-      active: Element | null = null,
-      shown = false;
-    function clear() {
+      active: HTMLElement | null = null;
+    const tip = document.createElement("div");
+    tip.className = "key-tip";
+    tip.id = "mdt-control-tip";
+    tip.setAttribute("role", "tooltip");
+    const cancel = () => {
       clearTimeout(timer);
-      if (shown) warmUntil = performance.now() + 420;
-      shown = false;
+      if (tip.isConnected) {
+        warmUntil = performance.now() + 420;
+        if (active?.getAttribute("aria-describedby") === tip.id)
+          active.removeAttribute("aria-describedby");
+        tip.remove();
+      }
       active = null;
-      setTip(undefined);
+    };
+    function show(el: HTMLElement) {
+      if (active !== el || !el.isConnected) return;
+      const { label, key } = describe(el);
+      if (!label) return;
+      const text = document.createElement("span");
+      text.textContent = label;
+      tip.replaceChildren(text);
+      if (key) {
+        const badge = document.createElement("kbd");
+        badge.textContent = key;
+        tip.append(badge);
+      }
+      // A native modal lives above the root stacking context.
+      const host = el.closest("dialog[open]") || document.body;
+      host.append(tip);
+      if (!el.hasAttribute("aria-describedby"))
+        el.setAttribute("aria-describedby", tip.id);
+      if (typeof tip.showPopover === "function") {
+        tip.popover = "manual";
+        tip.showPopover();
+      }
+      const r = el.getBoundingClientRect();
+      const w = tip.offsetWidth,
+        h = tip.offsetHeight;
+      const below = r.bottom + 7;
+      tip.style.left =
+        Math.max(6, Math.min(innerWidth - w - 6, r.left + (r.width - w) / 2)) +
+        "px";
+      tip.style.top =
+        Math.max(
+          6,
+          Math.min(
+            innerHeight - h - 6,
+            below + h + 6 > innerHeight ? r.top - h - 7 : below,
+          ),
+        ) + "px";
     }
-    function over(e: PointerEvent) {
-      if (e.pointerType === "touch") return;
-      const next =
+    function enter(e: PointerEvent | FocusEvent) {
+      if ("pointerType" in e && e.pointerType === "touch") return;
+      const el =
         e.target instanceof Element
-          ? e.target.closest<HTMLElement>("[data-tip]")
+          ? e.target.closest<HTMLElement>(controls)
           : null;
-      if (next === active) return;
-      clear();
-      if (!next) return;
-      active = next;
+      if (el === active) return;
+      cancel();
+      if (!el) return;
+      const focus = e.type === "focusin";
+      if (focus && !el.matches(":focus-visible")) return;
+      active = el;
       timer = window.setTimeout(
-        () => {
-          if (!next.isConnected || !next.matches(":hover")) return;
-          const r = next.getBoundingClientRect(),
-            [label, key] = next.dataset.tip!.split("|");
-          shown = true;
-          setTip({
-            label,
-            key,
-            left: Math.max(100, Math.min(innerWidth - 100, r.x + r.width / 2)),
-            top: r.bottom + 42 > innerHeight ? r.y - 37 : r.bottom + 6,
-          });
-        },
-        performance.now() < warmUntil ? 0 : 380,
+        () => show(el),
+        focus ? 120 : performance.now() < warmUntil ? 0 : 380,
       );
     }
-    document.addEventListener("pointerover", over);
-    const cancel = [
+    function leave(e: PointerEvent | FocusEvent) {
+      if (
+        active &&
+        !(e.relatedTarget instanceof Node && active.contains(e.relatedTarget))
+      )
+        cancel();
+    }
+    const controller = new AbortController();
+    const opts = { capture: true, signal: controller.signal };
+    document.addEventListener("pointerover", enter, opts);
+    document.addEventListener("pointerout", leave, opts);
+    document.addEventListener("focusin", enter, opts);
+    document.addEventListener("focusout", leave, opts);
+    for (const name of [
       "scroll",
       "pointerdown",
       "keydown",
-      "mouseleave",
-      "blur",
       "resize",
-    ];
-    for (const event of cancel) window.addEventListener(event, clear, true);
+      "blur",
+      "close",
+    ])
+      window.addEventListener(name, cancel, opts);
     return () => {
-      clearTimeout(timer);
-      document.removeEventListener("pointerover", over);
-      for (const event of cancel)
-        window.removeEventListener(event, clear, true);
+      controller.abort();
+      cancel();
     };
   }, []);
-  return (
-    <AnimatePresence>
-      {tip && (
-        <motion.div
-          role="tooltip"
-          className="key-tip"
-          initial={{ opacity: 0, y: reduced ? 0 : -2 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: reduced ? 0 : 0.09 }}
-          style={{ left: tip.left, top: tip.top }}
-        >
-          {tip.label}
-          {tip.key && <kbd>{tip.key}</kbd>}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+  return null;
 }

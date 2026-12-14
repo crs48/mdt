@@ -1,0 +1,7 @@
+{
+  "identifier": "desktop-invites",
+  "description": "Read invitations in the main MDT window",
+  "platforms": ["macOS", "windows", "linux"],
+  "windows": ["main"],
+  "permissions": ["deep-link:allow-get-current"]
+}

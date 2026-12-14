@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 const hex = (data: Uint8Array) =>
   Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -42,7 +42,7 @@ export async function connect(
     // The host already has the offer. Avoid downloading it on every poll.
     const after = owner && action === "sync" ? 1 : 0;
     const request = { room, owner, action, event, after };
-    if (owner) return invoke<Relay>("draft_exchange", { request });
+    if (owner || isTauri()) return invoke<Relay>("draft_exchange", { request });
     const res = await fetch("/v1/drafts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

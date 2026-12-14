@@ -464,6 +464,7 @@ export default function Vibe({ mobile = false }: { mobile?: boolean }) {
               ) : (
                 <Button
                   key="send"
+                  data-tip="Send|Mod + Enter"
                   variant="primary"
                   onClick={send}
                   disabled={

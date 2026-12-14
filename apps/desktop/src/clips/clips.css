@@ -601,3 +601,13 @@
   opacity: 1;
   color: #d0cad2;
 }
+.clips .dismiss-invite {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+  color: white;
+  background: #151529ab;
+  border-radius: 16px;
+  padding: 7px 12px;
+}

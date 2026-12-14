@@ -210,7 +210,7 @@ export function ComposerEditor(props: Props) {
         <button
           type="button"
           disabled={!!props.session || props.disabled || (source && extended)}
-          title={
+          data-tip={
             source && extended
               ? "Keep extended Markdown in source mode to preserve formatting"
               : undefined

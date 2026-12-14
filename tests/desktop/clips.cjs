@@ -71,6 +71,7 @@ async function test() {
             body: '<div id="room"></div>',
           }),
     );
+    let nativeGuestRequests = 0;
     let exported = false;
     await context.exposeFunction("ipc", (cmd, args) => {
       if (cmd === "caption_check") return;
@@ -92,7 +93,10 @@ async function test() {
         });
       }
       if (cmd === "clip_list") return [];
-      if (cmd === "draft_exchange") return relay(args.request);
+      if (cmd === "draft_exchange") {
+        if (!args.request.owner) nativeGuestRequests++;
+        return relay(args.request);
+      }
       if (cmd === "clip_append")
         return fs.appendFileSync(source, Buffer.from(args));
       if (cmd === "clip_render") {
@@ -133,6 +137,10 @@ async function test() {
       p.on("pageerror", (e) => pageErrors.push(e.message));
       p.setDefaultTimeout(30000);
       await p.goto(link);
+      if (process.env.MDT_NATIVE_GUEST)
+        await p.evaluate(() => {
+          window.isTauri = true;
+        });
       await p.evaluate((simulate) => {
         function demoStream(name) {
           const c = document.createElement("canvas");
@@ -356,6 +364,7 @@ async function test() {
       streams.map((s) => s.codec_name),
       ["h264", "aac"],
     );
+    assert.equal(nativeGuestRequests >= 2, !!process.env.MDT_NATIVE_GUEST);
     await click(guest, "End call");
     await host.getByText("Call ended").waitFor();
     console.log(

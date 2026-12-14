@@ -675,11 +675,30 @@ async fn vibe_export_view(path: PathBuf, code: String) -> CommandResult<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let device = Arc::new(mdt_net::device::DeviceMonitor::default());
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
+        .plugin(tauri_plugin_deep_link::init());
+    builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_mdt_device::init(device.clone()))
         .setup(move |app| {
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                #[cfg(target_os = "linux")]
+                app.deep_link().register_all()?;
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |_| {
+                    if let Some(main) = handle.get_webview_window("main") {
+                        let _ = main.unminimize();
+                        let _ = main.show();
+                        let _ = main.set_focus();
+                    }
+                });
+            }
             let root = std::env::var_os("MDT_PROFILE")
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?);
