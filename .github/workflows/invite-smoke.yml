@@ -33,8 +33,8 @@ jobs:
       - name: Edit a draft in the deployed web client
         run: node tests/desktop/collab.cjs
       - name: Connect two desktop clients over WebRTC using the live relay
-        if: !cancelled() && steps.build.outcome == 'success'
+        if: always() && steps.build.outcome == 'success'
         run: MDT_NATIVE_GUEST=1 node tests/desktop/clips.cjs
       - name: Connect the deployed browser guest over WebRTC
-        if: !cancelled() && steps.build.outcome == 'success'
+        if: always() && steps.build.outcome == 'success'
         run: node tests/desktop/clips.cjs
