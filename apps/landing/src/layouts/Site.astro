@@ -2,7 +2,8 @@
 import '../styles/global.css';
 import { asset } from '../lib/utils';
 interface Props { title?: string; description?: string }
-const {title = 'MDT — Your posts. Your files.', description = 'A social network built on Markdown files. Keep your posts, replies and media on your own device, and share them peer to peer.'} = Astro.props;
+const {title = 'MDT — Social media for humanity', description = 'A social network built on Markdown files. Keep your posts, replies and media on your own device, and share them peer to peer.'} = Astro.props;
+const github = 'https://github.com/crs48/mdt';
 const canonical = new URL(Astro.url.pathname, Astro.site);
 ---
 <!doctype html>
@@ -28,9 +29,10 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <div class="wrap">
       <header class="flex h-16 items-center justify-between border-b">
         <a href={asset('')} aria-label="MDT home" class="brand"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#6266dd"/><path fill="white" transform="translate(4 4) scale(.6667)" d="M2 19V5h4l6 7 6-7h4v14h-4v-8l-6 7-6-7v8z"/></svg> MDT</a>
-        <nav aria-label="Main navigation" class="flex items-center gap-7">
+        <nav aria-label="Main navigation" class="flex items-center gap-4 sm:gap-7">
           <a href={asset('#how-it-works')} class="text-link hidden sm:block">How it works</a>
-          <a href="https://bsky.app/profile/mdt.sh" class="text-link">Bluesky ↗</a>
+          <a href={github} class="text-link">GitHub ↗</a>
+          <a href="https://bsky.app/profile/mdt.sh" class="text-link hidden sm:block">Bluesky ↗</a>
           <a href={asset('#download')} class="text-link !text-foreground">Get MDT <span aria-hidden="true">↓</span></a>
         </nav>
       </header>
@@ -38,7 +40,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
       <footer class="mt-22 flex flex-wrap items-center justify-between gap-6 border-t py-8 text-xs text-muted-foreground">
         <a href={asset('')} class="brand text-foreground" aria-label="MDT home">MDT</a>
         <span>Markdown Tweet. A little more ownership.</span>
-        <div class="flex gap-6"><a href={asset('format/')}>The file format</a><a href={asset('LICENSE.txt')}>MIT license</a><a href="https://bsky.app/profile/mdt.sh">@mdt.sh ↗</a></div>
+        <div class="flex flex-wrap gap-6"><a href={github}>GitHub ↗</a><a href={asset('format/')}>The file format</a><a href={asset('LICENSE.txt')}>MIT license</a><a href="https://bsky.app/profile/mdt.sh">@mdt.sh ↗</a></div>
       </footer>
     </div>
   </body>

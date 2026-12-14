@@ -1,0 +1,44 @@
+---
+const posts = [
+  { name: 'Jo', time: '2m', body: 'Just walked through the square. The whole place smells like jasmine.' },
+  { name: 'Sam', time: '18m', body: 'We need two more hands to get the piano down to the square by six. Anyone close?' },
+  { name: 'Inez', time: '1h', body: 'I wanted the concerts to stop. Then I met the band. We tried an acoustic set at sunset and my kid slept right through it.' },
+];
+const feeds = [
+  { label: 'Latest', rule: 'Newest first, with every post in time order.' },
+  { label: 'Lend a hand', rule: 'Bring nearby requests for help to the top.' },
+  { label: 'Common ground', rule: 'Start with someone who changed their mind and explained why.' },
+];
+---
+<div class="experiment">
+  <div class="choices" role="group" aria-label="Choose an example feed">
+    {feeds.map((feed, i) => <button type="button" aria-pressed={i === 0} data-rule={feed.rule}>{feed.label}</button>)}
+  </div>
+  <p class="rule" aria-live="polite">{feeds[0].rule}</p>
+  <ol>
+    {posts.map(post => <li><b>{post.name}</b> <small>{post.time}</small><p>{post.body}</p></li>)}
+  </ol>
+</div>
+<script>
+  const demo = document.querySelector('.experiment')!;
+  const options = demo.querySelectorAll('button');
+  const posts = Array.from(demo.querySelectorAll('li'));
+  options.forEach((option, i) => option.addEventListener('click', () => {
+    options.forEach(button => button.setAttribute('aria-pressed', String(button === option)));
+    demo.querySelector('.rule')!.textContent = option.dataset.rule!;
+    demo.querySelector('ol')!.replaceChildren(posts[i], ...posts.filter(post => post !== posts[i]));
+  }));
+</script>
+<style>
+  .experiment { background:var(--muted); border:1px solid var(--border); border-radius:14px; padding:clamp(16px,3vw,32px); }
+  .choices { display:flex; flex-wrap:wrap; gap:6px; }
+  button { border:1px solid var(--border); border-radius:6px; padding:8px 13px; font-size:13px; }
+  button:hover { border-color:currentColor; }
+  button[aria-pressed=true] { background:#595ed1; color:white; }
+  .rule { font-size:14px; padding-block:18px; min-height:78px; color:#b3b7fa; }
+  li { border-top:1px solid var(--border); padding-block:16px; font-size:15px; line-height:1.55; }
+  li:last-child { padding-bottom:0; }
+  b { font-size:14px; }
+  small { margin-left:6px; color:var(--muted-foreground); }
+  li p { margin-top:4px; }
+</style>
