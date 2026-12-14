@@ -633,3 +633,45 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
     }
   }
 }
+.vd-feedback h2 {
+  font-size: 18px;
+  letter-spacing: -0.4px;
+  margin: 14px 0 6px;
+}
+.vd-feedback p {
+  color: var(--dim);
+  margin: 6px 0 12px;
+  overflow-wrap: anywhere;
+}
+.vd-feedback pre,
+.vd-feedback textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--background);
+}
+.vd-feedback textarea {
+  height: 148px;
+  margin: 0;
+}
+.vd-feedback > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vd .vd-feedback button.vd-channel {
+  color: var(--glow);
+  padding: 0;
+}
+.vd-feedback label {
+  display: block;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.vd-feedback input {
+  vertical-align: middle;
+  accent-color: var(--glow);
+}

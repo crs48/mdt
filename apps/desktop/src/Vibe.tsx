@@ -53,6 +53,7 @@ import {
 } from "./vibe-client";
 import { feedPrompt, pretty, type Proposal, type Recipe } from "./Morning";
 import type { Post } from "./types";
+import Feedback, { feedbackRequest } from "./Feedback";
 import "./dock.css";
 
 type Crumb = {
@@ -141,6 +142,10 @@ function useHost() {
   return host;
 }
 type Props = {
+  feedback: Pick<
+    React.ComponentProps<typeof Feedback>,
+    "names" | "author" | "openChannel" | "refresh" | "area"
+  >;
   capture: () => Place;
   onVisit: (visit: Visit, restore?: boolean) => void;
   onOpen: (open: boolean) => void;
@@ -158,6 +163,7 @@ type Props = {
   morning: boolean;
 };
 export default function Vibe({
+  feedback,
   capture,
   onVisit,
   onOpen,
@@ -182,8 +188,9 @@ export default function Vibe({
   const [focus, setFocus] = useState(""),
     [hover, setHover] = useState("");
   const [mode, show] = useState<
-    "chat" | "view" | "settings" | "rename" | "delete"
+    "feedback" | "chat" | "view" | "settings" | "rename" | "delete"
   >("chat");
+  const [feedbackNotes, setFeedbackNotes] = useState("");
   const [menu, setMenu] = useState(false),
     [rename, nameInput] = useState("");
   const [error, setError] = useState(""),
@@ -479,6 +486,12 @@ export default function Vibe({
     const q = t.prompt.trim();
     follow.current = true;
     if (!snapshot || !q || t.busy || controllers.current.has(t.id)) return;
+    if (feedbackRequest(q)) {
+      setFeedbackNotes(q);
+      patch(t.id, { prompt: "" });
+      show("feedback");
+      return;
+    }
     const id = t.id,
       job = new AbortController();
     controllers.current.set(id, job);
@@ -793,13 +806,15 @@ export default function Vibe({
             ) : (
               <button className="vd-name" onClick={() => show("chat")}>
                 <ArrowLeft />
-                {mode === "view"
-                  ? "HTML view"
-                  : mode === "settings"
-                    ? "Model settings"
-                    : mode === "rename"
-                      ? "Rename chat"
-                      : "Delete chat"}
+                {mode === "feedback"
+                  ? "MDT feedback"
+                  : mode === "view"
+                    ? "HTML view"
+                    : mode === "settings"
+                      ? "Model settings"
+                      : mode === "rename"
+                        ? "Rename chat"
+                        : "Delete chat"}
               </button>
             )}
             {icon("New chat", <Plus />, () => start())}
@@ -856,6 +871,15 @@ export default function Vibe({
               <button
                 onClick={() => {
                   setMenu(false);
+                  setFeedbackNotes(t.prompt);
+                  show("feedback");
+                }}
+              >
+                <MessagesSquare /> Give feedback
+              </button>
+              <button
+                onClick={() => {
+                  setMenu(false);
                   show("delete");
                 }}
               >
@@ -864,7 +888,18 @@ export default function Vibe({
               </button>
             </div>
           )}
-          {mode === "settings" ? (
+          {mode === "feedback" ? (
+            <Feedback
+              {...feedback}
+              initial={feedbackNotes}
+              provider={config.provider}
+              enabled={!disabled}
+              openChannel={(channel) => {
+                select("");
+                feedback.openChannel(channel);
+              }}
+            />
+          ) : mode === "settings" ? (
             <div className="vd-scroll">
               <details className="vibe-settings" open>
                 <summary>
@@ -1196,6 +1231,14 @@ export default function Vibe({
                             provider +
                             "."}
                     </p>
+                    <button
+                      onClick={() => {
+                        setFeedbackNotes(t.prompt);
+                        show("feedback");
+                      }}
+                    >
+                      Give feedback
+                    </button>
                     {disabled ? (
                       <button onClick={() => show("settings")}>
                         Choose a model
@@ -1330,7 +1373,7 @@ export default function Vibe({
                       !e.nativeEvent.isComposing
                     ) {
                       e.preventDefault();
-                      if (!disabled) void send(t);
+                      if (!disabled || feedbackRequest(t.prompt)) void send(t);
                     }
                   }}
                 />
@@ -1369,7 +1412,8 @@ export default function Vibe({
                         "Send",
                         <ArrowUp />,
                         () => void send(t),
-                        disabled || !t.prompt.trim(),
+                        (disabled && !feedbackRequest(t.prompt)) ||
+                          !t.prompt.trim(),
                       )}
                 </div>
               </div>

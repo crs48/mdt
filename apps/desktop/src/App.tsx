@@ -3070,6 +3070,25 @@ export function App({
           <Vibe
             key={data.author}
             mobile={data.mobile}
+            feedback={{
+              author: data.name || short(data.author),
+              names: [
+                data.name,
+                data.author,
+                ...data.contacts.map((c) => c.name),
+              ],
+              area:
+                (data.mobile ? "Mobile" : "Desktop") +
+                " · " +
+                (morning ? "Morning" : view),
+              refresh: () => void refresh().catch((e) => setError(String(e))),
+              openChannel: (channel) => {
+                setFollowing(false);
+                setSavedOnly(false);
+                setMorning(false);
+                filter("", channel);
+              },
+            }}
             request={chatRequest}
             capture={capture}
             onVisit={showVisit}

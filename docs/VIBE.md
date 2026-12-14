@@ -4,6 +4,14 @@ Open **New AI chat** in the bottom right or from Quick actions. Each conversatio
 
 The selected model receives a separate naming request with the first prompt. Open the title menu to rename the chat, ask the model to refresh its name from recent messages and context labels, open its HTML view, or delete the chat locally. If naming fails, the first few words serve as the title.
 
+## Public feedback
+
+Choose **Give feedback** in a new chat or the chat title menu. Start a message with `/feedback` or “Help me report a bug” to open the same editor. Ordinary chat messages follow the chat context settings below.
+
+**Draft with AI** lets you inspect the cleaned notes before sending them to your selected provider. The request excludes chat history, attached posts, files and library tools. **Review post** works without a model. Check both previews for details the automatic filters missed, including names, locations and identifying circumstances. Leave security vulnerabilities and secrets out of public reports.
+
+**Publish publicly** signs the reviewed text with your regular MDT identity. It includes the app version, desktop or mobile, and the general screen. Anyone can use the public tag `#mdt.sh/o/feedback`. Select the tag in the editor to browse locally available reports. The usual MDT sync and replication rules apply. A post does not guarantee delivery to a maintainer.
+
 ## Context
 
 A new chat captures its starting page. The feed chip includes excerpts from up to five posts. The selected post has a separate chip. Morning rules enable feed editing. Remove a chip with **×** to omit it from future requests. The paperclip replaces page context with the current page. Removing a chip cannot retract data already sent or remove references from earlier replies. For a clean conversation, start a new chat and remove the chips before sending.
