@@ -18,6 +18,8 @@ History is local to this profile. The workspace has a 64 MiB safety limit. A fai
 
 Choose **Draft a post** in a new chat or **Ask Vibe** in the individual editor. In a conversation, the sparkle beside **Reply** opens both the reply editor and a new writing chat for that message. Nothing goes to the model until you send. Edit the prefilled prompt to change how much of an existing draft to send. It starts with up to 8,800 characters of the draft.
 
+Replies open directly below the selected message in the conversation or reading pane. Cancel a reply to keep its draft for this session. When quoting, your words appear above the original in both Write and Preview. The counter tracks the 1,800-character text cutoff for each post. Longer text can still be published and expanded using **Show more**. Media has a separate collapse rule.
+
 The removable **Thread** chip includes the target and up to seven available ancestors in reading order, with at most 2,000 characters of text per post. Private imports follow your data settings. Thread excerpts are held in memory for that chat. Removing the chip stops further attachment but earlier answers may still mention those posts.
 
 The suggestion row sits directly above the message box. Tap a prompt to send its exact text immediately. Scroll sideways for more suggestions or type your own message. The row hides while you type. Vibe can offer several drafts. Choose **Use option 1** or **Use option 2** to preview a particular version.
@@ -54,7 +56,7 @@ Click a chat avatar to resume its feed. Hovering only previews the conversation.
 
 ## Model settings
 
-Open the selector beneath the prompt. Codex reads visible model IDs and their supported reasoning efforts from the installed CLI’s local catalog. Select an ID and effort, then **Save settings**. If the catalog is unavailable, enter the exact ID manually. Claude Code accepts a typed ID and an optional effort. Provider defaults omit the override. Settings apply across chats and switching providers resets the model and effort.
+Open the selector beneath the prompt. Codex reads visible model IDs and their supported reasoning efforts from the installed CLI’s local catalog. Type part of the ID to filter the model list, then select a match or enter a custom ID. Search the reasoning levels and choose **Save settings**. If the catalog is unavailable, enter the exact ID manually. Claude Code accepts a typed ID and an optional effort. Provider defaults omit the override. Settings apply across chats and switching providers resets the model and effort.
 
 Choose an OpenAI-compatible local endpoint, discover installed models, and select a chat model. Ollama commonly uses `http://127.0.0.1:11434/v1`; LM Studio commonly uses port 1234. Loopback HTTP(S) is the default; an explicit local-network setting also permits private IPs. Redirects and proxies are disabled, and response/context sizes are bounded. Model servers with required API keys are not supported yet. Tool support varies by model; select Chat only for models without function calling.
 

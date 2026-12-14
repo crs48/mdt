@@ -99,6 +99,8 @@ fn thread_is_atomic_ordered_and_retryable() {
     assert!(related().contains(&repost));
     assert!(related().contains(&posts[1]));
     assert!(related().contains(&posts[2]));
+    let nested = s.conversation(&[posts[2].id.clone()], true).unwrap();
+    assert!(nested.contains(&posts[0]) && nested.contains(&posts[1]));
     assert_eq!(
         s.reactions(std::slice::from_ref(root)).unwrap()[root].replies,
         1

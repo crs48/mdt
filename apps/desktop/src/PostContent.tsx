@@ -9,6 +9,22 @@ const Markdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
 );
 
+export const ARTICLE_THRESHOLD = 1800;
+export function TextBudget({ text }: { text: string }) {
+  const remaining = ARTICLE_THRESHOLD - strip(text).length;
+  return (
+    <span
+      className="text-budget"
+      data-over={remaining < 0}
+      data-tip="Feed previews shorten text over 1,800 characters. Media can collapse separately."
+    >
+      {remaining < 0
+        ? `${-remaining} over · shortened in feed`
+        : `${remaining} chars before “Show more”`}
+    </span>
+  );
+}
+
 /** Keep long articles inexpensive to browse; render the complete Markdown on demand. */
 export function PostContent({
   body: original,
@@ -31,7 +47,7 @@ export function PostContent({
     body = strip(raw);
   const [expanded, setExpanded] = useState(full);
 
-  const long = body.length > 1800;
+  const long = body.length > ARTICLE_THRESHOLD;
   const preview = body.slice(0, 1200);
   const boundary = preview.lastIndexOf("\n\n");
   const shown =
@@ -66,7 +82,7 @@ export function PostContent({
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? "Show less" : "Read full article"}
+          {expanded ? "Show less" : "Show more"}
         </Button>
       ) : null}
     </div>

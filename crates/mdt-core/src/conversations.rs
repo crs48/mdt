@@ -105,18 +105,22 @@ impl Store {
         let db = self.connection()?;
         let visible = crate::store::VISIBLE;
         let sql = if related {
-            // Follow a bounded series of continuations by the original signer, even
-            // when a different feed page contains the rest of the thread.
+            // Include the visible ancestor path and replies across authors and feed pages.
+            // Keep the existing fetch budget and stop at inaccessible parents.
             format!(
-                "WITH RECURSIVE chain(id,author) AS (
+                "WITH RECURSIVE ancestors(id,parent) AS (
+                SELECT p.id,json_extract(p.data,'$.metadata.reply_to') FROM posts p WHERE p.id=?1 AND {visible}
+                UNION SELECT p.id,json_extract(p.data,'$.metadata.reply_to') FROM ancestors a JOIN posts p ON p.id=a.parent
+                WHERE {visible} LIMIT 100
+            ), chain(id,author) AS (
                 SELECT p.id,p.author FROM posts p WHERE p.id=?1 AND {visible}
                 UNION SELECT p.id,p.author FROM chain c JOIN posts p
-                ON json_extract(p.data,'$.metadata.reply_to')=c.id AND p.author=c.author
-                WHERE {visible} LIMIT 25
+                ON json_extract(p.data,'$.metadata.reply_to')=c.id
+                WHERE {visible} LIMIT 125
             )
             SELECT p.data FROM posts p WHERE (
                 p.id IN (SELECT id FROM chain)
-                OR json_extract(p.data,'$.metadata.reply_to')=?1
+                OR p.id IN (SELECT id FROM ancestors)
                 OR json_extract(p.data,'$.body')='[Bookmark](mdt://post/'||?1||')'
                 OR substr(json_extract(p.data,'$.body'),1,85)='[Repost](mdt://post/'||?1||')'
                 OR substr(json_extract(p.data,'$.body'),1,84)='[Quote](mdt://post/'||?1||')'
@@ -124,7 +128,7 @@ impl Store {
                   SELECT '[Like](mdt://post/'||id||'/'||substr(author,1,2) FROM chain WHERE id=?1
                 )
             ) AND {visible}
-            ORDER BY p.id IN (SELECT id FROM chain) DESC,p.created DESC,p.id DESC LIMIT 125"
+            ORDER BY p.id IN (SELECT id FROM ancestors) DESC,p.id IN (SELECT id FROM chain) DESC,p.created DESC,p.id DESC LIMIT 125"
             )
         } else {
             format!(

@@ -1633,3 +1633,93 @@ button.byline,
     min-height: 27px;
   }
 }
+.conversation .message > .composer {
+  grid-column: 1 / -1;
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--input);
+  border-radius: 14px;
+  background: var(--card);
+  margin: 0 0 8px;
+  overflow: hidden;
+}
+.message > .composer .reply-label {
+  text-decoration: none;
+  cursor: default;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  margin: 0;
+}
+.message > .composer .reply-label button {
+  margin-left: auto;
+  font-size: 12px;
+}
+.message > .composer :is(textarea, .preview) {
+  min-height: 96px;
+}
+.message > .composer .rich-editor {
+  min-width: 0;
+}
+.composer .reference.quote {
+  margin: 6px 16px 16px;
+}
+.composer .reference.quote button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.composer .text-budget {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.composer .text-budget[data-over="true"] {
+  color: #d79d50;
+}
+.composer .composer-footer {
+  flex-wrap: wrap;
+}
+.message > .composer .composer-footer .draft-status {
+  display: none;
+}
+.message > .composer .composer-footer .primary {
+  margin-left: auto;
+}
+
+.message > .composer .reply-label strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.message > .composer .reply-label button {
+  flex: none;
+}
+.composer[data-quote] .preview {
+  min-height: 0;
+  padding-bottom: 4px;
+}
+@media (max-width: 560px) {
+  .conversation .message > .composer {
+    margin-inline: -8px;
+  }
+  .composer .text-budget {
+    order: 3;
+    width: 100%;
+    text-align: right;
+  }
+}
+
+/* Keep the footer above the floating chat stack on short or narrow screens. */
+.sheet:has(.composer) {
+  margin-top: min(5dvh, 44px);
+  max-height: calc(95dvh - 80px - env(safe-area-inset-bottom));
+}
+.reader-body:has(.composer) {
+  padding-bottom: 80px;
+}
+.reader-body .composer {
+  scroll-margin-bottom: 80px;
+}
