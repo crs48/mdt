@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, CornerDownRight, Reply, X } from "lucide-react";
+import { ArrowLeft, CornerDownRight, Reply, Sparkles, X } from "lucide-react";
 
 import { Button } from "./components/ui";
 import { Reactions, RichPost, type Tools } from "./Social";
@@ -123,6 +123,7 @@ export function Conversation({
   post,
   posts,
   reply,
+  replyWithAI,
   open,
 }: {
   tools: Tools;
@@ -130,6 +131,7 @@ export function Conversation({
   post: Post;
   posts: Post[];
   reply: (id: string) => void;
+  replyWithAI: (post: Post) => void;
   open: (p: Post) => void;
 }) {
   const parent = posts.find((p) => p.id === post.metadata.reply_to);
@@ -275,6 +277,14 @@ export function Conversation({
                 >
                   <Reply />
                   Reply{p === post && <kbd>R</kbd>}
+                </Button>
+                <Button
+                  variant="ghost"
+                  aria-label={"Reply with Vibe to " + p.metadata.name}
+                  data-tip="Reply with Vibe"
+                  onClick={() => replyWithAI(p)}
+                >
+                  <Sparkles />
                 </Button>
                 <Reactions post={p} tools={tools} />
                 {p !== post && children > 0 && (

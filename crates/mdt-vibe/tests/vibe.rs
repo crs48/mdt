@@ -42,6 +42,7 @@ fn toml_migration_preserves_model_configuration_chat_and_generated_code() {
         chats: vec![],
         code: "<script>\nconst x = '\"\"\"';\n</script>\r\n世界".into(),
         messages: vec![Message {
+            attribution: None,
             role: "user".into(),
             content: "Show my **posts**\n+++\n---\n".into(),
         }],
@@ -221,11 +222,21 @@ fn conversations_survive_restart_and_reject_duplicate_ids() {
             name: format!("Chat {id}"),
             code: String::new(),
             messages: vec![Message {
+                attribution: None,
                 role: "user".into(),
                 content: id.into(),
             }],
         });
     }
+    old.chats[0].messages.push(Message {
+        role: "assistant".into(),
+        content: "A draft".into(),
+        attribution: Some(mdt_vibe::runtime::Attribution {
+            provider: "claude".into(),
+            model: Some("model-version".into()),
+            reported: true,
+        }),
+    });
     vibe.save_workspace(old.clone()).unwrap();
     old.chats[1].id = "one".into();
     assert!(vibe.save_workspace(old).is_err());
@@ -238,4 +249,7 @@ fn conversations_survive_restart_and_reject_duplicate_ids() {
         .chats;
     assert_eq!(chats[1].name, "Chat two");
     assert_eq!(chats[0].messages[0].content, "one");
+    let saved = chats[0].messages[1].attribution.as_ref().unwrap();
+    assert!(saved.reported);
+    assert_eq!(saved.model.as_deref(), Some("model-version"));
 }

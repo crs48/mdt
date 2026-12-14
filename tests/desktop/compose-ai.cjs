@@ -1,0 +1,97 @@
+const workspace = require("./workspace.cjs");
+const assert = require("node:assert/strict");
+workspace(async (_, p) => {
+  await p.addInitScript(() => {
+    const api = window.__TAURI_INTERNALS__,
+      invoke = api.invoke;
+    window.ai = [];
+    api.invoke = async (cmd, args) => {
+      if (cmd === "vibe_snapshot")
+        return {
+          config: {
+            provider: "claude",
+            model: "alias",
+            include_private: false,
+          },
+          workspace: { messages: [], code: "", chats: [] },
+        };
+      if (cmd === "vibe_configure" || cmd === "vibe_save_workspace") return;
+      if (cmd === "vibe_cli_chat") {
+        const q = args.messages.at(-1).content;
+        if (q.startsWith("Give this conversation")) return "Walk";
+        window.ai.push(args);
+        return {
+          text:
+            window.ai.length === 1 ? "Count me in." : "A walk sounds great.",
+          attribution: {
+            provider: "claude",
+            reported: true,
+            model: "claude-test-" + window.ai.length,
+          },
+        };
+      }
+      return invoke(cmd, args);
+    };
+  });
+  await p.goto("https://mdt.test/");
+  const button = (name) => p.getByRole("button", { name, exact: true });
+  const click = (name) => button(name).click();
+  const chat = p.getByLabel("Message to AI");
+  const send = async (text) => {
+    await chat.fill(text);
+    await chat.press("Enter");
+  };
+  const editor = p.locator(".composer textarea").first();
+  await p.locator("[aria-label=Conversation]").first().click();
+  await p.locator(".message .inline-reply").nth(1).click();
+  await editor.fill("My own words");
+  await editor.press("Escape");
+  await click("Reply with Vibe to Noa Rivera");
+  await chat.waitFor();
+  assert.match(await chat.inputValue(), /My own words/);
+  await send("Say yes. me@example.com");
+  await button("Use in reply").waitFor();
+  const req = await p.evaluate(() => window.ai[0]);
+  assert.equal(req.library, false);
+  assert.match(req.messages[0].content, /invitation to take a walk/);
+  assert.match(req.messages[0].content, /close the app/);
+  assert.doesNotMatch(req.messages[0].content, /ferry across/);
+  await send("More specific");
+  await button("Use in reply").nth(1).click();
+  const credit = p.getByLabel(/Credit Claude/);
+  assert.equal(await credit.isChecked(), false);
+  await credit.check();
+  await p.getByLabel("Include chat history").check();
+  const preview = await p.locator(".vd-post pre").innerText();
+  assert.match(preview, /My own words/);
+  assert.match(preview, /claude-test-2/);
+  assert.match(preview, /Me: Say yes/);
+  assert.match(preview, /Vibe: Count me in/);
+  assert.doesNotMatch(
+    preview,
+    /example|close the app|invitation|Attached context|claude-test-1/,
+  );
+  await p.getByLabel(/Replace current draft/).check();
+  await click("Continue in editor");
+  assert.doesNotMatch(await editor.inputValue(), /My own words/);
+  assert.match(await editor.inputValue(), /A walk sounds great/);
+  assert.equal(await p.evaluate(() => window.requests?.length ?? 0), 0);
+  await editor.press("Control+Enter");
+  await p.locator(".conversation").waitFor();
+  const published = await p.evaluate(() => window.requests[0]);
+  assert.ok(published.replyTo);
+  assert.match(published.body, /claude-test-2/);
+  await p.keyboard.press("Escape");
+  await p.waitForSelector("dialog.sheet", { state: "detached" });
+  await click("New AI chat");
+  await click("Draft a post");
+  await send("Post about walking");
+  await click("Use as post");
+  await click("Continue in editor");
+  await editor.waitFor();
+  assert.equal(await editor.inputValue(), "A walk sounds great.");
+  assert.equal(await p.evaluate(() => window.requests.length), 1);
+  console.log(
+    "Nested reply, chat privacy, model attribution and standalone post passed",
+  );
+});

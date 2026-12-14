@@ -669,6 +669,7 @@ async fn morning_chat(
         .vibe
         .cli_chat(&id, messages, serde_json::Value::Null)
         .await
+        .map(|reply| reply.text)
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -703,7 +704,7 @@ async fn vibe_cli_chat(
     state: State<'_, AppState>,
     id: String,
     messages: Vec<Message>,
-) -> CommandResult<String> {
+) -> CommandResult<mdt_vibe::runtime::ChatReply> {
     if !library.unwrap_or(false) {
         return state
             .vibe

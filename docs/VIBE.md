@@ -4,6 +4,19 @@ Open **New AI chat** in the bottom right or from Quick actions. Each conversatio
 
 The selected model receives a separate naming request with the first prompt. Open the title menu to rename the chat, ask the model to refresh its name from recent messages and context labels, open its HTML view, or delete the chat locally. If naming fails, the first few words serve as the title.
 
+## Writing posts and replies
+
+Choose **Draft a post** in a new chat or **Ask Vibe** in the individual editor. In a conversation, the sparkle beside **Reply** opens both the reply editor and a new writing chat for that message. Nothing goes to the model until you send. Edit the prefilled prompt to change how much of an existing draft to send. It starts with up to 8,800 characters of the draft.
+
+The removable **Thread** chip includes the target and up to seven available ancestors in reading order, with at most 2,000 characters of text per post. Private imports follow your data settings. Thread excerpts are held in memory for that chat. Removing the chip stops further attachment but earlier answers may still mention those posts.
+
+Refine the wording in chat. Choose **Use as post** or **Use in reply** on the response you prefer. Edit it, then choose **Continue in editor**. Existing text stays in place unless you choose to replace it. You control publication, audience and cross-posting in the normal composer.
+
+Two independent options add visible Markdown to your draft. Both start off.
+
+- **Credit** names the provider and model for the selected answer when available. A requested model may be an alias. If the provider supplies no ID and none was configured, Vibe says the ID is unavailable. The credit is editable, not a verified signature from the model.
+- **Include chat history** adds an editable excerpt of up to 30 preceding visible messages used for the answer. The excerpt leaves out hidden instructions, attachments, tool results and later messages. Review the text for sensitive details before sharing. Redaction is approximate.
+
 ## Public feedback
 
 Choose **Give feedback** in a new chat or the chat title menu. Start a message with `/feedback` or “Help me report a bug” to open the same editor. Ordinary chat messages follow the chat context settings below.

@@ -12,7 +12,7 @@ export function feedbackRequest(text: string) {
 }
 
 // Best effort only. Both destinations require a separate, visible review.
-function scrub(text: string, names: string[]) {
+export function scrub(text: string, names: string[]) {
   let result = text
     .normalize("NFKC")
     .replace(/[\p{Cf}\u0000-\u0008\u000b-\u001f]/gu, "")

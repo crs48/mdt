@@ -49,20 +49,24 @@ import {
   type Config,
   type Conversation,
   type Message,
+  type Attribution,
   type Snapshot,
 } from "./vibe-client";
 import { feedPrompt, pretty, type Proposal, type Recipe } from "./Morning";
 import type { Post } from "./types";
+import PostFromChat, { type Writing } from "./PostFromChat";
 import Feedback, { feedbackRequest } from "./Feedback";
 import "./dock.css";
 
 type Crumb = {
   count?: number;
-  kind: "page" | "post" | "rules" | "library";
+  thread?: Post[];
+  kind: "thread" | "page" | "post" | "rules" | "library";
   label: string;
   ids?: string[];
 };
 type Session = Conversation & {
+  target?: string | null;
   context: Crumb[];
   prompt: string;
   busy?: boolean;
@@ -155,7 +159,11 @@ type Props = {
   available: Post[];
   reviewing: boolean;
   mobile: boolean;
-  request?: { morning: boolean };
+  writing: Writing;
+  request?: {
+    morning: boolean;
+    writing?: { target: string | null; thread: Post[]; draft: string };
+  };
   onProposal: (p: Proposal) => void;
   page: string;
   selected?: Post;
@@ -174,6 +182,7 @@ export default function Vibe({
   clearSearch,
   mobile,
   request,
+  writing,
   onProposal,
   page,
   selected,
@@ -188,8 +197,9 @@ export default function Vibe({
   const [focus, setFocus] = useState(""),
     [hover, setHover] = useState("");
   const [mode, show] = useState<
-    "feedback" | "chat" | "view" | "settings" | "rename" | "delete"
+    "post" | "feedback" | "chat" | "view" | "settings" | "rename" | "delete"
   >("chat");
+  const [postIndex, choosePost] = useState(0);
   const [feedbackNotes, setFeedbackNotes] = useState("");
   const [menu, setMenu] = useState(false),
     [rename, nameInput] = useState("");
@@ -292,10 +302,40 @@ export default function Vibe({
     else if (visit?.working && visit.id === focus)
       onVisit({ ...visit, working: false });
   }
-  function start(rules = morning) {
+  function start(
+    rules = morning,
+    draft?: NonNullable<Props["request"]>["writing"],
+  ) {
     if (sessions.length >= 24) {
       select(sessions.at(-1)!.id);
       setError("Delete a chat to make room for a new one.");
+      return;
+    }
+    if (draft) {
+      const thread =
+        draft.thread.at(-1) && allowed(draft.thread.at(-1)!)
+          ? draft.thread.filter(allowed)
+          : [];
+      const t = fresh(
+        thread.length
+          ? [{ kind: "thread", thread, label: "Thread", count: thread.length }]
+          : [],
+      );
+      t.target = draft.target;
+      if (draft.thread.length && !thread.length)
+        t.error =
+          "The selected post is outside your AI data settings. Its text is excluded.";
+      if (draft.draft.length > 8800)
+        t.error =
+          "Only the first 8,800 characters of your draft are in this prompt.";
+      t.prompt = draft.draft
+        ? "Help me refine this " +
+          (draft.target ? "reply" : "post") +
+          ". Return only the draft.\n\n" +
+          draft.draft.slice(0, 8800)
+        : "";
+      setSessions((list) => [...list, t]);
+      select(t.id);
       return;
     }
     const t = fresh(context(rules));
@@ -367,7 +407,7 @@ export default function Vibe({
   useEffect(() => {
     if (snapshot && request && request !== handled.current) {
       handled.current = request;
-      start(request.morning);
+      start(request.morning, request.writing);
     }
   }, [request, snapshot]);
   useEffect(() => {
@@ -388,7 +428,9 @@ export default function Vibe({
                 : undefined,
               sample: context.find((c) => c.kind === "page")?.ids,
               postId: context.find((c) => c.kind === "post")?.ids?.[0],
-              scope: context.map((c) => c.kind).filter((k) => k !== "library"),
+              scope: context
+                .map((c) => c.kind)
+                .filter((k) => k !== "library" && k !== "thread"),
             })
           : "",
         id,
@@ -447,7 +489,7 @@ export default function Vibe({
       JSON.stringify({
         conversation: t.messages
           .slice(-6)
-          .map((m) => ({ ...m, content: m.content.slice(0, 1200) })),
+          .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) })),
         context: t.context.map((c) => c.label),
       });
     try {
@@ -497,9 +539,10 @@ export default function Vibe({
     controllers.current.set(id, job);
     const user: Message = { role: "user", content: q };
     const history = [...t.messages, user].slice(-79);
+    let attribution: Attribution | undefined;
     const append = (content: string): Message[] => [
       ...history,
-      { role: "assistant", content },
+      { role: "assistant", content, attribution },
     ];
     const naming = !t.messages.length && !t.manual;
     patch(id, {
@@ -540,6 +583,12 @@ export default function Vibe({
       const base = canEdit ? await invoke<Recipe>("morning_recipe") : undefined;
       if (job.signal.aborted) return;
       const data = t.context.flatMap((c) => {
+        if (c.kind === "thread")
+          return [
+            JSON.stringify({
+              thread: c.thread?.filter(allowed).map((p) => excerpt(p, 2000)),
+            }),
+          ];
         const matches = (c.ids ?? []).flatMap((id) => {
           const post =
             selected?.id === id
@@ -564,6 +613,15 @@ export default function Vibe({
         return [];
       });
       const content = [
+        t.target !== undefined
+          ? "Help compose a Markdown " +
+            (t.target?.startsWith("quote:")
+              ? "quote post"
+              : t.target
+                ? "reply to the last post in the attached thread"
+                : "post") +
+            ". Follow the writer’s direction. Return only the draft unless asked to discuss. Do not include unrelated private details or attribution."
+          : "",
         canFind ? searchInstruction(original.search) : "",
         base
           ? feedPrompt({
@@ -619,6 +677,9 @@ export default function Vibe({
           if (!job.signal.aborted) patch(id, { code });
         },
         t.context.some((c) => c.kind === "library"),
+        (credit) => {
+          attribution = credit;
+        },
       );
       if (job.signal.aborted) return;
       const draft =
@@ -806,15 +867,17 @@ export default function Vibe({
             ) : (
               <button className="vd-name" onClick={() => show("chat")}>
                 <ArrowLeft />
-                {mode === "feedback"
-                  ? "MDT feedback"
-                  : mode === "view"
-                    ? "HTML view"
-                    : mode === "settings"
-                      ? "Model settings"
-                      : mode === "rename"
-                        ? "Rename chat"
-                        : "Delete chat"}
+                {mode === "post"
+                  ? "Review draft"
+                  : mode === "feedback"
+                    ? "MDT feedback"
+                    : mode === "view"
+                      ? "HTML view"
+                      : mode === "settings"
+                        ? "Model settings"
+                        : mode === "rename"
+                          ? "Rename chat"
+                          : "Delete chat"}
               </button>
             )}
             {icon("New chat", <Plus />, () => start())}
@@ -888,7 +951,16 @@ export default function Vibe({
               </button>
             </div>
           )}
-          {mode === "feedback" ? (
+          {mode === "post" ? (
+            <PostFromChat
+              messages={t.messages}
+              index={postIndex}
+              names={feedback.names}
+              writing={writing}
+              target={t.target}
+              close={() => select("")}
+            />
+          ) : mode === "feedback" ? (
             <Feedback
               {...feedback}
               initial={feedbackNotes}
@@ -1219,7 +1291,13 @@ export default function Vibe({
                 {!t.messages.length ? (
                   <div className="vd-welcome">
                     <Sparkles />
-                    <h2>What’s on your mind?</h2>
+                    <h2>
+                      {t.target !== undefined
+                        ? t.target
+                          ? "What do you want to say back?"
+                          : "What do you want to write?"
+                        : "What’s on your mind?"}
+                    </h2>
                     <p>
                       {disabled
                         ? "Choose a model to get started."
@@ -1231,19 +1309,46 @@ export default function Vibe({
                             provider +
                             "."}
                     </p>
-                    <button
-                      onClick={() => {
-                        setFeedbackNotes(t.prompt);
-                        show("feedback");
-                      }}
-                    >
-                      Give feedback
-                    </button>
+                    {t.target === undefined && (
+                      <button
+                        onClick={() => {
+                          patch(t.id, {
+                            prompt:
+                              "Draft a Markdown post about … Return only the post.",
+                          });
+                          requestAnimationFrame(() => {
+                            const field = input.current;
+                            if (!field) return;
+                            field.focus();
+                            const at = field.value.indexOf("…");
+                            if (at >= 0) field.setSelectionRange(at, at + 1);
+                          });
+                        }}
+                      >
+                        Draft a post
+                      </button>
+                    )}
+                    {t.target !== undefined && (
+                      <p>
+                        Describe your idea or paste rough notes. You can refine
+                        the result here before moving it to the editor.
+                      </p>
+                    )}
+                    {t.target === undefined && (
+                      <button
+                        onClick={() => {
+                          setFeedbackNotes(t.prompt);
+                          show("feedback");
+                        }}
+                      >
+                        Give feedback
+                      </button>
+                    )}
                     {disabled ? (
                       <button onClick={() => show("settings")}>
                         Choose a model
                       </button>
-                    ) : (
+                    ) : t.target !== undefined ? null : (
                       <>
                         {t.context.some(
                           (c) => c.kind === "page" && c.count,
@@ -1336,6 +1441,20 @@ export default function Vibe({
                           {m.content || "Thinking…"}
                         </Markdown>
                       )}
+                      {m.role === "assistant" && m.content && !t.busy && (
+                        <button
+                          onClick={() => {
+                            choosePost(i);
+                            show("post");
+                          }}
+                        >
+                          {writing.target?.startsWith("quote:")
+                            ? "Use in quote"
+                            : writing.target
+                              ? "Use in reply"
+                              : "Use as post"}
+                        </button>
+                      )}
                     </article>
                   ))
                 )}
@@ -1363,7 +1482,9 @@ export default function Vibe({
                   placeholder={
                     t.context.some((c) => c.kind === "rules")
                       ? "How should Morning change?"
-                      : "Ask Vibe anything…"
+                      : t.target !== undefined
+                        ? "Share your rough thoughts…"
+                        : "Ask Vibe anything…"
                   }
                   onChange={(e) => patch(t.id, { prompt: e.target.value })}
                   onKeyDown={(e) => {

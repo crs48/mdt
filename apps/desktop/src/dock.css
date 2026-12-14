@@ -675,3 +675,14 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
   vertical-align: middle;
   accent-color: var(--glow);
 }
+.vd-post details {
+  margin: 12px 0;
+}
+.vd-post summary {
+  cursor: pointer;
+  color: var(--dim);
+}
+.vd-post pre {
+  max-height: 220px;
+  overflow: auto;
+}

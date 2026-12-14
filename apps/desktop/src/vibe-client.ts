@@ -11,7 +11,16 @@ export type Config = {
   include_private: boolean;
   tools: boolean;
 };
-export type Message = { role: "user" | "assistant"; content: string };
+export type Attribution = {
+  provider: string;
+  model?: string | null;
+  reported: boolean;
+};
+export type Message = {
+  attribution?: Attribution;
+  role: "user" | "assistant";
+  content: string;
+};
 export type Conversation = {
   location?: string;
   id: string;
@@ -106,8 +115,15 @@ export async function chat(
   onActivity: (text: string) => void,
   onView: (html: string) => void,
   library = false,
+  onAttribution?: (credit: Attribution) => void,
 ) {
   const { config } = snapshot;
+  messages = messages.map(({ role, content }) => ({ role, content }));
+  const requested = {
+    provider: config.provider,
+    model: config.model,
+    reported: false,
+  };
   if (config.provider !== "local") {
     const id = crypto.randomUUID();
     const cancel = () => {
@@ -115,13 +131,19 @@ export async function chat(
     };
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      const answer = await invoke<string>("vibe_cli_chat", {
+      const reply = await invoke<
+        string | { text: string; attribution: Attribution }
+      >("vibe_cli_chat", {
         id,
         messages,
         library,
       });
       if (signal.aborted)
         throw new DOMException("Generation stopped", "AbortError");
+      const answer = typeof reply === "string" ? reply : reply.text;
+      onAttribution?.(
+        typeof reply === "string" ? requested : reply.attribution,
+      );
       onText(answer);
       return answer;
     } finally {
@@ -193,6 +215,12 @@ export async function chat(
   }
   if (signal.aborted)
     throw new DOMException("Generation stopped", "AbortError");
+  const model = (await result.response).modelId;
+  onAttribution?.(
+    model && model !== config.model
+      ? { provider: "local", model, reported: true }
+      : requested,
+  );
   return answer;
 }
 export function extractView(text: string): string | undefined {

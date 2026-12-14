@@ -218,7 +218,10 @@ export function App({
   const [compareSaved, compare] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [appliedDraft, setAppliedDraft] = useState<Proposal>();
-  const [chatRequest, openChat] = useState<{ morning: boolean }>();
+  const [chatRequest, openChat] = useState<{
+    morning: boolean;
+    writing?: { target: string | null; thread: Post[]; draft: string };
+  }>();
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [destinations, setDestinations] = useState<string[]>([]);
@@ -925,6 +928,25 @@ export function App({
     setReplyTo(next);
   }
   const replyOrigin = useRef<Post | undefined>(undefined);
+  function replyWithAI(post: Post) {
+    if (pendingAction.current || !data || composing) return;
+    compose(post.id);
+    askVibe(post, post.id, drafts.current.get(post.id)?.body ?? "");
+  }
+  function askVibe(origin = source, target = replyTo, draft = body) {
+    const thread: Post[] = [];
+    let post = origin;
+    while (post && thread.length < 8 && !thread.includes(post)) {
+      thread.unshift(post);
+      post = post.metadata.reply_to
+        ? postIndex.get(post.metadata.reply_to)
+        : undefined;
+    }
+    openChat({
+      morning: false,
+      writing: { target, thread, draft },
+    });
+  }
   function compose(reply: string | null = null) {
     if (pendingAction.current || !data || composing) return;
     replyOrigin.current = peek;
@@ -2113,6 +2135,7 @@ export function App({
                       post={peek}
                       posts={threadPosts}
                       reply={compose}
+                      replyWithAI={replyWithAI}
                     />
                   ) : (
                     <section
@@ -2225,6 +2248,16 @@ export function App({
                             <TabsTab value="write">Write</TabsTab>
                             <TabsTab value="preview">Preview</TabsTab>
                           </TabsList>
+                          {!live && !preview && (
+                            <Button
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => askVibe()}
+                            >
+                              <MessagesSquare size={14} />
+                              Ask Vibe
+                            </Button>
+                          )}
                           {preview && body.trim() && (
                             <Button
                               className="copy-text"
@@ -3058,6 +3091,7 @@ export function App({
                 phrase={peek ? "" : criteria.phrase}
                 open={drillInto}
                 reply={compose}
+                replyWithAI={replyWithAI}
               />
             </div>
           ) : (
@@ -3087,6 +3121,28 @@ export function App({
                 setSavedOnly(false);
                 setMorning(false);
                 filter("", channel);
+              },
+            }}
+            writing={{
+              target: composing ? replyTo : null,
+              current: body,
+              blocked: !!(
+                live ||
+                busy ||
+                peek ||
+                (!composing &&
+                  (replyTo ||
+                    attachments.length ||
+                    parts.length ||
+                    destinations.length ||
+                    circleId))
+              ),
+              insert: (text) => {
+                if (!composing) compose();
+                setBody(text);
+                setPreview(false);
+                setValidated("");
+                requestAnimationFrame(focusWriting);
               },
             }}
             request={chatRequest}

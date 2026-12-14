@@ -62,6 +62,38 @@ pub struct Conversation {
 pub struct Message {
     pub role: String,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<Attribution>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Attribution {
+    pub provider: String,
+    pub model: Option<String>,
+    pub reported: bool,
+}
+
+#[derive(Serialize)]
+pub struct ChatReply {
+    pub text: String,
+    pub attribution: Attribution,
+}
+
+// Only accept model identifiers from provider metadata, never generated prose.
+fn reported_model(event: &Value) -> Option<&str> {
+    let usage = event["modelUsage"].as_object();
+    event["model"]
+        .as_str()
+        .or_else(|| event["item"]["model"].as_str())
+        .or_else(|| {
+            usage
+                .filter(|m| m.len() == 1)?
+                .keys()
+                .next()
+                .map(String::as_str)
+        })
+        .filter(|id| !id.is_empty() && id.len() <= 256)
 }
 #[derive(Serialize)]
 pub struct Snapshot {
@@ -377,7 +409,7 @@ impl Vibe {
         id: &str,
         messages: Vec<Message>,
         context: Value,
-    ) -> Result<String> {
+    ) -> Result<ChatReply> {
         let config = self.snapshot()?.config;
         ensure!(
             matches!(config.provider.as_str(), "claude" | "codex"),
@@ -460,7 +492,9 @@ impl Vibe {
                         ..Config::default()
                     }
                 };
-                self.cli_prompt(id, selected, prompt, true).await
+                self.cli_prompt(id, selected, prompt, true)
+                    .await
+                    .map(|r| r.text)
             }
             _ => bail!("Unknown notes provider"),
         }
@@ -472,7 +506,7 @@ impl Vibe {
         config: Config,
         prompt: String,
         final_only: bool,
-    ) -> Result<String> {
+    ) -> Result<ChatReply> {
         let executable = if config.cli_path.is_empty() {
             cli_path(&config.provider)
                 .context("Install the provider CLI or configure its absolute path")?
@@ -569,6 +603,7 @@ impl Vibe {
             let mut reader = BufReader::new(stdout);
             let mut total = 0;
             let mut answer = String::new();
+            let mut model = None;
             loop {
                 let mut line = Vec::new();
                 let count = (&mut reader)
@@ -584,6 +619,9 @@ impl Vibe {
                     "Model CLI output exceeds limit"
                 );
                 if let Ok(value) = serde_json::from_slice::<Value>(&line) {
+                    if let Some(id) = reported_model(&value) {
+                        model = Some(id.to_owned());
+                    }
                     if config.provider == "claude" {
                         ensure!(
                             value["is_error"] != true,
@@ -610,7 +648,14 @@ impl Vibe {
                 status.success() && !answer.is_empty(),
                 "Model CLI did not return an answer. Open it separately to check sign-in and CLI compatibility."
             );
-            Ok(answer)
+            Ok(ChatReply {
+                text: answer,
+                attribution: Attribution {
+                    provider: config.provider,
+                    reported: model.is_some(),
+                    model: model.or_else(|| (!config.model.is_empty()).then_some(config.model)),
+                },
+            })
         };
         let result = tokio::select! {_=guard.cancel.cancelled()=>Err(anyhow::anyhow!("Generation stopped")),result=tokio::time::timeout(Duration::from_secs(180),collect)=>result.context("Model CLI timed out")?};
         let _ = child.kill().await;
@@ -657,4 +702,19 @@ mod isolated_prompt_tests {
             .unwrap_err();
         assert!(err.to_string().contains("Unknown notes provider"));
     }
+}
+
+#[test]
+fn attribution_uses_provider_metadata_only() {
+    use serde_json::json;
+    assert_eq!(
+        reported_model(&json!({"modelUsage":{"claude-x":{}}})),
+        Some("claude-x")
+    );
+    assert_eq!(reported_model(&json!({"modelUsage":{"a":{},"b":{}}})), None);
+    assert_eq!(
+        reported_model(&json!({"item":{"model":"gpt-x","text":"model: other"}})),
+        Some("gpt-x")
+    );
+    assert_eq!(reported_model(&json!({"result":"model: fake"})), None);
 }
