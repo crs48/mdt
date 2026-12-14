@@ -8,7 +8,13 @@ The selected model receives a separate naming request with the first prompt. Ope
 
 A new chat captures its starting page. The feed chip includes excerpts from up to five posts. The selected post has a separate chip. Morning rules enable feed editing. Remove a chip with **×** to omit it from future requests. The paperclip replaces page context with the current page. Removing a chip cannot retract data already sent or remove references from earlier replies. For a clean conversation, start a new chat and remove the chips before sending.
 
-**Attach library** gives the CLI a bounded snapshot or lets a local model use enabled catalog tools. Library access is off in new chats. HTML previews use the configured catalog scope independently. Chats, names and view code persist in the local workspace. Attached context and unsent drafts reset on restart.
+**Attach library** gives the CLI a bounded snapshot or lets a local model use enabled catalog tools. Library access is off in new chats. HTML previews use the configured catalog scope independently. Chats, names and view code persist in the local workspace. Each chat also saves its starting view, scroll position, search, Morning proposal and attached post IDs locally. Post excerpts are resolved from available posts when sending. Unsent messages and library access reset on restart.
+
+## Live feed
+
+Try “Show posts with links” to filter loaded posts immediately. Refine the search in chat. In Morning, request a ranking change and compare the preview with the saved ranking. Review and apply to save it. Clearing the search keeps the ranking draft.
+
+Click a chat avatar to resume its feed. Hovering only previews the conversation. Minimize to keep exploring the results, or use **Return to original context** to restore the starting filters and position. Returning leaves the chat available for later.
 
 ## Model settings
 

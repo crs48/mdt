@@ -13,6 +13,7 @@ export type Config = {
 };
 export type Message = { role: "user" | "assistant"; content: string };
 export type Conversation = {
+  location?: string;
   id: string;
   name: string;
   messages: Message[];

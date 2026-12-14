@@ -195,6 +195,16 @@ async fn morning_compare(
 }
 
 #[tauri::command]
+async fn morning_preview(
+    state: State<'_, AppState>,
+    base: String,
+    plan: String,
+) -> CommandResult<(mdt_core::morning::Comparison, Vec<mdt_core::Document>)> {
+    let store = state.store.clone();
+    blocking(move || store.preview_morning(&base, &plan)).await
+}
+
+#[tauri::command]
 async fn morning_apply(
     state: State<'_, AppState>,
     base: String,
@@ -812,6 +822,7 @@ pub fn run() {
                     snapshot,
                     morning_recipe,
                     morning_compare,
+                    morning_preview,
                     morning_apply,
                     morning_status,
                     conversation,

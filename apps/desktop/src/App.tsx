@@ -1,3 +1,4 @@
+import type { Place, Visit, Preview } from "./vibe-feed";
 import { MorningEditor, explain, type Recipe, type Proposal } from "./Morning";
 import { ActivityAlerts, useActivityAlerts } from "./ActivityAlerts";
 import { Circles, circleAddress } from "./Circles";
@@ -203,6 +204,13 @@ export function App({
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [morningSelected, setMorning] = useState(false);
   const [proposal, setProposal] = useState<Proposal>();
+  const [visit, setVisit] = useState<Visit>();
+  const [clearSearch, clearLiveSearch] = useState<{ id: string }>();
+  const [draftPreview, displayDraft] = useState<Preview>();
+  const [liveError, showLiveError] = useState("");
+  const [compareSaved, compare] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [appliedDraft, setAppliedDraft] = useState<Proposal>();
   const [chatRequest, openChat] = useState<{ morning: boolean }>();
   const [following, setFollowing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -310,7 +318,7 @@ export function App({
   }
   const term = searching ? query.trim().toLowerCase() : "";
   const criteria = useMemo(() => parseSearch(term), [term]);
-  const visible = useMemo(
+  const filtered = useMemo(
     () =>
       posts.filter(
         (p) =>
@@ -320,6 +328,37 @@ export function App({
       ),
     [posts, person, criteria, savedOnly, bookmarks],
   );
+  const lens = view === "feed" ? visit?.location : undefined;
+  const draft = lens?.draft;
+  const showingDraft = draft && !compareSaved && draftPreview;
+  const movements = useMemo(() => {
+    if (!showingDraft) return new Map<string, string>();
+    const before = new Map(showingDraft[0].current.map((e, i) => [e.id, i]));
+    return new Map(
+      showingDraft[0].proposed.map((e, i) => {
+        const was = before.get(e.id);
+        const change =
+          was === undefined
+            ? "New"
+            : was > i
+              ? "↑ " + (was - i)
+              : was < i
+                ? "↓ " + (i - was)
+                : "";
+        return [
+          e.id,
+          [change, e.reasons.join(" · ")].filter(Boolean).join("  ·  "),
+        ];
+      }),
+    );
+  }, [showingDraft]);
+  const liveQuery = lens?.search || "";
+  const visible = useMemo(() => {
+    const source = showingDraft ? showingDraft[1] : filtered;
+    if (!liveQuery) return source;
+    const search = parseSearch(liveQuery.toLowerCase());
+    return source.filter(search.matches);
+  }, [filtered, showingDraft, liveQuery]);
   const target = visible.find((p) => p.id === selected) ?? visible[0];
   const [wide, setWide] = useState(
     () => matchMedia("(min-width: 1100px)").matches,
@@ -337,8 +376,90 @@ export function App({
       return false;
     }
   });
-  const split = wide && showReader && view === "feed";
+  const split = wide && showReader && view === "feed" && !chatOpen;
   const reading = split ? target : undefined;
+  function capture(): Place {
+    return {
+      view,
+      following,
+      morning,
+      savedOnly,
+      person,
+      tag,
+      query,
+      searching,
+      selected: peek?.id || selected,
+      y: window.scrollY,
+      reader: showReader,
+    };
+  }
+  const restorePosition = useRef<number | undefined>(undefined);
+  function showVisit(next: Visit, restore = false) {
+    const origin = next.location.origin;
+    const changed = next.location.search || next.location.draft;
+    if (
+      restore ||
+      next.id !== visit?.id ||
+      next.location.search !== visit?.location.search ||
+      draft !== next.location.draft
+    ) {
+      setFollowing(origin.following);
+      setMorning(origin.morning);
+      setPerson(origin.person);
+      setTag(origin.tag);
+      setSavedOnly(origin.savedOnly);
+      setQuery(origin.query);
+      setSearching(origin.searching);
+      select(origin.selected);
+      setShowReader(origin.reader);
+      setView(restore || !changed ? origin.view : "feed");
+      restorePosition.current = restore || !changed ? origin.y : 0;
+    }
+    if (restore || next.id !== visit?.id || draft !== next.location.draft) {
+      displayDraft(undefined);
+      showLiveError("");
+      compare(false);
+    }
+    setVisit(restore ? undefined : next);
+  }
+  useLayoutEffect(() => {
+    if (restorePosition.current !== undefined) {
+      window.scrollTo({ top: restorePosition.current, behavior: "instant" });
+      restorePosition.current = undefined;
+    }
+  }, [view, visit]);
+  useEffect(() => {
+    if (!draft) return;
+    let active = true,
+      pending = false;
+    const update = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const result = await invoke<Preview>("morning_preview", {
+          base: draft.base.revision,
+          plan: draft.plan,
+        });
+        if (active) {
+          displayDraft(result);
+          showLiveError("");
+        }
+      } catch (e) {
+        if (active) {
+          displayDraft(undefined);
+          showLiveError(String(e));
+        }
+      } finally {
+        pending = false;
+      }
+    };
+    void update();
+    const timer = setInterval(update, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [draft, data]);
   function toggleReader() {
     const index = readerIndex();
     const id = (reading ?? visible[index] ?? target)?.id;
@@ -675,6 +796,7 @@ export function App({
     else selections.current.delete(replyTo);
   }
   function navigate(next: View) {
+    setVisit(undefined);
     if (composing) rememberSelection();
     if (next !== view) setTrail([]);
     if (composing && replyTo) switchDraft(null);
@@ -966,6 +1088,8 @@ export function App({
   }
 
   function appliedMorning() {
+    setVisit(undefined);
+    setAppliedDraft(proposal);
     setProposal(undefined);
     filter();
     setSavedOnly(false);
@@ -1262,7 +1386,11 @@ export function App({
   ];
 
   return (
-    <div className="shell" data-split={split}>
+    <div
+      className="shell"
+      data-split={split}
+      data-live-dock={chatOpen && !split}
+    >
       {proposal && (
         <MorningEditor
           proposal={proposal}
@@ -2307,7 +2435,75 @@ export function App({
                 </Button>
               </div>
             )}
-            <div className="feed" aria-label="Posts" key={scope}>
+            {lens && visit && (draft || liveQuery || visit.working) && (
+              <div className="live-strip" role="status">
+                <div>
+                  <strong>
+                    {visit.working
+                      ? "Updating feed…"
+                      : draft
+                        ? compareSaved
+                          ? "Original feed"
+                          : "Morning preview"
+                        : "Live search"}
+                  </strong>
+                  <span>
+                    {liveError ||
+                      [
+                        draft && !draftPreview
+                          ? "Ranking…"
+                          : visible.length +
+                            (visible.length === 1 ? " post" : " posts"),
+                        showingDraft ? "First group" : "Loaded feed",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                  </span>
+                </div>
+                {liveQuery && (
+                  <button
+                    className="live-query"
+                    title="Clear Vibe search"
+                    disabled={visit.working}
+                    onClick={() => {
+                      clearLiveSearch({ id: visit.id });
+                      showVisit({
+                        ...visit,
+                        location: { ...lens, search: undefined },
+                      });
+                    }}
+                  >
+                    {liveQuery} ×
+                  </button>
+                )}
+                {draft && draftPreview && (
+                  <>
+                    <button onClick={() => compare((v) => !v)}>
+                      {compareSaved ? "Show draft" : "Show original"}
+                    </button>
+                    <button
+                      className="live-review"
+                      onClick={() => setProposal(draft)}
+                    >
+                      Review & apply
+                    </button>
+                  </>
+                )}
+                <button
+                  aria-label="Return to original context"
+                  title="Return to original context"
+                  onClick={() => showVisit(visit, true)}
+                >
+                  ↩ Return
+                </button>
+              </div>
+            )}
+            <div
+              className="feed"
+              aria-label="Posts"
+              data-vibe={!!(liveQuery || showingDraft)}
+              key={scope}
+            >
               {data && visible.length ? (
                 visible.map((post) => (
                   <article
@@ -2397,7 +2593,12 @@ export function App({
                     ) : (
                       <RichPost post={post} tools={tools} />
                     )}
-                    {morning && ranking.has(post.id) && (
+                    {movements.get(post.id) && (
+                      <small className="live-reason">
+                        {movements.get(post.id)}
+                      </small>
+                    )}
+                    {!showingDraft && morning && ranking.has(post.id) && (
                       <details className="morning-why">
                         <summary>Why this post?</summary>Following ·{" "}
                         {explain(ranking.get(post.id)!)}
@@ -2453,6 +2654,11 @@ export function App({
                 ))
               ) : !data ? (
                 <section className="empty">Loading posts…</section>
+              ) : liveQuery || showingDraft ? (
+                <section className="empty">
+                  <h2>No matches in this view</h2>
+                  <p>Try a broader search or return to your feed.</p>
+                </section>
               ) : term || person || tag || following || savedOnly ? (
                 <section className="empty">
                   <h2>
@@ -2494,7 +2700,7 @@ export function App({
                 </section>
               )}
             </div>
-            {data?.feed.next ? (
+            {data?.feed.next && !showingDraft ? (
               <Button
                 variant="secondary"
                 className="next-page"
@@ -2746,6 +2952,14 @@ export function App({
             key={data.author}
             mobile={data.mobile}
             request={chatRequest}
+            capture={capture}
+            onVisit={showVisit}
+            onOpen={setChatOpen}
+            visit={visit}
+            clearSearch={clearSearch}
+            appliedDraft={appliedDraft}
+            available={visible}
+            reviewing={!!proposal}
             onProposal={setProposal}
             page={
               view === "feed"
@@ -2765,7 +2979,7 @@ export function App({
                             : "All posts"
                 : view[0].toUpperCase() + view.slice(1)
             }
-            posts={view === "feed" ? visible : []}
+            posts={view === "feed" ? filtered : []}
             selected={
               peek ??
               (view === "feed"

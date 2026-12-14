@@ -216,6 +216,7 @@ fn conversations_survive_restart_and_reject_duplicate_ids() {
     let mut old: Workspace = serde_json::from_str(r#"{"messages":[],"code":""}"#).unwrap();
     for id in ["one", "two"] {
         old.chats.push(Conversation {
+            location: String::new(),
             id: id.into(),
             name: format!("Chat {id}"),
             code: String::new(),

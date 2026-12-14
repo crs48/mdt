@@ -50,6 +50,8 @@ pub struct Workspace {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Conversation {
+    #[serde(default)]
+    pub location: String,
     pub id: String,
     pub name: String,
     pub messages: Vec<Message>,
@@ -243,6 +245,7 @@ impl Vibe {
                     && chat.id.len() <= 80
                     && ids.insert(chat.id.clone())
                     && chat.name.len() <= 256
+                    && chat.location.len() <= 16384
                     && chat.code.len() <= 128 * 1024
                     && chat.messages.len() <= 100
                     && chat

@@ -28,6 +28,14 @@ workspace(async (_, page) => {
         return '```mdt-feed\n[1,"following",1000,[["take",1]]]\n```';
       }
       if (cmd === "morning_recipe") return { plan, previous, revision };
+      if (cmd === "morning_preview") {
+        const snap = await invoke("snapshot", {});
+        const post = snap.feed.posts[0];
+        return [
+          { proposed: [entry(post.id)], current: [], evaluated: 2 },
+          [post],
+        ];
+      }
       if (cmd === "morning_compare") {
         const size = JSON.parse(args.plan)[3][0][1];
         if (size <= 0) throw Error("Step 1: expected a positive limit");
@@ -96,6 +104,9 @@ workspace(async (_, page) => {
   const chat = page.getByLabel("Message to AI");
   await chat.fill("Show one at a time");
   await chat.press("Control+Enter");
+  await page.getByText("Morning preview", { exact: true }).waitFor();
+  assert.equal(await page.locator(".feed>.post").count(), 1);
+  await page.getByRole("button", { name: "Review & apply" }).click();
   await page.getByText(/1 left the first group/).waitFor();
   assert.match(
     await page.evaluate(() => window.feedRequest),

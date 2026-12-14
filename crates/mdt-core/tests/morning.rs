@@ -6,7 +6,7 @@ fn pins_scrolling_and_rechecks_eligibility_across_windows() -> anyhow::Result<()
     let store = Store::open(dir.path())?;
     // Give history an earlier timestamp so ID tie breaks cannot push the new post out of the window.
     for i in 0..7 {
-        store.import_source(
+        store.import_source_with_media(
             format!("post {i}"),
             mdt_core::Source {
                 platform: "bluesky".into(),
@@ -15,6 +15,8 @@ fn pins_scrolling_and_rechecks_eligibility_across_windows() -> anyhow::Result<()
                 url: format!("https://example.org/{i}"),
                 created_at: "2025-01-01T00:00:00Z".into(),
             },
+            vec![],
+            1_735_689_600,
         )?;
     }
     let plan = r#"[1,"following",3,[["boost","crs.land/o/music",5],["take",2]]]"#;
@@ -95,5 +97,23 @@ fn cache_invalidation_follows_visibility_not_drafts() -> anyhow::Result<()> {
         vec![post.id]
     );
     assert!(reader.morning_page(None)?.0.posts.is_empty());
+    Ok(())
+}
+
+#[test]
+fn draft_preview_ranks_without_applying() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::open(dir.path())?;
+    let art = store.publish("Studio #crs.land/o/art".into(), None)?;
+    let music = store.publish("Listen #crs.land/o/music".into(), None)?;
+    let draft = r#"[1,"following",100,[["boost","crs.land/o/art",5],["take",1]]]"#;
+    let (diff, posts) = store.preview_morning("default", draft)?;
+    assert_eq!(diff.proposed[0].id, art.id);
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].id, art.id);
+    assert_eq!(store.morning_page(None)?.0.posts[0].id, music.id);
+    store.withdraw(&art.id, String::new())?;
+    assert_eq!(store.preview_morning("default", draft)?.1[0].id, music.id);
+    assert!(store.preview_morning("stale", draft).is_err());
     Ok(())
 }

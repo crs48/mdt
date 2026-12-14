@@ -276,6 +276,22 @@ impl Store {
         })
     }
 
+    // Resolve only the first proposed group and recheck visibility before
+    // returning documents. Never mutate the saved recipe or paging cursor.
+    pub fn preview_morning(&self, base: &str, source: &str) -> Result<(Comparison, Vec<Document>)> {
+        let comparison = self.compare_morning(base, source)?;
+        let ids: Vec<_> = comparison
+            .proposed
+            .iter()
+            .take_while(|entry| entry.group == 0)
+            .map(|entry| entry.id.clone())
+            .collect();
+        let db = self.connection()?;
+        let mut docs = eligible(&db, &self.identity().public_key(), &ids)?;
+        let posts = ids.iter().filter_map(|id| docs.remove(id)).collect();
+        Ok((comparison, posts))
+    }
+
     pub fn morning_status(&self, ids: &[String]) -> Result<Status> {
         ensure!(ids.len() <= 1000, "Too many posts to check");
         let db = self.connection()?;
