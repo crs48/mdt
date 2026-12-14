@@ -1,3 +1,4 @@
+import { ModelPicker } from "./ModelPicker";
 import { Alert } from "./components/shadcn";
 import {
   Message as ChatMessage,
@@ -278,11 +279,9 @@ export default function Vibe({
   const active = useRef(focus);
   active.current = focus;
   const config = snapshot?.config;
-  const [customModel, setCustomModel] = useState(false);
   const catalog =
     config?.provider === "codex" ? (snapshot?.codex_models ?? []) : [];
   const selectedModel = catalog.find((m) => m.slug === config?.model);
-  const manual = customModel || (!!config?.model && !selectedModel);
   const efforts =
     selectedModel?.efforts ??
     (config?.provider === "claude"
@@ -1432,6 +1431,7 @@ export default function Vibe({
       onMouseLeave={() => setHover("")}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (e.defaultPrevented || (e.key === "Escape" && (e.target as HTMLElement).closest('[role="combobox"][aria-expanded="true"]'))) return;
         if (peek) {
           setHover("");
           if (e.key === "Escape") {
@@ -1590,7 +1590,6 @@ export default function Vibe({
                   value={config.provider}
                   onValueChange={(value) => {
                     if (busy || value === config.provider) return;
-                    setCustomModel(false);
                     configure({
                       reasoning_effort: "",
                       provider: value as Config["provider"],
@@ -1609,78 +1608,35 @@ export default function Vibe({
                     Claude
                   </SegmentedControlItem>
                 </SegmentedControl>
-                {catalog.length > 0 && (
-                  <Field>
-                    <FieldLabel>Model</FieldLabel>
-                    <select
-                      aria-label="Codex model"
-                      disabled={busy}
-                      value={manual ? "@custom" : config.model}
-                      onChange={(e) => {
-                        const id = e.target.value;
-                        setCustomModel(id === "@custom");
-                        configure({
-                          model: id === "@custom" ? "" : id,
-                          reasoning_effort: "",
-                        });
-                      }}
-                    >
-                      <option value="">Provider default</option>
-                      {catalog.map((m) => (
-                        <option key={m.slug} value={m.slug}>
-                          {m.slug}
-                        </option>
-                      ))}
-                      <option value="@custom">Custom model ID…</option>
-                    </select>
-                  </Field>
-                )}
-                {(!catalog.length || manual) && (
-                  <Field>
-                    <FieldLabel>
-                      Model{" "}
-                      {config.provider !== "local"
-                        ? "(blank uses CLI default)"
-                        : ""}
-                    </FieldLabel>
-                    <Input
-                      disabled={busy}
-                      value={config.model}
-                      onValueChange={(model) =>
-                        configure({ model, reasoning_effort: "" })
-                      }
-                      placeholder={
-                        config.provider === "local"
-                          ? "Choose an installed chat model"
-                          : "Provider default"
-                      }
-                    />
-                  </Field>
-                )}
+                <ModelPicker
+                  key={config.provider}
+                  label="Model"
+                  custom
+                  local={config.provider === "local"}
+                  value={config.model}
+                  disabled={busy || connecting}
+                  options={
+                    config.provider === "local"
+                      ? models
+                      : catalog.map((m) => m.slug)
+                  }
+                  onChange={(model) => {
+                    if (model !== config.model)
+                      configure({ model, reasoning_effort: "" });
+                  }}
+                />
                 {config.provider !== "local" &&
                   (efforts.length > 0 || effort) && (
-                    <Field>
-                      <FieldLabel>Reasoning effort</FieldLabel>
-                      <select
-                        aria-label="Reasoning effort"
-                        disabled={busy}
-                        value={effort}
-                        onChange={(e) =>
-                          configure({ reasoning_effort: e.target.value })
-                        }
-                      >
-                        <option value="">Provider default</option>
-                        {Array.from(new Set([...efforts, effort]))
-                          .filter(Boolean)
-                          .map((level) => (
-                            <option key={level} value={level}>
-                              {level === "xhigh"
-                                ? "Extra high"
-                                : level[0].toUpperCase() + level.slice(1)}
-                            </option>
-                          ))}
-                      </select>
-                    </Field>
+                    <ModelPicker
+                      key={config.provider + ":" + config.model}
+                      label="Reasoning effort"
+                      value={effort}
+                      disabled={busy}
+                      options={efforts}
+                      onChange={(reasoning_effort) =>
+                        configure({ reasoning_effort })
+                      }
+                    />
                   )}
                 {mobile ? (
                   <p className="small">
@@ -1696,7 +1652,10 @@ export default function Vibe({
                       <FieldLabel>Model API address</FieldLabel>
                       <Input
                         value={config.endpoint}
-                        onValueChange={(endpoint) => configure({ endpoint })}
+                        onValueChange={(endpoint) => {
+                          setModels([]);
+                          configure({ endpoint });
+                        }}
                         disabled={busy}
                       />
                     </Field>
@@ -1721,19 +1680,6 @@ export default function Vibe({
                     <Button disabled={busy || connecting} onClick={connect}>
                       {connecting ? "Connecting…" : "Find models"}
                     </Button>
-                    {models.length ? (
-                      <div className="model-list">
-                        {models.map((model) => (
-                          <Button
-                            key={model}
-                            disabled={busy}
-                            onClick={() => configure({ model })}
-                          >
-                            {model}
-                          </Button>
-                        ))}
-                      </div>
-                    ) : null}
                   </>
                 ) : (
                   <>
