@@ -72,7 +72,7 @@ workspace(async (_, page) => {
     exact: true,
   });
   await customize.click();
-  await page.getByText(/Advanced · edit EDN/).click();
+  await page.getByRole("button", { name: "Code", exact: true }).click();
   const input = page.getByLabel("Morning feed plan");
   await input.fill('[1,"following",1000,[["take",0]]]');
   await page.getByText(/positive limit/).waitFor();

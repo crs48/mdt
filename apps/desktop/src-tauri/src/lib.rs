@@ -646,6 +646,19 @@ async fn vibe_tool(
     blocking(move || mdt_vibe::mcp::call(&Catalog::open(&root)?, &name, args, private)).await
 }
 #[tauri::command]
+async fn morning_chat(
+    state: State<'_, AppState>,
+    id: String,
+    messages: Vec<Message>,
+) -> CommandResult<String> {
+    // Editing rules never needs the Vibe catalog, even with private data enabled.
+    state
+        .vibe
+        .cli_chat(&id, messages, serde_json::Value::Null)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
 async fn vibe_cli_chat(
     state: State<'_, AppState>,
     id: String,
@@ -840,6 +853,7 @@ pub fn run() {
                     vibe_request,
                     vibe_cancel,
                     vibe_tool,
+                    morning_chat,
                     vibe_cli_chat,
                     vibe_open_preview,
                     vibe_export_view

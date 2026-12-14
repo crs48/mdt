@@ -1,4 +1,4 @@
-import { feedPrompt, type Recipe, type Proposal } from "./Morning";
+import { feedPrompt, pretty, type Recipe, type Proposal } from "./Morning";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -152,7 +152,7 @@ export default function Vibe({
       );
       if (base && !abort.signal.aborted) {
         const draft = answer.match(/```mdt-feed\s*([\s\S]*?)```/i);
-        if (draft) onProposal({ base, plan: draft[1].trim() });
+        if (draft && pretty(draft[1]) !== pretty(base.plan)) onProposal({ base, plan: draft[1].trim() });
       }
       const html = extractView(answer);
       if (html) setCode(html);
