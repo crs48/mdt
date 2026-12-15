@@ -1,3 +1,4 @@
+import { useCloseRequests } from "./InviteRequests";
 import {
   useCallback,
   useEffect,
@@ -8,8 +9,13 @@ import {
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Button, Field, FieldLabel, Input } from "./components/ui";
 
+import { CommunityPanel, type Community } from "./Community";
+
+import { InviteAccount, useInviteDelivery } from "./BlueskyInvites";
+
 type Provider = "bluesky" | "x" | "substack";
 export type OnboardingState = {
+  community: Community;
   setup: {
     completed: boolean;
     provider?: Provider;
@@ -21,7 +27,9 @@ export type OnboardingState = {
     busy: boolean;
     settings: {
       x_client_id: string;
-      accounts: Partial<Record<"bluesky" | "x", { handle: string }>>;
+      accounts: Partial<
+        Record<"bluesky" | "x", { handle: string; id: string }>
+      >;
       substack?: { title: string; url: string };
       jobs: Record<string, { imported: number; media: number; detail: string }>;
     };
@@ -57,6 +65,21 @@ export function Onboarding({
   const [error, setError] = useState("");
   const [reopening, setReopening] = useState(false);
   const active = useRef(true);
+  const account = state?.social.settings.accounts.bluesky;
+  useInviteDelivery(state?.community?.bluesky, account?.id);
+  useCloseRequests(
+    !!state?.community?.members.includes(state.community.author),
+    state?.community?.author,
+    account?.id,
+  );
+  useEffect(() => {
+    function joined() {
+      setProvider("bluesky");
+      setImportHistory(false);
+    }
+    window.addEventListener("mdt-bluesky-joined", joined);
+    return () => window.removeEventListener("mdt-bluesky-joined", joined);
+  }, []);
   const load = useCallback(async () => {
     const next = await setupRequest<OnboardingState>({
       method: "onboarding_status",
@@ -84,15 +107,26 @@ export function Onboarding({
       }
       if (active.current) timer = setTimeout(poll, interval);
     }
+    function changed() {
+      void load().catch((error) => setError(String(error)));
+    }
+    window.addEventListener("mdt-community", changed);
     void poll();
     return () => {
+      window.removeEventListener("mdt-community", changed);
       active.current = false;
       clearTimeout(timer);
     };
   }, [load]);
 
   if (!isTauri() || (state?.setup.completed && !reopening))
-    return children(state, () => setReopening(true));
+    return (
+      <InviteAccount.Provider value={account}>
+        {children(state, () => setReopening(true))}
+      </InviteAccount.Provider>
+    );
+  const joining =
+    state && !state.community.members.includes(state.community.author);
   const settings = state?.social.settings;
   const connected =
     provider === "substack"
@@ -148,17 +182,44 @@ export function Onboarding({
           {connected ? "READY WHEN YOU ARE" : "YOUR WORDS. YOUR NETWORK."}
         </p>
         <h1 id="welcome-title">
-          {connected ? "Make yourself at home." : "Bring your people with you."}
+          {joining
+            ? "MDT is invite-only."
+            : connected
+              ? "Make yourself at home."
+              : "Bring your people with you."}
         </h1>
         <p className="onboarding-intro">
-          {connected
-            ? `Connected to ${labels[provider!]} as ${connected}.`
-            : "Start with an account you already use. Bring your posts, find your friends, and make something your own."}
+          {joining
+            ? "Paste an invite or request one from a friend. You can also start locally and join later."
+            : connected
+              ? `Connected to ${labels[provider!]} as ${connected}.`
+              : "Start with an account you already use. Bring your posts, find your friends, and make something your own."}
         </p>
         {!state ? (
           <p role="status">Getting your device ready…</p>
+        ) : joining ? (
+          <InviteAccount.Provider value={account}>
+            <CommunityPanel community={state.community} />
+          </InviteAccount.Provider>
         ) : !provider ? (
           <div className="onboarding-providers">
+            <Button
+              className="provider-choice"
+              disabled={busy}
+              onClick={() =>
+                run("Opening your browser…", async () => {
+                  setProvider("bluesky");
+                  setImportHistory(false);
+                  setInput("");
+                  await invoke("connect_social", {
+                    platform: "bluesky",
+                    handle: "",
+                  });
+                })
+              }
+            >
+              Create an account with Bluesky
+            </Button>
             {(["bluesky", "x", "substack"] as const).map((value) => (
               <Button
                 key={value}
@@ -354,7 +415,7 @@ export function Onboarding({
             disabled={busy || !state}
             onClick={() => run("Opening MDT…", () => finish(false))}
           >
-            Start locally for now
+            {joining ? "Start locally for now" : "Continue without an account"}
           </Button>
         </div>
       </section>

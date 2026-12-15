@@ -255,6 +255,7 @@ async fn snapshot(
     author: Option<String>,
     tag: Option<String>,
     morning: Option<bool>,
+    community: Option<bool>,
 ) -> CommandResult<Snapshot> {
     let store = state.store.clone();
     let circle_identity = state.agent.circle_identity().map_err(|e| e.to_string())?;
@@ -262,6 +263,13 @@ async fn snapshot(
         let (feed, morning) = if morning.unwrap_or(false) {
             let (page, details) = store.morning_page(cursor)?;
             (page, Some(details))
+        } else if community.unwrap_or(false) && !following {
+            (
+                store.community_page(cursor, |cursor| {
+                    store.filtered_feed(cursor, false, author.as_deref(), tag.as_deref())
+                })?,
+                None,
+            )
         } else {
             (
                 store.filtered_feed(cursor, following, author.as_deref(), tag.as_deref())?,

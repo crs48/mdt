@@ -5,6 +5,7 @@ import type { Post } from "./types";
 const place = z.object({
   view: z.enum(["feed", "profile", "library", "network", "clips"]),
   following: z.boolean(),
+  explore: z.boolean().optional(),
   morning: z.boolean(),
   savedOnly: z.boolean(),
   tag: z.string(),
