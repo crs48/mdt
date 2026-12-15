@@ -1,5 +1,6 @@
 // Run after cargo build -p mdt-cli and npm ci --prefix apps/site.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   mkdtempSync,
@@ -112,7 +113,22 @@ try {
     ["revise", post.id, "-", "--idempotency-key", "edit"],
     "Current version",
   ).post;
-  const { loadPosts } = await import(pathToFileURL(join(site, "content.mjs")));
+  const { loadPosts, readMedia, mediaPath } = await import(
+    pathToFileURL(join(site, "content.mjs"))
+  );
+  // A signed MIME claim alone cannot select an inline media type.
+  const bytes = Buffer.from("A synthetic file that is not an image.");
+  const attachment = {
+    hash: createHash("sha256").update(bytes).digest("hex"),
+    mime: "image/png",
+    size: bytes.length,
+  };
+  const settings = { hosting: "live" };
+  globalThis.fetch = async () => new Response(bytes);
+  assert.deepEqual(await readMedia({ settings }, attachment), bytes);
+  assert.equal(mediaPath(attachment), "media/" + attachment.hash + ".bin");
+  globalThis.fetch = async () => new Response(new Uint8Array(bytes.length));
+  await assert.rejects(readMedia({ settings }, attachment), /verification/);
   // Even when the selected author owns the circle post, omit it from the feed.
   globalThis.fetch = async () =>
     Response.json({ posts: [addressed], next: null });

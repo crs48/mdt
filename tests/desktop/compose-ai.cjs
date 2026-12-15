@@ -131,6 +131,16 @@ workspace(async (_, p) => {
   );
   // The asynchronous Markdown preview can change the byline's position.
   await p.locator(".composer .preview .markdown").first().waitFor();
+  await previewBadge.evaluate((el) =>
+    el.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  // A pending scroll event dismisses tooltips, even after the badge is visible.
+  await p.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
   await previewBadge.hover();
   await p.getByRole("tooltip").filter({ hasText: "claude-test-2" }).waitFor();
   assert.doesNotMatch(
