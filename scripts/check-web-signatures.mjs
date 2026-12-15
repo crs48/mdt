@@ -25,6 +25,23 @@ async function checkStored(post) {
   assert.equal(hash(stored), post.id);
   assert.deepEqual(Buffer.from(fileBytes(post)), stored);
 }
+function readFixture(filename) {
+  const sealed = readFileSync(
+    "crates/mdt-core/tests/fixtures/" + filename,
+    "utf8",
+  );
+  const boundary = sealed.indexOf("\n+++\n", 4);
+  const { signature, metadata } = parse(sealed.slice(4, boundary));
+  metadata.reply_to ??= null;
+  metadata.source ??= null;
+  return {
+    id: hash(sealed),
+    signature,
+    metadata,
+    header: sealed.slice(sealed.indexOf("\n", 4) + 1, boundary + 1),
+    body: sealed.slice(boundary + 5),
+  };
+}
 try {
   const publish = (input, ...args) =>
     cli(["post", "--stdin", "--literal", ...args], input).post;
@@ -33,15 +50,21 @@ try {
   );
   assert.equal(post.metadata.format, "mdt.post.v3");
   await checkStored(post);
-  const circle = cli(
-    ["rpc", "-"],
-    JSON.stringify({ method: "save_circle", label: "oakland-friends" }),
+  // A fresh CLI profile has no verified Bluesky account. Verify a sealed
+  // Rust Store fixture without connecting a live account in CI.
+  const addressed = readFixture("sealed-ai-circle.mdt");
+  const circle = JSON.parse(
+    addressed.body.match(/^<!-- mdt\.audience (.+) -->/)[1],
   );
-  const addressed = publish("Walk?", "--circle", circle.id);
   assert.equal(addressed.metadata.format, post.metadata.format);
-  assert.ok(addressed.body.includes(circle.id));
-  assert.ok(!addressed.body.includes(circle.label));
-  await checkStored(addressed);
+  assert.ok(!addressed.body.includes("oakland-friends"));
+  assert.equal(addressed.metadata.ai[0].model, "demo");
+  assert.equal(addressed.metadata.feedback.stack_trace, "example");
+  await verify(addressed);
+  await assert.rejects(
+    verify({ ...addressed, metadata: { ...addressed.metadata, ai: [] } }),
+    /differs/,
+  );
   const retargeted = {
     ...addressed,
     body: addressed.body.replace(circle.id, "another-group-id"),
@@ -84,23 +107,10 @@ try {
       },
     }),
   );
-  const sealed = readFileSync(
-    "crates/mdt-core/tests/fixtures/sealed-post.mdt",
-    "utf8",
-  );
-  const boundary = sealed.indexOf("\n+++\n", 4);
-  const { signature, metadata } = parse(sealed.slice(4, boundary));
-  metadata.reply_to ??= null;
-  metadata.source ??= null;
-  const fixture = {
-    id: hash(sealed),
-    signature,
-    metadata,
-    header: sealed.slice(sealed.indexOf("\n", 4) + 1, boundary + 1),
-    body: sealed.slice(boundary + 5),
-  };
+  const fixture = readFixture("sealed-post.mdt");
+  const { metadata } = fixture;
   await verify(fixture);
-  assert.equal(fileBytes(fixture), sealed);
+  assert.equal(hash(fileBytes(fixture)), fixture.id);
   await assert.rejects(
     verify({ ...fixture, body: fixture.body.replace("�", "\uD800") }),
   );
