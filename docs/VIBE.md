@@ -48,7 +48,7 @@ The Vercel AI SDK tool `present_options` and a fenced `mdt-ui` JSON block for te
 
 A new chat captures its starting page. The feed chip includes excerpts from up to five posts. The selected post has a separate chip. Morning rules enable feed editing. Remove a chip with **×** to omit it from future requests. The paperclip replaces page context with the current page. Removing a chip cannot retract data already sent or remove references from earlier replies. For a clean conversation, start a new chat and remove the chips before sending.
 
-**Attach library** gives the CLI a bounded snapshot or lets a local model use enabled catalog tools. Library access is off in new chats. HTML previews use the configured catalog scope independently. Chats, names and view code persist in the local workspace. Each chat also saves its starting view, scroll position, search, Morning proposal and attached post IDs locally. Post excerpts are resolved from available posts when sending. Unsent messages and library access reset on restart.
+**Attach library** gives the CLI a bounded snapshot or lets a local model use enabled catalog tools. Those results can include source fields and attachment metadata. The feed’s existing search text stays out of automatic excerpts. Morning shows a local description until you choose **Summarize rules** or send a question. Library access is off in new chats. HTML previews use the configured catalog scope independently. Chats, names and view code persist in the local workspace. Each chat also saves its starting view, scroll position, search, Morning proposal and attached post IDs locally. Post excerpts are resolved from available posts when sending. Unsent messages and library access reset on restart.
 
 ## Live feed
 

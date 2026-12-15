@@ -20,6 +20,7 @@ workspace(async (_, p) => {
       }
       if (cmd === "vibe_cli_chat") {
         const prompt = a.messages.at(-1).content;
+        (window.prompts ??= []).push(prompt);
         if (prompt.startsWith("Give this"))
           return prompt.includes("replies") ? "Reply list" : "Bay crossing";
         if (prompt.endsWith("Show replies")) {
@@ -52,6 +53,10 @@ workspace(async (_, p) => {
   await btn("New chat").click();
   await send("What did my friends write about the ferry?");
   await p.locator(".live-strip").getByText(/ferry/).waitFor();
+  assert.doesNotMatch(
+    await p.evaluate(() => window.prompts.at(-1)),
+    /Current query:/,
+  );
   await p.evaluate(() => window.release());
   await p.waitForTimeout(400);
   assert((await posts.allTextContents()).every((s) => s.includes("ferry")));

@@ -658,12 +658,7 @@ fn vibe_snapshot(state: State<'_, AppState>) -> CommandResult<mdt_vibe::runtime:
 }
 #[tauri::command]
 fn vibe_configure(app: AppHandle, state: State<'_, AppState>, config: Config) -> CommandResult<()> {
-    let previous = state
-        .vibe
-        .snapshot()
-        .map_err(|e| e.to_string())?
-        .config
-        .include_private;
+    let previous = state.vibe.includes_private().map_err(|e| e.to_string())?;
     let changed = previous != config.include_private;
     state.vibe.configure(config).map_err(|e| e.to_string())?;
     if changed {
@@ -716,12 +711,7 @@ async fn vibe_excerpts(
         return Err("Invalid chat selection".into());
     }
     let root = state.store.root().to_path_buf();
-    let private = state
-        .vibe
-        .snapshot()
-        .map_err(|e| e.to_string())?
-        .config
-        .include_private;
+    let private = state.vibe.includes_private().map_err(|e| e.to_string())?;
     blocking(move || {
         let catalog = Catalog::open(&root)?;
         let mut excerpts = HashMap::new();
@@ -748,12 +738,7 @@ async fn vibe_tool(
     args: serde_json::Value,
 ) -> CommandResult<serde_json::Value> {
     let root = state.store.root().to_path_buf();
-    let private = state
-        .vibe
-        .snapshot()
-        .map_err(|e| e.to_string())?
-        .config
-        .include_private;
+    let private = state.vibe.includes_private().map_err(|e| e.to_string())?;
     blocking(move || mdt_vibe::mcp::call(&Catalog::open(&root)?, &name, args, private)).await
 }
 #[tauri::command]
@@ -827,12 +812,7 @@ async fn vibe_cli_chat(
             .map_err(|e| e.to_string());
     }
     let root = state.store.root().to_path_buf();
-    let private = state
-        .vibe
-        .snapshot()
-        .map_err(|e| e.to_string())?
-        .config
-        .include_private;
+    let private = state.vibe.includes_private().map_err(|e| e.to_string())?;
     let _ = progress.send("library".into());
     let context=blocking(move ||{let catalog=Catalog::open(&root)?;Ok(serde_json::json!({"scope":"Recent posts stored on this device; not the entire network","stats":catalog.stats(private)?,"recent":catalog.search(Query::default(),private)?}))}).await?;
     state
@@ -849,12 +829,7 @@ async fn vibe_open_preview(
     state: State<'_, AppState>,
     code: String,
 ) -> CommandResult<()> {
-    let private = state
-        .vibe
-        .snapshot()
-        .map_err(|e| e.to_string())?
-        .config
-        .include_private;
+    let private = state.vibe.includes_private().map_err(|e| e.to_string())?;
     state
         .preview
         .set(code, private)

@@ -1220,7 +1220,7 @@ export default function Vibe({
                 : "post") +
             ". Follow the writer’s direction. Return only the draft unless asked to discuss. Do not include unrelated private details or attribution."
           : "",
-        canFind ? searchInstruction(original.search) : "",
+        canFind ? searchInstruction() : "",
         base
           ? feedPrompt({
               ...base,

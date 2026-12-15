@@ -72,6 +72,9 @@ workspace(async (_, page) => {
     const btn = (name) => page.getByRole("button", { name, exact: true });
     await page.getByText("Morning", { exact: true }).first().click();
     await btn("Customize").click();
+    await btn("Summarize rules").waitFor();
+    assert.deepEqual(await page.evaluate(() => window.calls), []);
+    await btn("Summarize rules").click();
     await page.getByText("Groups of twenty.").waitFor();
     const field = page.getByLabel("Ask about Morning");
     const send = async (text) => {

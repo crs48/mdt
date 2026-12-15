@@ -293,6 +293,10 @@ impl Vibe {
                 .build()?,
         })
     }
+    pub fn includes_private(&self) -> Result<bool> {
+        Ok(self.config()?.include_private)
+    }
+
     fn config(&self) -> Result<Config> {
         Ok(self
             .config
