@@ -66,14 +66,22 @@ flowchart LR
     Checks --> Prepare
     Apps --> Prepare
     Prepare -->|Preview| Attest[Attest exact download files]
-    Prepare -->|Signed| Sign[Notarize Mac and sign Windows]
+    Prepare -->|macos| Apple[Sign and notarize Mac]
+    Apple --> Attest
+    Prepare -->|signed| Sign[Notarize Mac and sign Windows]
     Sign --> Verify[Verify publisher and timestamp]
     Verify --> Attest
     Attest --> Publish[Check main and publish]
     Publish --> Download[Verify public downloads and deploy site]
 ```
 
-The repository variable `MDT_RELEASE_MODE` defaults to `preview`. Previews have an ad-hoc Mac signature and an unsigned Windows installer. To enable platform signing, restrict the two signing environments to main, enable release-owner review and configure **both** platforms before setting the variable to `signed`. Missing credentials or a rejected signature then stop the release. Both modes include GitHub provenance for each download.
+Choose the repository variable `MDT_RELEASE_MODE` after testing the candidate. Keep each signing environment restricted to main with release-owner review. Missing credentials and unsuccessful signatures stop publication. Every mode includes GitHub provenance. Start a new run when changing modes. A retry keeps its original release tag.
+
+| Mode | macOS app | Windows installer |
+| --- | --- | --- |
+| `preview` (default) | Ad-hoc signed | Unsigned |
+| `macos` | Developer ID signed and notarized | Unsigned |
+| `signed` | Developer ID signed and notarized | Authenticode signed |
 
 1. Configure `macos-signing` as described below. The automated flow signs the universal bundle, verifies the Apple notarization and performs a smoke test of the final archive.
 2. In `windows-signing`, configure [Azure Artifact Signing](https://github.com/Azure/artifact-signing-action) with a federated identity limited to this repository and environment. Grant only the certificate profile signing role. Set secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. Set variables `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT`, `SIGNING_PROFILE` and `WINDOWS_PUBLISHER_SUBJECT`. Use the complete expected certificate subject string. The workflow verifies the installer’s Authenticode status, publisher and timestamp.
@@ -86,7 +94,7 @@ The Check workflow uses disposable runners to write and remove one random OS cre
 ## macOS distribution
 
 The **Sign macOS candidate** workflow runs manually from main. It creates
-a zipped app and checksum in a seven-day Actions artifact. It does not publish
+a universal app for Intel and Apple silicon, launches the notarized candidate with a disposable profile, and saves the ZIP and checksum in a seven-day Actions artifact. It does not publish
 a release or change the download page.
 
 1. Restrict the `macos-signing` environment to main, require release-owner

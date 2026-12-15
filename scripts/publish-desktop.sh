@@ -3,6 +3,10 @@ set -euo pipefail
 
 [[ "$MDT_VERSION" =~ ^0\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a 0.x.x desktop version' >&2; exit 1; }
 case "${MDT_RELEASE_MODE:?Missing release mode}" in
+  macos)
+    mac_note='Developer ID signed and notarized by Apple.'
+    windows_note='The installer is unsigned.'
+    ;;
   signed)
     mac_note='Developer ID signed and notarized by Apple.'
     windows_note='The installer has a verified publisher signature and timestamp.'

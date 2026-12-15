@@ -33,14 +33,19 @@ export fixture
 if MDT_RELEASE_MODE=unsupported bash publish-desktop.sh; then exit 1; fi
 MDT_RELEASE_MODE=preview HEAD_OVERRIDE=newer bash publish-desktop.sh
 test ! -e release-assets/release.json
-for mode in preview signed; do
+for mode in preview macos signed; do
   rm -f release-assets/release.json
   MDT_RELEASE_MODE=$mode bash publish-desktop.sh
   grep -Fxq 'current=true' "$GITHUB_OUTPUT"
   if [[ "$mode" == preview ]]; then
-    grep -Fq 'installer is unsigned' release-assets/release.json
+    grep -Fq 'Ad-hoc signed' release-assets/release.json
   else
+    grep -Fq 'Developer ID signed and notarized by Apple' release-assets/release.json
+  fi
+  if [[ "$mode" == signed ]]; then
     grep -Fq 'verified publisher signature' release-assets/release.json
+  else
+    grep -Fq 'installer is unsigned' release-assets/release.json
   fi
   MDT_RELEASE_MODE=$mode bash publish-desktop.sh
 done
