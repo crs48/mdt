@@ -183,14 +183,14 @@ export function Onboarding({
         </p>
         <h1 id="welcome-title">
           {joining
-            ? "MDT is invite-only."
+            ? "Join a community."
             : connected
               ? "Make yourself at home."
               : "Bring your people with you."}
         </h1>
         <p className="onboarding-intro">
           {joining
-            ? "Paste an invite or request one from a friend. You can also start locally and join later."
+            ? "An invitation lets you join a community. You can start locally to write a draft or host a call without one."
             : connected
               ? `Connected to ${labels[provider!]} as ${connected}.`
               : "Start with an account you already use. Bring your posts, find your friends, and make something your own."}
@@ -283,7 +283,8 @@ export function Onboarding({
             )}
             <p className="small muted">
               Joining makes your MDT profile and peer address discoverable.
-              Public MDT posts can be cached for offline access.
+              Peers can request public posts and media from this device. A
+              tracker can keep public copies online.
               {provider === "bluesky"
                 ? " Public identity and expiring connection records on Bluesky help friends find you if the tracker is down. They do not create feed posts."
                 : " Bluesky handles are the verified identities on MDT; this connection does not create one."}
@@ -297,7 +298,7 @@ export function Onboarding({
             </Button>
             <p className="small muted">
               This device holds your MDT signing key. Keep a backup of your MDT
-              profile before changing devices; social sign-in alone won’t
+              profile before changing devices. Social sign-in alone won’t
               restore it.
             </p>
           </div>
@@ -350,7 +351,7 @@ export function Onboarding({
             )}
             <p className="small muted">
               {provider === "substack"
-                ? "Connect your public feed without a password. This imports posts; it doesn’t verify account ownership. You can import a full export in Profile later."
+                ? "Connect your public feed without a password. This imports posts without verifying account ownership. You can import a full export in Profile later."
                 : "You’ll sign in securely in your browser, then come straight back here."}
             </p>
             <Button
@@ -420,7 +421,7 @@ export function Onboarding({
         </div>
       </section>
       <p className="onboarding-caption">
-        No new password. No server to set up. Your files stay yours.
+        In Network, you can pause peer uploads and manage discovery separately.
       </p>
     </main>
   );

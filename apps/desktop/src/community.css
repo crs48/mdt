@@ -87,3 +87,271 @@
 .sky-invite:empty {
   display: none;
 }
+
+/* Keep the onboarding card independent from the Network sheet. */
+.sheet:has(.network-invitations) {
+  width: min(560px, 94vw);
+}
+.community-panel.network-invitations {
+  --gutter: clamp(14px, 4vw, 20px);
+  container-type: inline-size;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  padding: 0 var(--gutter) var(--gutter);
+  gap: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--foreground);
+}
+.network-invitations > :first-child:not([data-slot="tabs"]) {
+  margin-top: var(--gutter);
+}
+.network-invitations [role="tablist"] {
+  display: flex;
+  gap: 22px;
+  margin-inline: calc(-1 * var(--gutter));
+  padding-inline: var(--gutter);
+  border-bottom: 1px solid var(--border);
+}
+.network-invitations :is([role="tab"], h3, summary) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  list-style: none;
+  letter-spacing: -0.01em;
+}
+.network-invitations [role="tab"] {
+  padding: 11px 1px;
+  margin-bottom: -1px;
+  color: var(--muted-foreground);
+  border-bottom: 2px solid transparent;
+}
+.network-invitations [role="tab"]:hover,
+.network-invitations summary:hover {
+  color: var(--foreground);
+}
+.network-invitations [role="tab"][aria-selected="true"] {
+  color: var(--ring);
+  border-color: currentColor;
+}
+.network-invitations [role="tabpanel"]:not([hidden]) {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.network-invitations :is([role="tab"], h3, summary) svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  stroke-width: 1.7;
+}
+.network-invitations h3,
+.network-invitations strong {
+  font-weight: 560;
+  margin: 0;
+}
+.network-invitations h3 svg,
+.network-invitations .invite-slots summary svg {
+  color: var(--ring);
+}
+.network-invitations summary {
+  color: var(--ink);
+  min-height: 28px;
+}
+.network-invitations summary::-webkit-details-marker {
+  display: none;
+}
+.network-invitations summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  color: var(--muted-foreground);
+  margin: 0 4px 0 auto;
+  transform: rotate(-45deg);
+  flex: none;
+}
+.network-invitations details[open] > summary::after {
+  transform: rotate(45deg);
+}
+.network-invitations summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.network-invitations .invite-slots {
+  margin: 16px 0 20px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ring) 7%, transparent);
+}
+.network-invitations .invite-slots summary span {
+  font-size: 12px;
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+.network-invitations .invite-slots summary::after {
+  margin-left: 4px;
+}
+.network-invitations .invite-slots[open] > p {
+  margin: 5px 0;
+  color: var(--ink);
+}
+.network-invitations .ui-button {
+  justify-self: start;
+  min-height: 32px;
+  font-size: 12px;
+  border-radius: 7px;
+  line-height: 1.4;
+  font-weight: 500;
+  padding: 6px 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.network-invitations .ui-button.text-button {
+  padding-inline: 6px;
+}
+.network-invitations :is(p, small) {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.network-invitations [role="status"] {
+  font-size: 12px;
+  color: var(--ink);
+}
+.network-invitations label {
+  color: var(--ink);
+  font-weight: 520;
+  gap: 7px;
+}
+.network-invitations :is(input, textarea) {
+  padding: 8px 10px;
+  border-color: var(--input);
+  border-radius: 7px;
+  font:
+    400 13px/1.45 "Inter Variable",
+    system-ui,
+    sans-serif;
+  background: var(--background);
+  color: var(--foreground);
+}
+.network-invitations input::placeholder,
+.network-invitations textarea::placeholder {
+  color: var(--muted-foreground);
+}
+.network-invitations code,
+.network-invitations textarea {
+  font:
+    12px/1.55 ui-monospace,
+    monospace;
+  resize: vertical;
+}
+.network-invitations :is(.sky-invite, .ask-flow, .invite-membership) {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.network-invitations .sky-invite:empty {
+  display: none;
+}
+.network-invitations
+  :is(.invite-offline, .invite-membership + details, .invite-inbox > h3) {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  margin-top: 2px;
+}
+.network-invitations .invite-membership {
+  gap: 6px;
+}
+.network-invitations .invite-membership > h3 + p {
+  font-size: 13px;
+  color: var(--ink);
+}
+.network-invitations
+  :is(.invite-inbox > form, .sky-lookup:not(:has(> strong))) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.network-invitations
+  :is(.invite-inbox > form, .sky-lookup:not(:has(> strong)))
+  > button {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 37px;
+}
+.network-invitations .sky-lookup > small {
+  grid-column: 1 / -1;
+}
+.network-invitations .sky-lookup > strong {
+  color: var(--ring);
+}
+.network-invitations .invite-inbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.network-invitations :is(.ask-card, .sky-ticket) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 12px;
+  gap: 8px;
+  background: var(--background);
+  border: none;
+  border-radius: 8px;
+}
+.network-invitations :is(.ask-card, .sky-ticket) > :not(button) {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.network-invitations .ask-card p {
+  font-size: 13px;
+  color: var(--ink);
+}
+@container (max-width: 425px) {
+  .network-invitations [role="tablist"] {
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .network-invitations [role="tab"] {
+    font-size: 12px;
+    padding: 12px 0;
+  }
+  .network-invitations [role="tab"] svg {
+    display: none;
+  }
+  .network-invitations .invite-slots summary {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 1px 8px;
+  }
+  .network-invitations .invite-slots summary span {
+    grid-column: 2;
+    margin-left: 0;
+  }
+  .network-invitations .invite-slots summary::after {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+  .network-invitations
+    :is(.invite-inbox > form, .sky-lookup:not(:has(> strong))) {
+    grid-template-columns: 1fr;
+  }
+  .network-invitations
+    :is(.invite-inbox > form, .sky-lookup:not(:has(> strong)))
+    > button {
+    grid-column: auto;
+    grid-row: auto;
+    min-height: 36px;
+  }
+  .network-invitations :is(input, textarea) {
+    font-size: 16px;
+  }
+}

@@ -27,6 +27,7 @@ pub mod agent;
 mod agent_search;
 mod circle_identity;
 pub use circle_identity::CircleIdentity;
+mod discovery_schedule;
 mod files;
 pub mod invite_requests;
 pub mod onboarding;
@@ -313,7 +314,7 @@ pub enum Request {
         name: String,
         enabled: bool,
     },
-    /// Inspect or configure serving budgets. Mode: auto/off/light/full.
+    /// Inspect or configure serving budgets. Mode: auto/off/light/plugged/full.
     Seeding {
         mode: Option<String>,
         network: Option<String>,
@@ -1029,7 +1030,7 @@ impl Host {
             Request::Seeding { mode, network } => {
                 self.seeding(
                     serde_json::from_value(json!(mode))
-                        .context("Expected seeding mode auto, off, light, or full")?,
+                        .context("Expected seeding mode auto, off, light, plugged, or full")?,
                     serde_json::from_value(json!(network))
                         .context("Expected network unknown, metered, or unmetered")?,
                 )
@@ -1318,13 +1319,10 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
     file.persist(&path)?;
     let weak = Arc::downgrade(&host);
     let wake = host.network_wake.clone();
+    let device = host.device.clone();
     let background = tokio::spawn(async move {
         loop {
-            // Spread fleet restarts across the heartbeat window.
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(45 + rand::random::<u64>() % 31)) => {},
-                _ = wake.notified() => {},
-            }
+            discovery_schedule::wait(&device, &wake).await;
             let Some(host) = weak.upgrade() else { break };
             if host.device.mobile && !host.device.current().is_some_and(|state| state.foreground) {
                 continue;

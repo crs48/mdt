@@ -1,6 +1,7 @@
 use super::{
-    ALPN, MAX_RESPONSE, Node, PeerInfo, Request, ServingConnection, TIMEOUT, decode_ticket,
-    selection,
+    ALPN, MAX_RESPONSE, Node, PeerInfo, Request, ServingConnection, TIMEOUT,
+    activity::{Direction, Kind, Subject},
+    decode_ticket, selection,
 };
 use anyhow::{Context, Result, ensure};
 use futures_util::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
@@ -236,21 +237,31 @@ impl Node {
             send.write_all(&serde_json::to_vec(&Request::Get { id: id.into() })?)
                 .await?;
             send.finish()?;
+            let transfer = self.activity.begin(
+                connection.0.remote_id(),
+                Direction::Download,
+                Kind::Posts,
+                None,
+            );
             let bytes = recv.read_to_end(MAX_RESPONSE).await?;
             let post: mdt_core::Document =
                 serde_json::from_slice::<Option<_>>(&bytes)?.context("Post not found on peer")?;
             ensure!(post.id == id, "Peer returned a different post");
+            transfer.progress(bytes.len() as u64);
             let store = self.store.clone();
             let accounting = self.accounting.clone();
             // Verification and durable file/index writes must not stall other
             // connections on the async networking worker.
-            tokio::task::spawn_blocking(move || {
+            let post = tokio::task::spawn_blocking(move || {
                 store.receive_public(&post)?;
                 ensure!(!store.document_withdrawn(&post)?, "Post is withdrawn");
                 accounting.download(bytes.len() as u64);
-                Ok(post)
+                Ok::<_, anyhow::Error>(post)
             })
-            .await?
+            .await??;
+            transfer.describe(Subject::posts(std::slice::from_ref(&post)));
+            transfer.complete();
+            Ok(post)
         })
         .await
         .context("Peer document request timed out")?

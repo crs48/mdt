@@ -97,7 +97,14 @@ export function KeyTips() {
           : null;
       if (el === active) return;
       cancel();
-      if (!el) return;
+      // These controls already render their own preview or explanation.
+      if (
+        !el ||
+        el.matches(
+          ".transfer-item,.transfer-help,.net-node,.net-map-help,.network-person",
+        )
+      )
+        return;
       const focus = e.type === "focusin";
       if (focus && !el.matches(":focus-visible")) return;
       active = el;

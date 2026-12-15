@@ -1,5 +1,7 @@
 //! Local serving budgets. They do not advertise availability or promise custody.
-use crate::device::{Conditions, DeviceMonitor};
+use crate::device::{
+    BackgroundConfig, BackgroundConnections, BackgroundUpload, Conditions, DeviceMonitor,
+};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -16,6 +18,8 @@ pub enum Mode {
     Auto,
     Off,
     Light,
+    /// Only serve with confirmed external power, at the light budget.
+    Plugged,
     Full,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,7 +43,7 @@ pub enum Power {
     Battery,
     Unknown,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Limits {
     pub connections: usize,
     pub session_bytes: u64,
@@ -47,16 +51,33 @@ pub struct Limits {
     pub bytes_per_minute: u64,
     pub requests_per_minute: u64,
 }
+
+impl Limits {
+    fn capped(mut self, background: BackgroundConfig) -> Self {
+        self.connections = match background.connections {
+            BackgroundConnections::Default => self.connections,
+            BackgroundConnections::One => self.connections.min(1),
+            BackgroundConnections::Two => self.connections.min(2),
+            BackgroundConnections::Four => self.connections.min(4),
+        };
+        // Pause freezes the bucket. Only the effective serving limits become
+        // zero, so resuming never grants another burst.
+        let (rate, burst) = match background.upload {
+            BackgroundUpload::Default | BackgroundUpload::Paused => return self,
+            BackgroundUpload::Light => (MIB, 8 * MIB),
+            BackgroundUpload::Minimal => (MIB / 4, MIB),
+        };
+        self.bytes_per_minute = self.bytes_per_minute.min(rate);
+        self.burst_bytes = self.burst_bytes.min(burst);
+        self.session_bytes = self.session_bytes.min(burst);
+        self
+    }
+}
+
 impl Config {
     pub fn limits(self, power: Power) -> Limits {
-        if self.mode == Mode::Off {
-            return Limits {
-                connections: 0,
-                session_bytes: 0,
-                burst_bytes: 0,
-                bytes_per_minute: 0,
-                requests_per_minute: 0,
-            };
+        if self.mode == Mode::Off || (self.mode == Mode::Plugged && power != Power::External) {
+            return Limits::default();
         }
         // Full explicitly asserts a provisioned seeder. Auto never guesses that an
         // unknown network is unmetered or that an unknown power source is mains.
@@ -91,8 +112,19 @@ pub struct Status {
     pub conditions: Option<Conditions>,
     pub paused_reason: Option<String>,
 }
+
+impl Status {
+    pub(crate) fn dedicated(&self) -> bool {
+        !self.mobile
+            && self.config.mode == Mode::Full
+            && self.config.network == Network::Unmetered
+            && self.limits == self.config.limits(self.power)
+    }
+}
+
 struct State {
     device: Arc<DeviceMonitor>,
+    background: BackgroundConfig,
     config: Config,
     power: Power,
     bytes: f64,
@@ -101,13 +133,25 @@ struct State {
 }
 pub(crate) struct Controller(Mutex<State>);
 impl State {
-    fn limits(&self) -> Limits {
-        if self.device.pause_reason().is_some() {
-            return Config {
-                mode: Mode::Off,
-                ..self.config
+    fn pause_reason(&self) -> Option<&'static str> {
+        if self.config.mode == Mode::Off {
+            Some("Seeding is turned off")
+        } else if self.background.upload == BackgroundUpload::Paused {
+            Some("Sharing is paused while MDT is in the background")
+        } else if !self.device.mobile && self.config.mode == Mode::Plugged {
+            match self.power {
+                Power::Battery => Some("Waiting for external power"),
+                Power::Unknown => Some("Cannot confirm external power on this device"),
+                Power::External => None,
             }
-            .limits(self.power);
+        } else {
+            self.device.pause_reason()
+        }
+    }
+
+    fn limits(&self) -> Limits {
+        if self.pause_reason().is_some() {
+            return Limits::default();
         }
         self.budget_limits()
     }
@@ -121,7 +165,14 @@ impl State {
                 requests_per_minute: 120,
             };
         }
-        self.config.limits(self.power)
+        // A power pause freezes the light bucket. Start with its normal
+        // allowance, even when launched on battery, and respect background caps.
+        let power = if self.config.mode == Mode::Plugged {
+            Power::External
+        } else {
+            self.power
+        };
+        self.config.limits(power).capped(self.background)
     }
 }
 impl Controller {
@@ -131,6 +182,7 @@ impl Controller {
     }
     pub fn with_device(config: Config, power: Power, device: Arc<DeviceMonitor>) -> Self {
         let mut state = State {
+            background: device.effective_background().0,
             device,
             config,
             power,
@@ -146,13 +198,25 @@ impl Controller {
         Self(Mutex::new(state))
     }
     fn update(state: &mut State, now: Instant) {
+        let (background, changed) = state.device.effective_background();
+        state.background = background;
         // An explicit pause freezes remaining credit. It neither destroys the
         // balance nor accrues credit while off; toggling cannot refill a bucket.
-        if state.config.mode == Mode::Off {
+        if state.config.mode == Mode::Off
+            || background.upload == BackgroundUpload::Paused
+            || (!state.device.mobile
+                && state.config.mode == Mode::Plugged
+                && state.power != Power::External)
+        {
             state.updated = now;
             return;
         }
-        let elapsed = now.duration_since(state.updated).as_secs_f64() / 60.;
+        // Focus events can coalesce between reads. Never refill at foreground
+        // rates for time spent under a background cap or pause.
+        let elapsed = now
+            .saturating_duration_since(state.updated.max(changed))
+            .as_secs_f64()
+            / 60.;
         let limits = state.budget_limits();
         state.bytes =
             (state.bytes + elapsed * limits.bytes_per_minute as f64).min(limits.burst_bytes as f64);
@@ -176,15 +240,22 @@ impl Controller {
             },
             mobile: state.device.mobile,
             conditions: state.device.current(),
-            paused_reason: if state.config.mode == Mode::Off {
-                Some("Seeding is turned off".into())
-            } else {
-                state.device.pause_reason().map(str::to_owned)
-            },
+            paused_reason: state.pause_reason().map(str::to_owned),
             limits: state.limits(),
             remaining_burst_bytes: state.bytes as u64,
         }
     }
+
+    // An ordinary focus change must not cancel existing jobs. Only retire
+    // handlers when a background connection cap or pause is actually in force.
+    pub fn background_connection_limit(&self) -> Option<usize> {
+        let mut state = self.0.lock().unwrap();
+        Self::update(&mut state, Instant::now());
+        (state.background.connections != BackgroundConnections::Default
+            || state.background.upload == BackgroundUpload::Paused)
+            .then(|| state.limits().connections)
+    }
+
     pub fn configure(&self, config: Config) {
         let mut state = self.0.lock().unwrap();
         Self::update(&mut state, Instant::now());
@@ -224,7 +295,8 @@ impl Controller {
     }
     // Recheck during long transfers, including a power change or explicit off.
     pub fn allows(&self, reserved_session_bytes: u64) -> bool {
-        let state = self.0.lock().unwrap();
+        let mut state = self.0.lock().unwrap();
+        Self::update(&mut state, Instant::now());
         let limits = state.limits();
         limits.connections > 0 && reserved_session_bytes <= limits.session_bytes
     }
@@ -287,6 +359,101 @@ fn parse_macos_power(output: &str) -> Power {
 mod tests {
     use super::*;
     use crate::device::Connection;
+
+    #[test]
+    fn desktop_caps_restrict_existing_limits_and_restore_without_refilling() {
+        let device = Arc::new(DeviceMonitor::new(false));
+        let full = Config {
+            mode: Mode::Full,
+            network: Network::Unmetered,
+        };
+        let controller = Controller::with_device(full, Power::External, device.clone());
+        let mut preferences = BackgroundConfig {
+            upload: BackgroundUpload::Light,
+            connections: BackgroundConnections::Four,
+            ..BackgroundConfig::default()
+        };
+        device.configure_background(preferences);
+        assert_eq!(controller.status().limits, full.limits(Power::External));
+        assert!(controller.status().dedicated());
+        assert_eq!(controller.background_connection_limit(), None);
+        device.set_backgrounded(true);
+        let light = controller.status();
+        assert!(!light.dedicated());
+        assert_eq!(controller.background_connection_limit(), Some(4));
+        assert_eq!(light.config.mode, Mode::Full);
+        assert_eq!(light.limits.connections, 4);
+        assert_eq!(light.limits.bytes_per_minute, MIB);
+        assert_eq!(light.remaining_burst_bytes, 8 * MIB);
+        assert!(!controller.allows(9 * MIB));
+
+        preferences.upload = BackgroundUpload::Minimal;
+        preferences.connections = BackgroundConnections::One;
+        device.configure_background(preferences);
+        let minimal = controller.status();
+        assert_eq!(minimal.limits.connections, 1);
+        assert_eq!(minimal.limits.bytes_per_minute, MIB / 4);
+        assert_eq!(minimal.remaining_burst_bytes, MIB);
+        assert!(!controller.allows(2 * MIB));
+        controller.reserve(MIB, &mut 0).unwrap();
+        {
+            let mut state = controller.0.lock().unwrap();
+            let minute = state.updated + std::time::Duration::from_secs(60);
+            Controller::update(&mut state, minute);
+            assert_eq!(state.bytes, (MIB / 4) as f64);
+        }
+        device.set_backgrounded(false);
+        assert_eq!(controller.status().limits, full.limits(Power::External));
+        assert!(controller.status().dedicated());
+        assert!(controller.reserve(2 * MIB, &mut 0).is_err());
+
+        controller.configure(Config::default());
+        preferences.connections = BackgroundConnections::Four;
+        device.configure_background(preferences);
+        device.set_backgrounded(true);
+        assert_eq!(controller.status().limits.connections, 2);
+        controller.configure(Config {
+            mode: Mode::Off,
+            ..full
+        });
+        assert_eq!(controller.status().limits, Limits::default());
+        device.set_backgrounded(false);
+        assert!(!controller.allows(0));
+    }
+
+    #[test]
+    fn desktop_pause_stops_live_streams_and_does_not_accumulate_credit() {
+        let device = Arc::new(DeviceMonitor::new(false));
+        let controller =
+            Controller::with_device(Config::default(), Power::External, device.clone());
+        controller.reserve(8 * MIB, &mut 0).unwrap();
+        assert!(controller.allows(8 * MIB));
+        device.configure_background(BackgroundConfig {
+            upload: BackgroundUpload::Paused,
+            ..BackgroundConfig::default()
+        });
+        device.set_backgrounded(true);
+        assert!(!controller.allows(8 * MIB));
+        assert!(controller.request().is_err());
+        assert!(controller.reserve(1, &mut 0).is_err());
+        let paused = controller.status();
+        assert_eq!(controller.background_connection_limit(), Some(0));
+        assert!(paused.paused_reason.unwrap().contains("background"));
+        assert_eq!(paused.limits, Limits::default());
+        {
+            let mut state = controller.0.lock().unwrap();
+            let balance = state.bytes;
+            let later = state.updated + std::time::Duration::from_secs(600);
+            Controller::update(&mut state, later);
+            assert_eq!(state.bytes, balance);
+            // Simulate a long idle pause with no polling until foreground.
+            state.updated = Instant::now() - std::time::Duration::from_secs(600);
+        }
+        device.set_backgrounded(false);
+        assert!(controller.status().paused_reason.is_none());
+        assert!(controller.reserve(MIB, &mut 0).is_err());
+        assert!(controller.request().is_ok());
+    }
 
     fn eligible() -> Conditions {
         Conditions {
@@ -386,7 +553,7 @@ mod tests {
                 ..good
             },
         ];
-        for mode in [Mode::Auto, Mode::Light, Mode::Full] {
+        for mode in [Mode::Auto, Mode::Light, Mode::Plugged, Mode::Full] {
             for network in [Network::Unknown, Network::Metered, Network::Unmetered] {
                 let device = Arc::new(DeviceMonitor::new(true));
                 let controller = Controller::with_device(
@@ -420,6 +587,67 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn plugged_requires_confirmed_external_power_and_keeps_the_light_budget() {
+        let config = Config {
+            mode: Mode::Plugged,
+            network: Network::Unmetered,
+        };
+        let controller = Controller::new(config, Power::Unknown);
+        assert!(controller.status().paused_reason.is_some());
+        assert!(controller.request().is_err());
+        assert!(controller.reserve(1, &mut 0).is_err());
+        controller.power(Power::External);
+        assert_eq!(controller.status().limits.connections, 2);
+        assert!(controller.status().paused_reason.is_none());
+        controller.request().unwrap();
+        controller.reserve(8 * MIB, &mut 0).unwrap();
+        controller.power(Power::Battery);
+        assert!(!controller.allows(8 * MIB));
+        assert_eq!(controller.status().limits.connections, 0);
+        controller.power(Power::External);
+        assert!(controller.reserve(MIB, &mut 0).is_err());
+        controller.configure(Config::default());
+        assert!(controller.allows(0));
+    }
+
+    #[test]
+    fn plugged_respects_background_caps_and_freezes_credit_on_battery() {
+        let device = Arc::new(DeviceMonitor::new(false));
+        let controller = Controller::with_device(
+            Config {
+                mode: Mode::Plugged,
+                network: Network::Unmetered,
+            },
+            Power::External,
+            device.clone(),
+        );
+        device.configure_background(BackgroundConfig {
+            upload: BackgroundUpload::Minimal,
+            connections: BackgroundConnections::One,
+            ..BackgroundConfig::default()
+        });
+        device.set_backgrounded(true);
+        assert_eq!(controller.status().limits.connections, 1);
+        assert_eq!(controller.status().limits.bytes_per_minute, MIB / 4);
+        controller.reserve(MIB, &mut 0).unwrap();
+        controller.power(Power::Battery);
+        assert_eq!(controller.status().limits.connections, 0);
+        {
+            let mut state = controller.0.lock().unwrap();
+            let balance = state.bytes;
+            let later = state.updated + std::time::Duration::from_secs(600);
+            Controller::update(&mut state, later);
+            assert_eq!(state.bytes, balance);
+            state.updated = Instant::now();
+        }
+        device.set_backgrounded(false);
+        assert!(!controller.allows(0));
+        controller.power(Power::External);
+        assert!(controller.reserve(MIB, &mut 0).is_err());
+        assert_eq!(controller.status().limits.connections, 2);
+    }
+
     #[test]
     fn auto_requires_external_power_and_explicit_unmetered_network() {
         let auto = Config::default();

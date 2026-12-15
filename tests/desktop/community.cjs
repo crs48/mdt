@@ -45,9 +45,13 @@ workspace(async (_, page) => {
   await page.waitForFunction(
     () => window.lastScope?.community && !window.lastScope.following,
   );
-  await tab("Network");
-  await tab("Invitation requests");
-  await page.getByLabel("Request link", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Network", exact: true }).click();
+  await page.getByRole("button", { name: "Invitation requests" }).click();
+  const invites = page.getByRole("dialog", { name: "Invitations" });
+  await invites
+    .getByRole("tab", { name: "Requests", selected: true })
+    .waitFor();
+  await invites.getByLabel("Request link", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log("Community, Explore, Following and the invitation inbox passed");
 }).catch((error) => {

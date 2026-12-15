@@ -75,6 +75,11 @@ pub struct Status {
     pub checkpoint_error: Option<String>,
 }
 
+/// Read a profile's last checkpoint without starting a peer endpoint.
+pub fn saved_status(root: &Path) -> Result<Status> {
+    Ok(Accounting::open(root)?.status())
+}
+
 impl Accounting {
     pub fn open(root: &Path) -> Result<Self> {
         let directory = mdt_core::library::checked_path(root, Path::new(".mdt/private/network"))?;
@@ -251,7 +256,7 @@ mod tests {
         second.download(100);
         first.flush().unwrap();
         second.flush().unwrap();
-        let restored = Accounting::open(root.path()).unwrap().status();
+        let restored = saved_status(root.path()).unwrap();
         assert_eq!(restored.traffic.uploaded_bytes, 200);
         assert_eq!(restored.traffic.downloaded_bytes, 100);
         assert_eq!(restored.ratio, Some(2.));
