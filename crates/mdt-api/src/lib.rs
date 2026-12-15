@@ -463,9 +463,15 @@ impl Host {
         if let Some(node) = node.as_ref() {
             return Ok(node.clone());
         }
+        // Keep transport startup out of every caller's future, even when the
+        // node is already running. Reviewed sync adds several nested awaits.
         let started = Arc::new(
-            Node::start_with_device(self.store.clone(), self.local_only, self.device.clone())
-                .await?,
+            Box::pin(Node::start_with_device(
+                self.store.clone(),
+                self.local_only,
+                self.device.clone(),
+            ))
+            .await?,
         );
         *node = Some(started.clone());
         Ok(started)
@@ -1075,8 +1081,8 @@ impl Host {
     async fn sync(&self, ticket: &str, author: Option<&str>) -> Result<Value> {
         let node = self.node().await?;
         let result = match author {
-            Some(author) => node.sync_author(ticket, author).await?,
-            None => node.sync(ticket).await?,
+            Some(author) => Box::pin(node.sync_author(ticket, author)).await?,
+            None => Box::pin(node.sync(ticket)).await?,
         };
         Ok(serde_json::to_value(result)?)
     }
