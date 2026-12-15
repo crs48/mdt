@@ -842,6 +842,8 @@ impl Store {
         self.missing_media_for(Some(author))
     }
 
+    // Routine sync polls check receipts and lengths. Explicit fetches verify
+    // individual digests so a poll never has to hash the whole library.
     fn missing_media_for(&self, author: Option<&str>) -> Result<Vec<crate::Attachment>> {
         let db = self.connection()?;
         let sql = match author {

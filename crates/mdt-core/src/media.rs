@@ -138,8 +138,13 @@ impl BlobStore {
         {
             return Ok(());
         }
-        let used = std::fs::read_dir(&self.root)?.try_fold(0u64, |n, e| {
-            Ok::<_, std::io::Error>(n + e?.metadata()?.len())
+        // A replacement of a damaged cache entry also fits at the quota limit.
+        let used = std::fs::read_dir(&self.root)?.try_fold(0u64, |n, entry| {
+            let entry = entry?;
+            if entry.file_name() == attachment.hash.as_str() {
+                return Ok::<_, std::io::Error>(n);
+            }
+            Ok(n + entry.metadata()?.len())
         })?;
         ensure!(
             used + attachment.size <= MAX_BLOB_STORE,
@@ -194,10 +199,16 @@ impl crate::Store {
         Ok(allowed_for(&db, id, attachment)? && self.blobs().available(attachment))
     }
 
-    /// For download planning only. Serving also requires an active public post.
+    /// An explicit fetch can skip a download only if the public bytes still
+    /// verify. Release the index lock before hashing the requested file.
     pub fn public_media_available(&self, attachment: &Attachment) -> Result<bool> {
         let db = self.connection()?;
-        Ok(is_public(&db, attachment)? && self.blobs().available(attachment))
+        if !is_public(&db, attachment)? {
+            return Ok(false);
+        }
+        drop(db);
+        let path = self.blobs().path(&attachment.hash)?;
+        Ok(crate::portable::verify_media(&path, attachment).is_ok())
     }
 
     /// A public receipt attests to a complete independent transfer. A signed
