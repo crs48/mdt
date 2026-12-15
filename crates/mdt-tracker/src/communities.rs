@@ -2,7 +2,8 @@
 //! subscription is independent of witness quorum policy and publishing grants.
 use crate::{
     client::Client,
-    witness::{Endpoint, Receipt, WireCheckpoint, valid_community},
+    protocol::PublicPost,
+    witness::{Endpoint, Receipt, Submission, WireCheckpoint, valid_community},
 };
 use anyhow::{Context, Result, ensure};
 use mdt_core::{Document, Store, identity, library, now, settings};
@@ -35,6 +36,16 @@ pub struct Community {
 pub struct Refresh {
     pub subscription: Community,
     pub posts: Vec<Document>,
+}
+
+/// An HTTP acknowledgment from one witness cannot establish a quorum time.
+#[derive(Debug, Serialize)]
+pub struct Publication {
+    pub post_id: String,
+    pub subscription: Community,
+    pub submitted: bool,
+    pub cached: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -158,6 +169,37 @@ impl Community {
     fn matches(&self, origin: &str, slug: &str) -> bool {
         self.origin.trim_end_matches('/') == origin.trim_end_matches('/') && self.community == slug
     }
+
+    fn require_pin(&self, store: &Store) -> Result<()> {
+        let saved = list(store)?
+            .into_iter()
+            .find(|e| e.matches(&self.origin, &self.community))
+            .context("No subscription for this community")?;
+        self.require_scope(&saved)
+    }
+
+    fn require_scope(&self, saved: &Self) -> Result<()> {
+        ensure!(
+            saved.key == self.key
+                && saved.required_tag == self.required_tag
+                && saved.members_only == self.members_only
+                && saved.content == self.content,
+            "Community scope changed. Review it and subscribe again."
+        );
+        Ok(())
+    }
+
+    fn require_tag(&self, post: &Document) -> Result<()> {
+        if let Some(tag) = &self.required_tag {
+            ensure!(
+                post.body
+                    .split_whitespace()
+                    .any(|word| word.strip_prefix('#') == Some(tag.as_str())),
+                "Community requires the tag #{tag}"
+            );
+        }
+        Ok(())
+    }
 }
 
 async fn confirm(origin: &str, slug: &str, key: &str) -> Result<Community> {
@@ -208,22 +250,69 @@ pub fn unsubscribe(store: &Store, origin: &str, community: &str) -> Result<bool>
     })
 }
 
-/// Read-only preview. A witness receipt never grants public cache admission.
-pub async fn refresh(store: &Store, origin: &str, community: &str) -> Result<Refresh> {
+async fn confirmed_subscription(store: &Store, origin: &str, community: &str) -> Result<Community> {
     let pin = list(store)?
         .into_iter()
         .find(|e| e.matches(origin, community))
         .context("No subscription for this community")?;
     let subscription = confirm(&pin.origin, &pin.community, &pin.key).await?;
-    ensure!(
-        subscription.required_tag == pin.required_tag
-            && subscription.members_only == pin.members_only
-            && subscription.content == pin.content,
-        "Community scope changed. Review it and subscribe again."
-    );
+    subscription.require_scope(&pin)?;
+    // Re-read after discovery in case of concurrent unsubscribe or re-pinning.
+    subscription.require_pin(store)?;
+    Ok(subscription)
+}
+
+/// Send one approved public document to the selected witness. Wait for
+/// admission before issuing a separate public cache grant. No media uploads.
+pub async fn publish(
+    store: &Store,
+    origin: &str,
+    community: &str,
+    id: &str,
+) -> Result<Publication> {
+    let subscription = confirmed_subscription(store, origin, community).await?;
+    let post = store.approved_public_post(id)?;
+    subscription.require_tag(&post)?;
+    let client = Client::anonymous(&subscription.origin)?;
+    let submission = Submission::create(
+        store.identity(),
+        post,
+        &subscription.community,
+        &subscription.key,
+    )?;
+    client.submit_witness(&submission).await?;
+    let mut result = Publication {
+        post_id: id.to_owned(),
+        subscription,
+        submitted: true,
+        cached: false,
+        error: None,
+    };
+    if result.subscription.content {
+        // The witness may already have logged the ID. Preserve that outcome
+        // even if local approval changed or the public cache is unavailable.
+        let cache = async {
+            result.subscription.require_pin(store)?;
+            let post = store.approved_public_post(id)?;
+            client
+                .cache_post(&PublicPost::create(store.identity(), post)?)
+                .await
+        }
+        .await;
+        match cache {
+            Ok(()) => result.cached = true,
+            Err(error) => result.error = Some(format!("Public cache unconfirmed: {error}")),
+        }
+    }
+    Ok(result)
+}
+
+/// Read-only preview. A witness receipt never grants public cache admission.
+pub async fn refresh(store: &Store, origin: &str, community: &str) -> Result<Refresh> {
+    let subscription = confirmed_subscription(store, origin, community).await?;
     let mut posts = Vec::new();
     if subscription.content {
-        let client = Client::anonymous(&pin.origin)?;
+        let client = Client::anonymous(&subscription.origin)?;
         let page: Vec<Item> = client
             .community_get(&format!("v1/communities/{community}/posts"), MAX_BYTES)
             .await?;
@@ -232,7 +321,7 @@ pub async fn refresh(store: &Store, origin: &str, community: &str) -> Result<Ref
         let mut last = u64::MAX;
         for Item { post, receipt } in page {
             let receipt = receipt.expand(checkpoint.as_ref())?;
-            receipt.verify(&post, &pin.key, &pin.community, now())?;
+            receipt.verify(&post, &subscription.key, &subscription.community, now())?;
             ensure!(
                 receipt.index < last
                     && checkpoint
@@ -240,13 +329,7 @@ pub async fn refresh(store: &Store, origin: &str, community: &str) -> Result<Ref
                         .is_none_or(|cp| cp == &receipt.checkpoint),
                 "Inconsistent community page"
             );
-            ensure!(
-                pin.required_tag.as_ref().is_none_or(|tag| post
-                    .body
-                    .split_whitespace()
-                    .any(|word| word.strip_prefix('#') == Some(tag.as_str()))),
-                "Unexpected community tag"
-            );
+            subscription.require_tag(&post)?;
             last = receipt.index;
             checkpoint = Some(receipt.checkpoint);
             if !store.is_blocked(&post.metadata.author)? && !store.document_withdrawn(&post)? {

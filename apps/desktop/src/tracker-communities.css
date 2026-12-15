@@ -55,9 +55,6 @@
   font-size: 13px;
   cursor: pointer;
 }
-.tracker-card summary svg {
-  vertical-align: -2px;
-}
 .tracker-card details[open] > * + * {
   margin-top: 10px;
 }
@@ -90,4 +87,11 @@
 }
 .tracker-posts details div {
   white-space: pre-wrap;
+}
+.tracker-preview {
+  max-height: 30vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  border-left: 2px solid var(--input);
+  padding-left: 10px;
 }

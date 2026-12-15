@@ -1,5 +1,5 @@
 use super::{AppState, CommandResult, blocking};
-use mdt_tracker::communities::{self, Community, Refresh};
+use mdt_tracker::communities::{self, Community, Publication, Refresh};
 use tauri::State;
 
 #[tauri::command]
@@ -46,6 +46,27 @@ pub(super) async fn tracker_refresh(
     community: String,
 ) -> CommandResult<Refresh> {
     communities::refresh(&state.store, &origin, &community)
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+pub(super) async fn tracker_publish_preview(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<mdt_core::Document> {
+    let store = state.store.clone();
+    blocking(move || store.approved_public_post(&id)).await
+}
+
+#[tauri::command]
+pub(super) async fn tracker_publish(
+    state: State<'_, AppState>,
+    origin: String,
+    community: String,
+    id: String,
+) -> CommandResult<Publication> {
+    communities::publish(&state.store, &origin, &community, &id)
         .await
         .map_err(|error| format!("{error:#}"))
 }

@@ -649,6 +649,8 @@ pub fn run() {
                     communities::tracker_subscribe,
                     communities::tracker_unsubscribe,
                     communities::tracker_refresh,
+                    communities::tracker_publish_preview,
+                    communities::tracker_publish,
                     files::mobile_export,
                     delivery_preview,
                     social_outbox,

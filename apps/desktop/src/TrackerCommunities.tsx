@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, KeyRound, RefreshCw, Search } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { Button } from "./components/ui";
 import type { Post } from "./types";
 import "./tracker-communities.css";
@@ -15,9 +15,20 @@ type Tracker = {
   content: boolean;
 };
 type Feed = { subscription: Tracker; posts: Post[] };
+type Publication = {
+  cached: boolean;
+  submitted: boolean;
+  error: string | null;
+};
 const defaultUrl = "https://tracker.mdt.sh";
 const address = ({ origin, community }: Tracker) => ({ origin, community });
-const id = (tracker: Tracker) => JSON.stringify(address(tracker));
+const id = ({ origin, community }: Tracker) =>
+  origin.replace(/\/$/, "") + "/" + community;
+const sameScope = (saved: Tracker, candidate: Tracker) =>
+  saved.key === candidate.key &&
+  saved.content === candidate.content &&
+  saved.members_only === candidate.members_only &&
+  saved.required_tag === candidate.required_tag;
 
 function TrackerCard({
   tracker,
@@ -33,9 +44,11 @@ function TrackerCard({
         <span className="pill">
           {tracker.content ? "Public feed" : "Witness only"}
         </span>
-        {tracker.members_only && <span className="pill">Members only</span>}
+        {tracker.members_only && (
+          <span className="pill">Member posts only</span>
+        )}
         {tracker.required_tag && (
-          <span className="tracker-tag">{tracker.required_tag}</span>
+          <span className="tracker-tag">#{tracker.required_tag}</span>
         )}
       </div>
       <code dir="ltr">{tracker.origin}</code>
@@ -71,11 +84,135 @@ function PublicPosts({ posts, subscription }: Feed) {
           <code>{metadata.author}</code>
           <div dir="auto">{body}</div>
           {!!metadata.attachments.length && (
-            <small>Attachments stay on the tracker.</small>
+            <small>Attachments are omitted from this preview.</small>
           )}
         </details>
       ))}
     </div>
+  );
+}
+
+function SharePost({
+  tracker,
+  busy,
+  run,
+}: {
+  tracker: Tracker;
+  busy: string;
+  run: (
+    action: string,
+    task: () => Promise<void>,
+    target: string,
+  ) => Promise<void>;
+}) {
+  const [value, setValue] = useState("");
+  const [post, setPost] = useState<Post>();
+  const [result, setResult] = useState<Publication>();
+  const target = id(tracker);
+  const reviewing = "review:" + target;
+  const sending = "send:" + target;
+
+  function review() {
+    void run(
+      reviewing,
+      async () => {
+        const preview = await invoke<Post>("tracker_publish_preview", {
+          id: value.trim(),
+        });
+        setPost(preview);
+      },
+      target,
+    );
+  }
+
+  function send() {
+    if (!post) return;
+    void run(
+      sending,
+      async () => {
+        const status = await invoke<Publication>("tracker_publish", {
+          ...address(tracker),
+          id: post.id,
+        });
+        setPost(undefined);
+        setValue("");
+        setResult(status);
+      },
+      target,
+    );
+  }
+
+  return (
+    <details>
+      <summary>Share a public post</summary>
+      {post ? (
+        <>
+          <code>{post.id}</code>
+          <div className="tracker-preview" dir="auto">
+            {post.body || "Attachments only"}
+            {!!post.metadata.attachments.length && (
+              <p>
+                Includes metadata for{" "}
+                {post.metadata.attachments
+                  .map((attachment) => attachment.name)
+                  .join(", ")}
+              </p>
+            )}
+          </div>
+          <p>
+            Send this signed public post to <strong>{tracker.community}</strong>{" "}
+            at {tracker.origin} for witnessing?{" "}
+            {tracker.content &&
+              "This also authorizes a public copy on the tracker. "}
+            No media files are uploaded. One witness alone cannot establish a
+            quorum.
+          </p>
+          <div className="tracker-line">
+            <Button variant="primary" disabled={!!busy} onClick={send}>
+              {busy === sending ? "Sending…" : "Send post"}
+            </Button>
+            <Button disabled={!!busy} onClick={() => setPost(undefined)}>
+              Cancel
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            Copy the post ID from Details &amp; history on one of your published
+            posts.
+          </p>
+          <div className="tracker-line">
+            <input
+              aria-label="Public post ID"
+              placeholder="Post ID"
+              value={value}
+              disabled={!!busy}
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(e) => {
+                setValue(e.target.value);
+                setResult(undefined);
+              }}
+            />
+            <Button
+              disabled={!!busy || !/^[a-f0-9]{64}$/.test(value.trim())}
+              onClick={review}
+            >
+              {busy === reviewing ? "Loading…" : "Review post"}
+            </Button>
+          </div>
+          {result && (
+            <p role={result.error ? "alert" : "status"}>
+              {result.cached && "Public copy cached. "}
+              {result.submitted &&
+                "Submitted to one witness. Confirmation is pending. "}
+              {result.error}
+            </p>
+          )}
+        </>
+      )}
+    </details>
   );
 }
 
@@ -89,7 +226,12 @@ export function TrackerCommunities({
   const [results, setResults] = useState<Tracker[]>();
   const [feed, setFeed] = useState<Feed>();
   const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ target?: string; message: string }>();
+  const pins = new Map(saved?.map((tracker) => [id(tracker), tracker]));
+  const candidates = results?.filter((tracker) => {
+    const pin = pins.get(id(tracker));
+    return !pin || !sameScope(pin, tracker);
+  });
 
   // Opening the network panel only reads the current profile's subscription list.
   useEffect(() => {
@@ -99,60 +241,76 @@ export function TrackerCommunities({
         if (active) setSaved(value);
       })
       .catch((err) => {
-        if (active) setError(String(err));
+        if (active) setError({ message: String(err) });
       });
     return () => {
       active = false;
     };
   }, []);
 
-  async function run(action: string, task: () => Promise<void>) {
+  async function run(
+    action: string,
+    task: () => Promise<void>,
+    target?: string,
+  ) {
     setBusy(action);
-    setError("");
+    setError(undefined);
     try {
       await task();
     } catch (err) {
-      setError(String(err));
+      setError({ target, message: String(err) });
     } finally {
       setBusy("");
     }
   }
 
   function editUrl(value?: string) {
-    setError("");
+    setError(undefined);
     setResults(undefined);
     setUrl(value);
   }
 
   function subscribe(tracker: Tracker) {
-    void run("subscribe", async () => {
-      const subscription = await invoke<Tracker>("tracker_subscribe", {
-        ...address(tracker),
-        key: tracker.key,
-      });
-      setSaved((list) => [subscription, ...(list ?? [])]);
-    });
+    void run(
+      "subscribe:" + id(tracker),
+      async () => {
+        const subscription = await invoke<Tracker>("tracker_subscribe", {
+          ...address(tracker),
+          key: tracker.key,
+        });
+        setSaved((list) => [subscription, ...(list ?? [])]);
+      },
+      "candidate:" + id(tracker),
+    );
   }
 
   function unsubscribe(tracker: Tracker) {
-    void run("unsubscribe", async () => {
-      await invoke("tracker_unsubscribe", address(tracker));
-      setSaved((list) => list?.filter((item) => id(item) !== id(tracker)));
-      if (feed && id(feed.subscription) === id(tracker)) setFeed(undefined);
-    });
+    void run(
+      "unsubscribe",
+      async () => {
+        await invoke("tracker_unsubscribe", address(tracker));
+        setSaved((list) => list?.filter((item) => id(item) !== id(tracker)));
+        if (feed && id(feed.subscription) === id(tracker)) setFeed(undefined);
+      },
+      id(tracker),
+    );
   }
 
   function refresh(tracker: Tracker) {
-    void run(id(tracker), async () => {
-      setFeed(undefined);
-      const value = await invoke<Feed>("tracker_refresh", address(tracker));
-      setSaved((list) =>
-        list?.map((item) =>
-          id(item) === id(tracker) ? value.subscription : item,
-        ),
-      );
-      setFeed(value);
-    });
+    void run(
+      id(tracker),
+      async () => {
+        setFeed(undefined);
+        const value = await invoke<Feed>("tracker_refresh", address(tracker));
+        setSaved((list) =>
+          list?.map((item) =>
+            id(item) === id(tracker) ? value.subscription : item,
+          ),
+        );
+        setFeed(value);
+      },
+      id(tracker),
+    );
   }
 
   return (
@@ -176,7 +334,7 @@ export function TrackerCommunities({
               Browse trackers
             </>
           ) : (
-            "Close browser"
+            "Hide directory"
           )}
         </Button>
       </div>
@@ -236,24 +394,28 @@ export function TrackerCommunities({
               No communities listed here. Try another tracker.
             </p>
           )}
+          {results && candidates && results.length > 0 && (
+            <small role="status">
+              {results.length} listed · {results.length - candidates.length}{" "}
+              already subscribed
+            </small>
+          )}
         </form>
       )}
-      {results?.map((tracker) => {
-        const current = saved?.find((item) => id(item) === id(tracker));
+      {candidates?.map((tracker) => {
+        const current = pins.get(id(tracker));
         return (
           <TrackerCard tracker={tracker} key={id(tracker)}>
             {current ? (
-              current.key === tracker.key ? (
-                <small className="tracker-line" role="status">
-                  <Check size={14} aria-hidden />
-                  Subscribed
-                </small>
-              ) : (
+              <>
                 <p role="alert">
-                  This key differs from your saved key. Verify the change with
-                  the community before unsubscribing.
+                  {current.key === tracker.key
+                    ? "The tracker’s posting rules or feed have changed."
+                    : "This key differs from your saved key."}{" "}
+                  Verify the change with the community before unsubscribing.
                 </p>
-              )
+                {current.key !== tracker.key && <code>{tracker.key}</code>}
+              </>
             ) : (
               <details>
                 <summary>Review tracker key</summary>
@@ -268,14 +430,19 @@ export function TrackerCommunities({
                   disabled={!!busy}
                   onClick={() => subscribe(tracker)}
                 >
-                  Subscribe
+                  {busy === "subscribe:" + id(tracker)
+                    ? "Subscribing…"
+                    : "Subscribe"}
                 </Button>
               </details>
+            )}
+            {error?.target === "candidate:" + id(tracker) && (
+              <p role="alert">{error.message}</p>
             )}
           </TrackerCard>
         );
       })}
-      {error && <p role="alert">{error}</p>}
+      {error && !error.target && <p role="alert">{error.message}</p>}
       {!saved &&
         (error ? (
           <Button
@@ -313,16 +480,18 @@ export function TrackerCommunities({
                 </Button>
               )}
             </div>
+            <SharePost tracker={tracker} busy={busy} run={run} />
             <details>
-              <summary>
-                <KeyRound size={13} aria-hidden /> Manage subscription
-              </summary>
+              <summary>Manage subscription</summary>
               <p>Unsubscribing removes this saved key from your profile.</p>
               <code>{tracker.key}</code>
               <Button disabled={!!busy} onClick={() => unsubscribe(tracker)}>
                 Unsubscribe
               </Button>
             </details>
+            {error?.target === id(tracker) && (
+              <p role="alert">{error.message}</p>
+            )}
             {visible && <PublicPosts {...feed} />}
           </TrackerCard>
         );

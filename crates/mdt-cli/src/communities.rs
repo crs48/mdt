@@ -20,6 +20,14 @@ pub enum Command {
     Unsubscribe { origin: String, community: String },
     /// Check the pin and preview recent verified public posts without importing.
     Refresh { origin: String, community: String },
+    /// Submit one approved public post to one witness and authorize caching on content trackers.
+    ///
+    /// No attachment files are uploaded. Submission alone establishes no quorum or witness time.
+    Publish {
+        origin: String,
+        community: String,
+        id: String,
+    },
 }
 
 impl Command {
@@ -37,6 +45,21 @@ impl Command {
             Self::Unsubscribe { origin, community } => super::data(
                 serde_json::json!({"removed": communities::unsubscribe(&Store::open(root)?, &origin, &community)?}),
             ),
+            Self::Publish {
+                origin,
+                community,
+                id,
+            } => {
+                let result =
+                    communities::publish(&Store::open(root)?, &origin, &community, &id).await?;
+                eprintln!(
+                    "Submitted to one witness. No quorum or witness time established. No attachment files uploaded."
+                );
+                if let Some(error) = result.error {
+                    anyhow::bail!("Witness accepted post {}. {}", result.post_id, error);
+                }
+                super::data(result)
+            }
             Self::Refresh { origin, community } => {
                 super::data(communities::refresh(&Store::open(root)?, &origin, &community).await?)
             }
