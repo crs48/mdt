@@ -17,6 +17,18 @@ pub(crate) const RESTORED_USAGE: &str = "
 pub(crate) const CREDIT: &str = "
     UPDATE withdrawal_credit SET records=records+$1,bytes=bytes+$2";
 
+#[cfg(feature = "server")]
+pub(crate) const INITIALIZE_MEDIA: &str =
+    "INSERT INTO s3_media_usage VALUES(1,$1) ON CONFLICT(singleton) DO NOTHING";
+#[cfg(feature = "server")]
+pub(crate) const MEDIA_USAGE: &str = "SELECT bytes FROM s3_media_usage WHERE singleton=1";
+#[cfg(feature = "server")]
+pub(crate) const RESERVE_MEDIA: &str =
+    "INSERT INTO s3_media_reservations VALUES($1) ON CONFLICT(hash) DO NOTHING";
+#[cfg(feature = "server")]
+pub(crate) const CHARGE_MEDIA: &str =
+    "UPDATE s3_media_usage SET bytes=bytes+$1 WHERE singleton=1 AND bytes<=CAST($2 AS BIGINT)-$1";
+
 pub(crate) struct RootUsage {
     pub present: bool,
     pub largest_notice: i64,
@@ -44,6 +56,7 @@ pub struct Limits {
     pub bindings: i64,
     pub documents: i64,
     pub document_bytes: i64,
+    pub s3_media_bytes: i64,
     pub writes_per_minute: u32,
 }
 impl Default for Limits {
@@ -55,6 +68,7 @@ impl Default for Limits {
             bindings: 160_000,
             documents: 100_000,
             document_bytes: 512 * 1024 * 1024,
+            s3_media_bytes: 512 * 1024 * 1024,
             writes_per_minute: 120,
         }
     }
@@ -89,7 +103,8 @@ impl Limits {
                 self.providers_per_peer,
                 self.bindings,
                 self.documents,
-                self.document_bytes
+                self.document_bytes,
+                self.s3_media_bytes,
             ]
             .into_iter()
             .all(|n| n > 0)

@@ -1,8 +1,7 @@
 name: Dependency security
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
   schedule:
     - cron: '27 13 * * 1'
   workflow_dispatch:
@@ -41,4 +40,5 @@ jobs:
           echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz" | sha256sum --check
           tar -xzf audit.tgz "$name/cargo-audit"
           echo "$PWD/$name" >> "$GITHUB_PATH"
-      - run: python3 scripts/check-rust-advisories.py
+      - run: python3 scripts/check-rust-patches.py
+      - run: cargo audit

@@ -75,8 +75,17 @@ impl Backend {
     ) -> Result<()> {
         delegate!(self, project_document, post, restoring, archive)
     }
-    pub(crate) fn finish_replay(&self) -> Result<()> {
-        delegate!(self, finish_replay)
+    pub(crate) fn initialize_media(&self, archived: i64) -> Result<()> {
+        delegate!(self, initialize_media, archived)
+    }
+    pub(crate) fn media_usage(&self) -> Result<i64> {
+        delegate!(self, media_usage)
+    }
+    pub(crate) fn reserve_media(&self, hash: &str, bytes: i64) -> Result<()> {
+        delegate!(self, reserve_media, hash, bytes)
+    }
+    pub(crate) fn finish_replay(&self, archived: Option<i64>) -> Result<()> {
+        delegate!(self, finish_replay, archived)
     }
     pub fn document(&self, id: &str) -> Result<mdt_core::Document> {
         delegate!(self, document, id)

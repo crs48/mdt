@@ -126,6 +126,7 @@ The AWS adapter does not install a public load balancer/ingress controller, node
 | `MDT_PG_TLS`, `MDT_PG_CA` | Optional `require`/`disable` override and PEM CA bundle; certificate validation is never disabled |
 | `MDT_S3_BUCKET`, `MDT_S3_REGION`, `MDT_S3_ENDPOINT` | Select/configure shared object archive |
 | `MDT_S3_VIRTUAL_HOSTED` | `true` for virtual-hosted style; the base endpoint is automatically prefixed with the bucket |
+| `MDT_S3_MEDIA_BYTES` | Total charged S3 media bytes across all replicas, default 536870912 (512 MiB). Overrides `[limits]` field `s3_media_bytes`. |
 | `MDT_S3_ALLOW_HTTP` | Explicit `true` for trusted local test/private-network HTTP endpoints |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Standard S3 credentials; workload/instance identity also supported by the S3 client |
 | `MDT_CONTENT`, `MDT_MEDIA` | Enable content/media custody; directory-only requires both `false` |
@@ -135,9 +136,30 @@ The AWS adapter does not install a public load balancer/ingress controller, node
 
 Default quotas remain 10,000 peers, 1,000,000 provider rows, 100,000 rows per provider, 160,000 bindings, 100,000 documents and 512 MiB serialized document data. The default write budget is 120/minute; community templates use 1,200/minute. Keep quotas identical across replicas. Change the `[limits]` TOML table to raise capacity deliberately. Native protocol limits remain separate.
 
-Local media has a 512 MiB BlobStore cap. Archived local copies add disk overhead. S3 media does not have an aggregate byte quota in this release. Signed per-file and per-post limits, document quotas, upload concurrency and admission still apply. Operators should disable media custody where inappropriate and set storage and egress spending alerts. Local and S3 reads buffer the complete file to verify the digest before serving it. The tracker allows four concurrent media responses of up to 50 MiB each and limits uploads separately. Use a gateway to limit slow or abusive clients.
+The local BlobStore and a remote S3 archive each default to a 512 MiB media cap. Archived local copies add disk overhead. Signed per-file and per-post limits, document quotas, upload concurrency and admission still apply. Operators can disable media custody with `MDT_MEDIA=false`. Local and S3 reads buffer the complete file to verify the digest before serving it. The tracker allows four concurrent media responses of up to 50 MiB each and limits uploads separately. Use a gateway to limit slow or abusive clients.
 
 `/health` reports process liveness. `/ready` checks database/recovery state and bounded archive access, returning 503 while draining or unavailable. Archive readiness checks read/list access; successful writes are the evidence for write permission. `/metrics` exposes Prometheus request/error counters and available database-job slots. Deployment probes use `/ready`, while Kubernetes liveness uses `/health` to avoid restart storms during database outages. SIGTERM stops readiness and drains HTTP plus accepted background record commits. The platform can force termination after its grace period; replay repairs completed receipts missing their projection.
+
+### S3 media capacity
+
+Use one private bucket per tracker deployment and one SQL database for all its writers. Stop older writers before the first upgrade. Configure all replicas with the same positive byte limit. S3 must support consistent listing, object metadata reads and [conditional creation](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) with `If-None-Match: *`. Keep the archive free of other writers.
+
+```mermaid
+flowchart TD
+    A[Verify signed size and SHA-256] --> B{Object already stored?}
+    B -->|Yes| C[Acknowledge retry]
+    B -->|No| D{SQL reservation for digest?}
+    D -->|Existing| E[Create only if absent]
+    D -->|New, fits| F[Commit charge in SQL]
+    F --> E
+    D -->|New, over limit| G[Return HTTP 429]
+```
+
+Each startup lists object sizes under `media/`. The first replica initializes SQL from that inventory, including unreferenced files and media retained after a withdrawal. Later starts preserve existing charges. If inventory exceeds recorded usage, startup requires offline replay. An archive already over the configured limit remains readable. New objects must fit the remaining budget.
+
+An interrupted upload stays charged to its digest. Retrying the same verified bytes reuses that charge. To release unused charges after an interruption or a restore, stop all replicas, let pending object writes settle and run `mdt-tracker replay`. A successful replay resets the total to current object sizes and clears outstanding reservations. Withdrawal suppresses public access and leaves retained bytes charged.
+
+On S3 deployments, alert when `mdt_s3_media_charged_bytes / mdt_s3_media_capacity_bytes` from `/metrics` exceeds 0.8. These gauges reflect shared usage, so take the maximum across replicas. Budget separately for noncurrent object versions, records, receipts, backups, requests and egress. Configure provider cost alerts and lifecycle rules for old versions.
 
 ## Records, backup and recovery
 
@@ -182,7 +204,7 @@ A nonempty archive with an empty projection refuses normal startup. Interrupted/
 
 Use digest-pinned images. Back up first, upgrade a staging copy, verify readiness and withdrawal behavior, then roll the APIs. SQLite upgrades replace the single writer. PostgreSQL initializes its versioned projection schema under a migration lock. Roll back only to a release compatible with that schema/storage configuration; old SQLite-only tracker images cannot run the shared tier.
 
-Local validation covers the SQLite backend, real PostgreSQL and S3 operations, two HTTP replicas, out-of-order revisions, media transfer, shared write budget, expiring presence, withdrawal gates, maintenance readiness and archive reconstruction after deleting the disposable database. Compose/Helm rendering, Pulumi mocked existing-cluster and AWS resources, Railway definitions, strict Rust checks and container validation are separate checks. Run:
+Local validation covers the SQLite backend, real PostgreSQL and S3 operations, two HTTP replicas, out-of-order revisions, media transfer, concurrent S3 media quota admission, shared write budget, expiring presence, withdrawal gates, maintenance readiness and archive reconstruction after deleting the disposable database. Compose/Helm rendering, Pulumi mocked existing-cluster and AWS resources, Railway definitions, strict Rust checks and container validation are separate checks. Run:
 
 ```sh
 cargo test -p mdt-tracker --features server

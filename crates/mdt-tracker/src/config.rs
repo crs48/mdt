@@ -64,6 +64,9 @@ impl Config {
         if let Ok(value) = std::env::var("MDT_WRITES_PER_MINUTE") {
             config.limits.writes_per_minute = value.parse()?;
         }
+        if let Ok(value) = std::env::var("MDT_S3_MEDIA_BYTES") {
+            config.limits.s3_media_bytes = value.parse()?;
+        }
         config.validate()?;
         Ok(config)
     }

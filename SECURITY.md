@@ -21,8 +21,9 @@ visible to others.
   obtains them. There is no recall or guaranteed deletion from other devices.
 - Native clients keep author signing seeds in the OS credential store. The
   transport secret remains in the profile. Older profile backups may contain
-  author keys. Paired devices share signing authority and cannot be revoked
-  individually. Read [Signing keys and recovery](docs/SIGNING_KEYS.md).
+  author keys. New pairings grant revocable permission to submit a text post for
+  review. The primary device signs approved posts. Earlier copies of a shared
+  seed retain full authority. Read [Signing keys and recovery](docs/SIGNING_KEYS.md).
 - Relay transport is encrypted, but the app is a **public** publishing network.
   A connection ticket advertises network addresses and a signing identity. The
   default iroh configuration uses Number 0's discovery and relay services.
@@ -59,24 +60,12 @@ visible to others.
 - Read [Vibe data sharing](docs/VIBE.md) before connecting AI providers.
   Signed feedback and opted-in chat excerpts can be retained indefinitely.
 - Review the [tracker storage limits](docs/HOSTING.md) and configure external
-  storage quotas and alerts. The object store still needs aggregate budgeting.
+  storage quotas and alerts. The shared S3 media budget defaults to 512 MiB. Set it to fit the deployment.
 - Follow [release verification](docs/SECURITY_REVIEW.md) for manual checks,
   macOS signing, incident response and the outstanding external review.
 
-## Dependency follow-up
+## Dependency checks
 
-CI audits each JavaScript lockfile and reports RustSec warnings on pull
-requests, main and Mondays. New RustSec vulnerabilities fail the check.
-Three exact transitive package versions have temporary exceptions until
-**January 14, 2027**. The check prints them on every run and fails on that date
-if they remain. A green check does not close these findings.
+CI audits each JavaScript lockfile and runs an unfiltered RustSec audit on pull requests, before publishing from main and on Mondays. Rust vulnerability findings block release. Review unsound and unmaintained dependency warnings separately. Run `cargo audit` and `python3 scripts/check-rust-patches.py` locally.
 
-| Dependency | Remaining work for maintainers |
-| --- | --- |
-| [crypto-bigint 0.5.5](https://rustsec.org/advisories/RUSTSEC-2026-0387.html) | Track the elliptic-curve and OAuth dependency updates and reassess timing concerns. |
-| [curve25519-dalek 4.1.3](https://rustsec.org/advisories/RUSTSEC-2026-0620.html) | Track crypto_box and OAuth updates. Review affected AVX-512 builds. Direct document signatures use the newer 5.1 backend. |
-| [rsa 0.9.10](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) | Track jose-jwk through the OAuth dependency and review any use of private RSA operations. |
-
-Run `cargo audit` for the unfiltered report. Check warnings about yanked,
-unmaintained and potentially unsound dependencies separately. Investigate
-changes to reachability or affected targets before approving a release.
+The [Rust compatibility patches](vendor/README.md) update the indirect curve and integer dependencies and drop the unused RSA implementation from the lockfile. There are no advisory exceptions.

@@ -8,6 +8,9 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+mod devices;
+pub use devices::{DeviceLink, PendingPost};
+
 pub const MAX_MEMBERS: usize = 64;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Member {
@@ -47,6 +50,7 @@ struct Preference {
 enum Message {
     Roster(Roster),
     Preference(Preference),
+    DevicePostV1(devices::Proposal),
 }
 #[derive(Serialize, Deserialize)]
 struct Signed {
@@ -55,11 +59,22 @@ struct Signed {
     signature: String,
 }
 
+impl Signed {
+    fn verify(&self) -> Result<()> {
+        Identity::verify(
+            &self.sender,
+            &domain_bytes(b"MDT private circle update\0", &self.message)?,
+            &self.signature,
+        )
+    }
+}
 pub(super) fn schema(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS circle_people(owner TEXT NOT NULL,id TEXT NOT NULL,author TEXT NOT NULL,name TEXT NOT NULL,PRIMARY KEY(owner,id,author));
       CREATE INDEX IF NOT EXISTS circle_posters ON circle_people(id,author,owner);
       CREATE TABLE IF NOT EXISTS circle_info(owner TEXT NOT NULL,id TEXT NOT NULL,handle TEXT NOT NULL,PRIMARY KEY(owner,id));
       CREATE TABLE IF NOT EXISTS circle_admins(id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS forgotten_device_grants(nonce TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS device_links(account TEXT NOT NULL,device TEXT NOT NULL,grant_code TEXT NOT NULL,revision INTEGER NOT NULL,pending TEXT,slot TEXT,PRIMARY KEY(account,device));
       CREATE TABLE IF NOT EXISTS circle_outgoing(slot TEXT PRIMARY KEY,revision INTEGER NOT NULL,data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS circle_preferences(owner TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,active INTEGER NOT NULL,PRIMARY KEY(owner,id));")?;
     Ok(())
@@ -283,7 +298,7 @@ impl Store {
                 )?;
             } else {
                 ensure!(
-                    !self.is_paired(),
+                    !self.uses_legacy_link(),
                     "Create circles on the primary account device"
                 );
                 db.execute("INSERT INTO circle_admins VALUES(?)", [&key])?;
@@ -421,11 +436,7 @@ impl Store {
     }
     fn decode_circle_mail(&self, envelope: &Envelope) -> Result<Signed> {
         let update: Signed = serde_json::from_slice(&envelope.open(self.identity())?)?;
-        Identity::verify(
-            &update.sender,
-            &domain_bytes(b"MDT private circle update\0", &update.message)?,
-            &update.signature,
-        )?;
+        update.verify()?;
         let me = self.identity().public_key();
         match &update.message {
             Message::Roster(r) => {
@@ -459,6 +470,14 @@ impl Store {
                     "Invalid roster membership"
                 );
             }
+            Message::DevicePostV1(p) => ensure!(
+                p.account == me
+                    && valid_id(&update.sender)
+                    && update.sender != me
+                    && p.revision == envelope.revision
+                    && p.revision <= 9_007_199_254_740_991,
+                "Invalid device proposal"
+            ),
             Message::Preference(p) => ensure!(
                 update.sender == me
                     && valid_id(&p.owner)
@@ -543,10 +562,12 @@ impl Store {
         // failures leave the cursor in place so valid mail is retried.
         let decoded = self.decode_circle_mail(&item.envelope).ok();
         self.write(|db| {
-            match decoded.map(|s|s.message) {
-                Some(Message::Roster(r))=>apply_roster(db,&r)?,
-                Some(Message::Preference(p))=>apply_preference(db,&p)?,
-                None=>{}
+            if let Some(signed) = decoded {
+                match &signed.message {
+                    Message::Roster(r) => apply_roster(db,r)?,
+                    Message::Preference(p) => apply_preference(db,p)?,
+                    Message::DevicePostV1(p) => devices::receive(db,&signed,p)?,
+                }
             }
             db.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 params![cursor_key,item.cursor.to_string()])?;
@@ -591,8 +612,8 @@ fn apply_roster(db: &Connection, r: &Roster) -> Result<()> {
     }
     Ok(())
 }
-// Two paired devices can make opposite choices at the same clock tick, especially
-// after a clock adjustment. Equal revisions must always represent the same choice.
+// Legacy shared-key profiles can make opposite choices at the same clock tick,
+// especially after a clock adjustment. Equal revisions must always represent the same choice.
 // Blind the tie-break bit so the relay cannot read join/leave from its parity.
 fn preference_revision(
     identity: &Identity,

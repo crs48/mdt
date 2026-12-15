@@ -36,7 +36,7 @@ pub struct Server {
     pub http: mdt_social::http::SafeHttp,
     pub blobs: mdt_core::BlobStore,
     expensive: Arc<Semaphore>,
-    uploads: Semaphore,
+    uploads: Arc<Semaphore>,
     database_jobs: Arc<Semaphore>,
     budget: std::sync::Mutex<(u64, u32)>,
     write_token: Option<String>,
@@ -75,7 +75,7 @@ impl Server {
             http: mdt_social::http::SafeHttp::new()?,
             blobs: mdt_core::BlobStore::open(&config.data)?,
             expensive: Arc::new(Semaphore::new(4)),
-            uploads: Semaphore::new(config.uploads),
+            uploads: Arc::new(Semaphore::new(config.uploads)),
             database_jobs: Arc::new(Semaphore::new(config.database_jobs)),
             rooms: Default::default(),
             budget: std::sync::Mutex::new((mdt_core::now(), 0)),
@@ -108,6 +108,19 @@ impl Server {
             anyhow::bail!(
                 "Archive has records but index is empty; run mdt-tracker replay before serving"
             );
+        }
+        if let Some(archived) = self.archive.s3_media_bytes().await? {
+            self.database(move |db| {
+                // The first replica seeds the counter. Later startups must
+                // preserve reservations, including incomplete uploads.
+                db.initialize_media(archived)?;
+                ensure!(
+                    db.media_usage()? >= archived,
+                    "S3 archive exceeds recorded usage; run mdt-tracker replay before serving"
+                );
+                Ok(())
+            })
+            .await?;
         }
         self.archive.ready().await
     }
@@ -156,7 +169,8 @@ impl Server {
         let state = self.clone();
         // Receipt listing order is arbitrary. Check the final net usage only
         // after matching every withdrawal to any retained author/root pair.
-        tokio::task::spawn_blocking(move || state.registry.finish_replay()).await??;
+        let archived = self.archive.s3_media_bytes().await?;
+        tokio::task::spawn_blocking(move || state.registry.finish_replay(archived)).await??;
         std::fs::remove_file(marker)?;
         std::fs::File::open(&self.config.data)?.sync_all()?;
         Ok(posts as u64 + notices as u64)
@@ -405,7 +419,8 @@ async fn upload_media(
         .context("Media custody is disabled")?;
     let permit = state
         .uploads
-        .try_acquire()
+        .clone()
+        .try_acquire_owned()
         .map_err(|_| anyhow::anyhow!("Tracker upload capacity reached"))?;
     let media_hash = hash.clone();
     let bound = state.database(move |db| db.media(&media_hash)).await?;
@@ -432,18 +447,25 @@ async fn upload_media(
         .database(move |db| db.media_exact(&media_hash, received, ""))
         .await?;
     let storage = state.clone();
-    if state.archive.is_remote() {
-        // Remote archives do not accumulate permanent media in a replica's scratch disk.
-        state.archive.put_media(&attachment, temp.path()).await?;
-    } else {
-        let saved = attachment.clone();
-        tokio::task::spawn_blocking(move || storage.blobs.commit(temp, &saved)).await??;
-        state
-            .archive
-            .put_media(&attachment, &state.blobs.path(&hash)?)
-            .await?;
-    }
-    drop(permit);
+    // Keep the permit through durable admission and creation, even on
+    // disconnect. Remote archives use only a temporary file on this replica.
+    state
+        .tasks
+        .spawn(async move {
+            let _permit = permit;
+            let path = if storage.archive.is_remote() {
+                temp.path().to_owned()
+            } else {
+                let owner = storage.clone();
+                let saved = attachment.clone();
+                tokio::task::spawn_blocking(move || owner.blobs.commit(temp, &saved)).await??;
+                storage.blobs.path(&attachment.hash)?
+            };
+            let digest = attachment.hash.clone();
+            let reserve = storage.database(move |db| db.reserve_media(&digest, received as i64));
+            storage.archive.put_media(&attachment, &path, reserve).await
+        })
+        .await??;
     Ok(Json(json!({"stored":true,"hash":hash})))
 }
 
@@ -543,12 +565,20 @@ async fn ready(State(state): State<Arc<Server>>) -> Response {
 }
 async fn metrics(State(state): State<Arc<Server>>) -> Response {
     use std::sync::atomic::Ordering::Relaxed;
-    let text = format!(
+    let mut text = format!(
         "# TYPE mdt_http_requests_total counter\nmdt_http_requests_total {}\n# TYPE mdt_http_errors_total counter\nmdt_http_errors_total {}\n# TYPE mdt_database_available_jobs gauge\nmdt_database_available_jobs {}\n",
         state.requests.load(Relaxed),
         state.failures.load(Relaxed),
         state.database_jobs.available_permits()
     );
+    if state.archive.is_remote()
+        && let Ok(used) = state.database(Backend::media_usage).await
+    {
+        text.push_str(&format!(
+            "# TYPE mdt_s3_media_charged_bytes gauge\nmdt_s3_media_charged_bytes {used}\n# TYPE mdt_s3_media_capacity_bytes gauge\nmdt_s3_media_capacity_bytes {}\n",
+            state.config.limits.s3_media_bytes
+        ));
+    }
     (
         [(
             axum::http::header::CONTENT_TYPE,

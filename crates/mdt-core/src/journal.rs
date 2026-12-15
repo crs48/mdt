@@ -73,6 +73,25 @@ const TABLES: &[Table] = &[
         post_column: None,
     },
     Table {
+        name: "forgotten_device_grants",
+        columns: &["nonce"],
+        keys: 1,
+        post_column: None,
+    },
+    Table {
+        name: "device_links",
+        columns: &[
+            "account",
+            "device",
+            "grant_code",
+            "revision",
+            "pending",
+            "slot",
+        ],
+        keys: 2,
+        post_column: None,
+    },
+    Table {
         name: "circle_outgoing",
         columns: &["slot", "revision", "data"],
         keys: 1,

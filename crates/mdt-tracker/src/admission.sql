@@ -19,3 +19,12 @@ FROM (
 ) AS grouped
 WHERE largest>0
 ON CONFLICT(singleton) DO NOTHING;
+
+-- Initial usage comes from a complete list of current S3 media objects.
+-- Each new verified digest gets one durable charge until offline replay.
+CREATE TABLE IF NOT EXISTS s3_media_usage(
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1), bytes BIGINT NOT NULL CHECK(bytes>=0)
+);
+CREATE TABLE IF NOT EXISTS s3_media_reservations(
+    hash TEXT PRIMARY KEY
+);

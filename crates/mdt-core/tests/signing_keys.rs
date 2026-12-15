@@ -149,29 +149,97 @@ fn migrates_bootstrap_and_linked_seeds_without_switching_accounts() -> Result<()
 }
 
 #[test]
-fn pairing_requires_confirmed_storage_and_reopen() -> Result<()> {
+fn pairing_never_exports_or_replaces_a_seed() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let root = dir.path();
+    let root = dir.path().join("device");
     let vault = Arc::new(TestVault::default());
-    let device = Store::open_with_keychain(root, vault.clone())?;
-    let primary = Identity::from_seed([12; 32]);
-    let account = primary.public_key();
-    let capsule = primary.pair_capsule(&device.identity().public_key())?;
+    let device = Store::open_with_keychain(&root, vault.clone())?;
+    let primary = Store::open_with_keychain(&dir.path().join("primary"), vault.clone())?;
+    let key = device.identity().public_key();
+    let account = primary.identity().public_key();
     let marker = fs::read(root.join("author.keychain"))?;
-
+    let credentials = vault.entries.lock().unwrap().clone();
     vault.refuse_writes.store(true, Ordering::Relaxed);
-    assert!(device.finish_pairing(&capsule, &account).is_err());
-    assert_eq!(fs::read(root.join("author.keychain"))?, marker);
-    vault.refuse_writes.store(false, Ordering::Relaxed);
+    let capsule = primary.authorize_device(&key)?;
+    assert!(primary.authorize_device(&key).is_err());
+    assert!(primary.finish_pairing(&capsule, &account).is_err());
+    assert!(device.finish_pairing(&capsule, &key).is_err());
     device.finish_pairing(&capsule, &account)?;
     assert!(device.finish_pairing(&capsule, &account).is_err());
     drop(device);
+    let paired = Store::open_with_keychain(&root, vault.clone())?;
+    assert_eq!(paired.identity().public_key(), key);
+    assert_eq!(paired.paired_devices()?[0].account, account);
+    assert_eq!(*vault.entries.lock().unwrap(), credentials);
+    assert_eq!(fs::read(root.join("author.keychain"))?, marker);
+    check_protected(&root);
+    Ok(())
+}
 
-    let paired = Store::open_with_keychain(root, vault.clone())?;
-    assert_eq!(paired.identity().public_key(), account);
-    assert!(paired.save_circle(None, "friends").is_err());
-    assert_eq!(vault.entries.lock().unwrap().len(), 2);
-    check_protected(root);
+#[test]
+fn device_approval_is_bound_to_one_review_and_one_generation() -> Result<()> {
+    use mdt_core::circle_mail::MailItem;
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("primary");
+    let primary = Store::open(&root)?;
+    let account = primary.identity().public_key();
+    let device = Store::open(&dir.path().join("device"))?;
+    let key = device.identity().public_key();
+    device.finish_pairing(&primary.authorize_device(&key)?, &account)?;
+    let send = |cursor, body| -> Result<MailItem> {
+        device.request_device_post(&account, body)?;
+        let envelope = device.pending_circle_mail()?.remove(0);
+        device.sent_circle_mail(&envelope)?;
+        Ok(MailItem { cursor, envelope })
+    };
+    let first = send(1, "first")?;
+    let second = send(2, "second")?;
+    primary.receive_circle_mail(&first, "cursor")?;
+    let old = primary.paired_devices()?.remove(0).pending.unwrap();
+    primary.receive_circle_mail(&second, "cursor")?;
+    assert!(primary.approve_device_post(&key, &old.signature).is_err());
+    assert!(primary.dismiss_device_post(&key, &old.signature).is_err());
+    assert!(primary.feed(None, false, None)?.posts.is_empty());
+    let current = primary.paired_devices()?.remove(0).pending.unwrap();
+    let post = primary.approve_device_post(&key, &current.signature)?;
+    assert_eq!(post.body, "second");
+    assert_eq!(post.metadata.author, account);
+    assert!(
+        primary
+            .approve_device_post(&key, &current.signature)
+            .is_err()
+    );
+    primary.receive_circle_mail(&second, "cursor")?;
+    assert!(primary.paired_devices()?[0].pending.is_none());
+    let late = send(3, "waiting for review")?;
+    primary.receive_circle_mail(&late, "cursor")?;
+    let pending = primary.paired_devices()?.remove(0).pending.unwrap();
+    primary.revoke_device(&key)?;
+    drop(primary);
+    fs::remove_file(root.join("mdt.sqlite"))?;
+    let primary = Store::open(&root)?;
+    assert!(primary.paired_devices()?.is_empty());
+    assert!(
+        primary
+            .approve_device_post(&key, &pending.signature)
+            .is_err()
+    );
+    assert_eq!(primary.feed(None, false, None)?.posts, vec![post]);
+    let new_code = primary.authorize_device(&key)?;
+    primary.receive_circle_mail(&late, "cursor")?;
+    assert!(primary.paired_devices()?[0].pending.is_none());
+    device.request_device_post(&account, "unsent")?;
+    device.forget_primary(&account)?;
+    assert!(device.pending_circle_mail()?.is_empty());
+    device.finish_pairing(&new_code, &account)?;
+    primary.receive_circle_mail(&send(4, "new link")?, "cursor")?;
+    let pending = primary.paired_devices()?.remove(0).pending.unwrap();
+    primary.dismiss_device_post(&key, &pending.signature)?;
+    assert!(
+        primary
+            .approve_device_post(&key, &pending.signature)
+            .is_err()
+    );
     Ok(())
 }
 
