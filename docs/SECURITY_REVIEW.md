@@ -87,7 +87,7 @@ the private review record. An internal engineering pass cannot certify a build.
 
 - [ ] Test [credential migration and recovery](SIGNING_KEYS.md) with a disposable
   OS account on each supported platform, including locked and interrupted cases.
-  Confirm key continuity after restart, pairing and restoring a backup.
+  Confirm key continuity after restart and backup restoration. Verify that pairing keeps the two author keys distinct and that revoking a device cancels pending requests.
 - [ ] Check a clean peer, offline replica and tracker against the publication,
   withdrawal and repair rules in [PUBLICATION.md](PUBLICATION.md).
 - [ ] Confirm download-only behavior, decoder resource usage and accessibility
@@ -102,6 +102,6 @@ the private review record. An internal engineering pass cannot certify a build.
 
 If an incident occurs, restrict affected publishing or serving services,
 preserve minimal redacted evidence, remove compromised credentials from use,
-and coordinate fixes in a private advisory. Treat a lost paired signing seed
-as compromised across all devices that share it. Follow the recovery guide
+and coordinate fixes in a private advisory. Revoke a lost device in the primary profile.
+Treat any loss of the primary seed, including a legacy shared copy, as an account compromise. Follow the recovery guide
 and communicate affected versions and remediation through the release channel.

@@ -21,8 +21,9 @@ visible to others.
   obtains them. There is no recall or guaranteed deletion from other devices.
 - Native clients keep author signing seeds in the OS credential store. The
   transport secret remains in the profile. Older profile backups may contain
-  author keys. Paired devices share signing authority and cannot be revoked
-  individually. Read [Signing keys and recovery](docs/SIGNING_KEYS.md).
+  author keys. New pairings grant revocable permission to submit a text post for
+  review. The primary device signs approved posts. Earlier copies of a shared
+  seed retain full authority. Read [Signing keys and recovery](docs/SIGNING_KEYS.md).
 - Relay transport is encrypted, but the app is a **public** publishing network.
   A connection ticket advertises network addresses and a signing identity. The
   default iroh configuration uses Number 0's discovery and relay services.
