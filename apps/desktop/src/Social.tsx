@@ -1,3 +1,4 @@
+import { AiBadge } from "./AiBadge";
 import { readAudience } from "./audience";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -290,20 +291,31 @@ function RenderContent({
     </>
   );
 }
-export function Reference({
-  post,
+export function QuotePreview({ post, tools }: { post: Post; tools: Tools }) {
+  return (
+    <Reference
+      link={{ kind: "quote", id: post.id, text: "" }}
+      tools={tools}
+      value={content(post)}
+      preview={post}
+    />
+  );
+}
+function Reference({
+  link: ref,
+  preview,
   tools,
   limit,
   value,
 }: {
-  post: Post;
+  link: ReturnType<typeof relation>;
+  preview?: Post;
   tools: Tools;
   limit?: number;
   value?: Content;
 }) {
-  const ref = relation(post);
   if (!ref) return null;
-  const target = tools.index.get(ref.id);
+  const target = preview ?? tools.index.get(ref.id);
   const valid =
     target &&
     (ref.kind !== "like" ||
@@ -313,7 +325,7 @@ export function Reference({
     <div className={"reference " + ref.kind}>
       <button
         className="reference-heading"
-        disabled={!valid}
+        disabled={!valid || !!preview}
         onClick={() => target && tools.open(target)}
       >
         {ref.kind === "bookmark" ? (
@@ -333,7 +345,13 @@ export function Reference({
               ? "Quoted"
               : "Reposted"}{" "}
         <strong>{valid ? target?.metadata.name : "Post unavailable"}</strong>
-        {valid && <span>View thread ↗</span>}
+        {valid && (
+          <AiBadge
+            ai={target?.metadata.ai}
+            feedback={target?.metadata.feedback}
+          />
+        )}
+        {valid && !preview && <span>View thread ↗</span>}
       </button>
       {valid && target && (
         <>
@@ -344,6 +362,7 @@ export function Reference({
           (!value.count && !readDisplay(value.body).layout) ? (
             <button
               className="reference-text"
+              disabled={!!preview}
               onClick={() => tools.open(target)}
             >
               {plain(target).slice(0, 420)}
@@ -393,7 +412,7 @@ export function RichPost({
         collapsed={collapsed}
       />
       <Reference
-        post={post}
+        link={ref}
         tools={tools}
         value={quoted}
         limit={collapsed ? (count ? 0 : 1) : undefined}

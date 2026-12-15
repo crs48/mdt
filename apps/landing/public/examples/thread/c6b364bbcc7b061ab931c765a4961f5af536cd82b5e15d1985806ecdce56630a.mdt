@@ -1,0 +1,12 @@
++++
+signature = "dc9eeafc54cf001c5646537ae9f5385ce7c5ef2dd4cc2917f073241e62b5bcdbe22e665f727ab5ccc8e9f82c4815b701ca515db9daea1dc92c3aea79ee170c04"
+# This comment is signed and must remain byte-for-byte intact.
+[metadata]
+format = "mdt.post.v3"
+author = "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618"
+name = "Alex"
+created_at = 1795900000
+nonce = "01010101010101010101010101010101"
+attachments = []
++++
+What if a social network was a folder you could keep?

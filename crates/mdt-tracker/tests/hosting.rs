@@ -109,6 +109,7 @@ fn configuration_rejects_unknown_options_and_unbounded_queues() {
 #[ignore = "requires disposable PostgreSQL and S3; run scripts/check-hosting.sh"]
 async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     use r2d2_postgres::postgres::{Client, NoTls};
+    use tokio::time::{Duration, sleep, timeout};
     let url = std::env::var("MDT_TEST_DATABASE_URL").expect("test database URL");
     let pg: r2d2_postgres::postgres::Config = url.parse().unwrap();
     assert_eq!(
@@ -128,6 +129,16 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     let root = tempfile::tempdir().unwrap();
     let archive = Archive::from_env(root.path()).unwrap();
     assert!(archive.is_remote(), "Requires S3 test archive");
+    // Compose may report a running container before its S3 bucket accepts requests.
+    // Wait for an authenticated LIST. Keep each publication attempt single-shot.
+    timeout(Duration::from_secs(30), async {
+        while let Err(error) = archive.ready().await {
+            eprintln!("Waiting for the test archive: {error}");
+            sleep(Duration::from_millis(500)).await;
+        }
+    })
+    .await
+    .expect("Test archive did not become ready within 30 seconds");
     let mut servers = Vec::new();
     for name in ["a", "b"] {
         let config = Config::at(&root.path().join(name));

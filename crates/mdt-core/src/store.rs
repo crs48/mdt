@@ -430,6 +430,32 @@ impl Store {
         request: Option<(&str, &str)>,
         destinations: &[crate::outbox::Destination],
     ) -> Result<Document> {
+        self.publish_with_ai(body, reply_to, attachments, request, destinations, vec![])
+    }
+
+    pub fn publish_with_ai(
+        &self,
+        body: String,
+        reply_to: Option<String>,
+        attachments: Vec<crate::Attachment>,
+        request: Option<(&str, &str)>,
+        destinations: &[crate::outbox::Destination],
+        ai: Vec<crate::AiCredit>,
+    ) -> Result<Document> {
+        self.publish_with_metadata(body, reply_to, attachments, request, destinations, ai, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_with_metadata(
+        &self,
+        body: String,
+        reply_to: Option<String>,
+        attachments: Vec<crate::Attachment>,
+        request: Option<(&str, &str)>,
+        destinations: &[crate::outbox::Destination],
+        ai: Vec<crate::AiCredit>,
+        feedback: Option<crate::FeedbackMetadata>,
+    ) -> Result<Document> {
         if let Some((key, fingerprint)) = request
             && let Some(post) = self.published_request(key, fingerprint)?
         {
@@ -461,13 +487,16 @@ impl Store {
                 "Write a post or attach a file"
             );
         }
-        let post = Document::create_with_attachments(
+        let post = Document::create_at(
             &self.identity,
             &self.name()?,
             crate::draft::embed_attachments(body, &attachments),
             reply_to,
             None,
             attachments,
+            now(),
+            ai,
+            feedback,
         )?;
         let mut db = self.connection()?;
         let tx = db.transaction()?;

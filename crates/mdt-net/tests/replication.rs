@@ -470,3 +470,34 @@ async fn long_form_articles_and_more_than_eight_inline_files_replicate_over_quic
     reader_node.close().await;
     author_node.close().await;
 }
+
+#[tokio::test]
+async fn replication_preserves_exact_sealed_file_bytes() {
+    let bytes = include_str!("../../mdt-core/tests/fixtures/sealed-post.mdt");
+    let post = mdt_core::Document::from_markdown(bytes).unwrap();
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let source = Arc::new(Store::open(a.path()).unwrap());
+    let replica = Arc::new(Store::open(b.path()).unwrap());
+    source.receive_public(&post).unwrap();
+    let serving = Node::start(source, true).await.unwrap();
+    let receiving = Node::start(replica.clone(), true).await.unwrap();
+    receiving
+        .sync_author(&serving.ticket().unwrap(), &post.metadata.author)
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read(replica.post_path(&post.id).unwrap()).unwrap(),
+        bytes.as_bytes()
+    );
+    assert_eq!(
+        receiving
+            .fetch(&serving.ticket().unwrap(), &post.id)
+            .await
+            .unwrap()
+            .0,
+        post
+    );
+    receiving.close().await;
+    serving.close().await;
+}

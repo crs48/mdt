@@ -53,14 +53,12 @@ try {
     ["post", "--literal", "--stdin"],
     "# First 🌱\n\n<script>oops()</script>\n\n[unsafe](javascript:alert(1))",
   ).post;
-  const circle = mdt(
-    ["rpc", "-"],
-    JSON.stringify({ method: "save_circle", label: "friends" }),
-  );
-  const addressed = mdt(
-    ["post", "--literal", "--stdin", "--circle", circle.id],
-    "Circle only",
-  ).post;
+  // Circle creation requires a verified account. Reuse the offline signed fixture.
+  const addressed = mdt([
+    "ingest",
+    "crates/mdt-core/tests/fixtures/sealed-circle-post.mdt",
+  ]).post;
+  assert.match(addressed.body, /^<!-- mdt\.audience /);
   assert.equal(publish("pages"), 1);
   symlinkSync(
     resolve("apps/site/node_modules"),
@@ -78,7 +76,8 @@ try {
   assert.match(html, /style\.css\?v=[0-9a-f]{12}/);
   assert.equal(read("dist/inter.woff2").slice(0, 4), "wOF2");
   assert.match(html, /First 🌱/);
-  assert.doesNotMatch(html, /Circle only|<script>oops|href="javascript:/);
+  assert.ok(!read("site-data/posts.json").includes(addressed.id));
+  assert.doesNotMatch(html, /<script>oops|href="javascript:/);
   assert.match(html, /mdt:\/\/follow\//);
   assert.match(read("dist/people/index.html"), /Read &lt;this&gt;!/);
   assert.ok(
@@ -93,7 +92,14 @@ try {
     "site-data/posts.json",
     JSON.stringify([{ ...post, body: "tampered" }]),
   );
-  assert.throws(build, /content ID/);
+  assert.throws(build, /document ID/);
+  writeFileSync(
+    "site-data/posts.json",
+    JSON.stringify([
+      { ...post, metadata: { ...post.metadata, name: "tampered" } },
+    ]),
+  );
+  assert.throws(build, /differs from the signed header/);
   assert.equal(read("dist/index.html"), html);
   const signed = JSON.parse(read("site-data/profile.json"));
   signed.profile.settings.bio = "forged";
@@ -105,6 +111,17 @@ try {
     ["revise", post.id, "-", "--idempotency-key", "edit"],
     "Current version",
   ).post;
+  const { loadPosts } = await import(pathToFileURL(join(site, "content.mjs")));
+  // Even when the selected author owns the circle post, omit it from the feed.
+  globalThis.fetch = async () =>
+    Response.json({ posts: [addressed], next: null });
+  assert.deepEqual(
+    await loadPosts({
+      author: addressed.metadata.author,
+      settings: { hosting: "live" },
+    }),
+    [],
+  );
   let posts = [addressed, revision];
   let searches = 0;
   globalThis.fetch = async (url, options) => {
@@ -136,7 +153,7 @@ try {
     (await get("/notes/inter.woff2")).toString("ascii", 0, 4),
     "wOF2",
   );
-  assert.doesNotMatch(home, /Circle only/);
+  assert.ok(!home.includes(addressed.id));
   assert.match(await get("/api/site?route=people"), /Start here/);
   await get("/site-data/posts.json", 404);
   assert.equal(JSON.parse(await get("/latest.json")).stamp, revision.id);

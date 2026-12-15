@@ -48,9 +48,9 @@ For automatic updates, choose scheduled GitHub Pages builds or a live server on 
 
 ## What works
 
-- Ed25519 author signatures over canonical Markdown and metadata; offline
+- Ed25519 author signatures over exact metadata and Markdown bytes, with whole-file SHA-256 IDs; offline
   verification, strict headers, and tamper rejection.
-- Public circle posts with opaque audience IDs, private `handle/o/slug` addresses and encrypted roster delivery to members and paired devices. [Circle format and invitations](docs/PROTOCOL.md#public-posts-addressed-to-circles).
+- Bluesky verification for circle participation, public posts with opaque audience IDs, private `handle/o/slug` addresses and encrypted roster delivery to members and paired devices. [Circle format and invitations](docs/PROTOCOL.md#public-posts-addressed-to-circles).
 - Offline publishing, saved text drafts, SQLite transactions, chronological feed,
   replies, profile names, follow/unfollow, and a local publication record.
 - Markdown, fenced Mermaid diagrams, inline/display LaTeX math, and local fonts.
@@ -92,7 +92,7 @@ flowchart LR
   Local --> Export[Portable .md + .media folder]
 ```
 
-Current v2 limits: 32 files per post, 50 MiB per file, 100 MiB combined; 256 KiB
+Current limits: 32 files per post, 50 MiB per file, 100 MiB combined; 256 KiB
 Markdown bodies; 512 MiB each for stored post data and media. Media downloads are
 bounded and retried during later syncs. Automatic eviction and partial-download
 resume are future work. External Markdown image URLs are references; attach the
@@ -161,7 +161,7 @@ archive ZIP for older posts. See [provider setup and limits](docs/SOCIAL.md) and
 
 The landing page is at **mdt.sh**. The tracker and public viewer run at **tracker.mdt.sh** and **mdtweet.com**. See [tracker setup, agent commands and trust model](docs/TRACKER.md), and [portable hosting tiers: Compose, Railway, Kubernetes and Pulumi](docs/HOSTING.md).
 
-The [portable file proposal](docs/explorations/0001_%5B_%5D_PORTABLE_MDT_FILE_FORMAT_AND_REBUILDABLE_FILESYSTEM.md) now has an implemented v1 storage and tooling layer. Signed files plus a private journal back the rebuildable core SQLite index; the proposed next-version identity and YAML changes remain separate work. See [implemented file workflows](docs/FILES.md).
+The [portable file proposal](docs/explorations/0001_%5B_%5D_PORTABLE_MDT_FILE_FORMAT_AND_REBUILDABLE_FILESYSTEM.md) now has an implemented storage and tooling layer. Signed files plus a private journal back the rebuildable core SQLite index; the proposed next-version identity and YAML changes remain separate work. See [implemented file workflows](docs/FILES.md).
 
 - [Implemented protocol and limits](docs/PROTOCOL.md)
 - [Measured core baseline](docs/PERFORMANCE.md)
@@ -176,7 +176,7 @@ The floating **Vibe** chat dock connects to local OpenAI-compatible model server
 
 ### Portable files
 
-Retained posts live as signed Markdown plus adjacent media. Signed metadata determines author/root/revision paths, so a flat collection can reconstruct its folder layout and SQLite indexes. Edits create new signed files with explicit ancestry; concurrent branches remain visible until merged. Existing v1 signatures remain valid. Signed withdrawals remove a post and its revisions from public discovery and serving while retaining local files by default; see [withdrawal and retention](docs/WITHDRAWALS.md). Use `mdt withdraw ID`, `mdt revise ID FILE`, `mdt history ID`, `mdt library export DIR --flat`, `mdt library import DIR`, and `mdt library organize`; an opt-in ready-directory watcher supports agent publication. The local library can contain private imports: share a public-only export instead of the raw profile. See [file format, storage and recovery](docs/FILES.md).
+Retained posts live as signed Markdown plus adjacent media. Signed metadata determines author/root/revision paths, so a flat collection can reconstruct its folder layout and SQLite indexes. Edits create new signed files with explicit ancestry; concurrent branches remain visible until merged. Every file ID hashes the complete sealed file; earlier prototype formats are unsupported. Signed withdrawals remove a post and its revisions from public discovery and serving while retaining local files by default; see [withdrawal and retention](docs/WITHDRAWALS.md). Use `mdt withdraw ID`, `mdt revise ID FILE`, `mdt history ID`, `mdt library export DIR --flat`, `mdt library import DIR`, and `mdt library organize`; an opt-in ready-directory watcher supports agent publication. The local library can contain private imports: share a public-only export instead of the raw profile. See [file format, storage and recovery](docs/FILES.md).
 
 ## Substack and articles
 

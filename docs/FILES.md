@@ -1,10 +1,14 @@
 # Portable MDT files
 
-MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private JSON journals and editable TOML configuration are the system of record. All four local SQLite databases are rebuildable query indexes. Existing v1 signatures and post IDs remain unchanged.
+MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private JSON journals and editable TOML configuration are the system of record. All four local SQLite databases are rebuildable query indexes. Each document ID is the SHA-256 of its complete sealed file.
 
-New posts use **`mdt.post.v2`**, with signed revision metadata and TOML front matter. Signed withdrawal notices use **`mdt.withdrawal.v1`** and suppress public availability while retaining local content by default; see [withdrawal and retention](WITHDRAWALS.md). Existing `mdt.post.v1` files remain valid. Legacy JSON front matter remains readable. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
+New posts use **`mdt.post.v3`**, with signed revision metadata and TOML front matter. Signed withdrawal notices use **`mdt.withdrawal.v2`** and suppress public availability while retaining local content by default; see [withdrawal and retention](WITHDRAWALS.md). Earlier prototype document formats are not supported. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
 
 A [genuine signed example](../examples/portable-post/post.md) and [complete ZIP bundle](../examples/portable-post.mdt.zip) are included in the repository. Their disposable signing key makes no social identity claim.
+
+## Using a development build alongside Mac Preview 3
+
+Mac Preview 3 writes an earlier signed format. Keep that library intact and use a separate profile with the current build. Run `mdt --profile /absolute/path/to/new-profile init`, then pass that same `--profile` option before each command. Rebuilding an index cannot convert a signed file or preserve its ID after a format change.
 
 ## Quick start
 
@@ -29,9 +33,19 @@ For a separate agent library, use `mdt library init /absolute/path/to/MDT --name
 
 ## Signed documents and drafts
 
-A new signed file contains `+++`, a TOML header, another `+++`, and the exact Markdown body. The header carries `id`, `signature`, a `[metadata]` table, and optional `[metadata.revision]`, `[metadata.source]` and `[[metadata.attachments]]` sections. All delimiters use LF. Legacy `---` / JSON / `---` files still verify and ingest. [The protocol](PROTOCOL.md) defines canonical JSON signing bytes for each document version. Formatting and comments in the header do not change the signature; comments are not authenticated. Changing body whitespace, line endings or Unicode changes the signed content. The ID hashes canonical signed content, rather than the raw file bytes, so harmless header formatting cannot produce a different post.
+A sealed file starts with `+++` and a fixed signature line, followed by its exact
+TOML metadata and Markdown body. Its own ID is absent from the file: compute
+SHA-256 over the entire file, including the signature, to obtain its filename and
+network ID. Comments, whitespace and line endings are authenticated. Editing them
+requires a new signature and creates a new ID. See [the exact envelope and signing
+rules](PROTOCOL.md#sealed-markdown-files).
 
-TOML has no `null`: omit absent `reply_to` and `source`. The decoder restores their canonical JSON null values. `created_at` stays integer Unix seconds, and imported source timestamps stay quoted strings. Duplicate or unknown fields, native TOML dates in string/integer fields, and incorrect value types are rejected. Header size remains limited to 16 KiB. The parser handles multiline metadata strings without mistaking their contents for the closing delimiter.
+TOML has no `null`: omit absent `reply_to` and `source`. The decoder restores null
+only in the JSON metadata projection. The transport also carries the original
+header bytes and rejects any mismatch with that projection. Import, export,
+replication and index rebuild preserve sealed bytes instead of reformatting TOML.
+Unknown document versions fail closed. Future metadata upgrades use new signed
+revisions, leaving earlier files unchanged.
 
 A plain Markdown file can be passed directly to `publish`. `draft new` creates an editable file with this unsigned header (illustrative placeholders):
 
@@ -61,11 +75,9 @@ A signature proves the signing key and exact content. Imported source fields rem
 ```text
 PROFILE/
 ├── library/accounts/<author-key>/posts/<original-id>/
-│   ├── post.mdt
+│   ├── <original-id>.mdt
+│   ├── <revision-id>.mdt
 │   ├── media/<sha256>
-│   ├── revisions/<revision-id>/
-│   │   ├── post.mdt
-│   │   └── media/<sha256>
 │   └── withdrawals/<withdrawal-id>.mdt
 ├── drafts/<author-key>/<request-id>.md
 ├── outbox/<request-id>/
@@ -95,7 +107,7 @@ PROFILE/
 └── transport.key                 # Private transport identity, when created
 ```
 
-All new locations derive from author, original ID and version ID. Dates and handles do not affect placement. Each version directory can be copied independently. Files arriving under `library/` become visible after `index rebuild` (`index refresh` is an alias). Legacy dated and private-import directories remain readable. Basenames and locations are not trusted: `.md`/`.mdt` extensions are recognized case-insensitively, and other regular files with an MDT front-matter prefix are inspected too.
+All new locations derive from author, original ID and version ID. Dates and handles do not affect placement. Versions share the original's directory and adjacent media; copying that directory preserves the retained history. Files arriving under `library/` become visible after `index rebuild` (`index refresh` is an alias). Legacy dated and private-import directories remain readable. Basenames and locations are not trusted: `.md`/`.mdt` extensions are recognized case-insensitively, and other regular files with an MDT front-matter prefix are inspected too.
 
 **The content library now contains both public and private records.** Use `library export` for a public-only collection; copying the entire profile/library directory may include private imports. Visibility is retained only in the private journal.
 
@@ -109,8 +121,8 @@ All the following represent the same records:
 
 ```text
 flat/<any-name>.mdt + flat/media/<hash>
-accounts/<author>/posts/<root>/post.mdt + adjacent media/
-accounts/<author>/posts/<root>/revisions/<id>/post.mdt + adjacent media/
+accounts/<author>/posts/<root>/<root>.mdt + adjacent media/
+accounts/<author>/posts/<root>/<id>.mdt + adjacent media/
 ```
 
 ```sh
@@ -166,7 +178,7 @@ flowchart LR
 
 ## Editable settings and migration
 
-Opening the upgraded app/profile migrates `social.json` to `social.toml`. Opening Vibe migrates `vibe-config.json` and `vibe-workspace.json` to TOML. Each conversion checks that every typed value round-trips unchanged, flushes the new file atomically, then archives the original as `*.json.migrated`. Migration does not contact providers, change credentials, or publish anything. New profiles create TOML settings directly. The files are private and bounded to 1 MiB each.
+Opening the upgraded app/profile migrates `social.json` to `social.toml`. Opening Vibe migrates `vibe-config.json` and `vibe-workspace.json` to TOML. Each conversion checks that every typed value round-trips unchanged, flushes the new file atomically, then archives the original as `*.json.migrated`. Migration does not contact providers, change credentials, or publish anything. New profiles create TOML settings directly. These files are private. The Vibe workspace allows 64 MiB for active and archived history. Other settings have a 1 MiB limit each.
 
 Once present, TOML is authoritative. A malformed file fails explicitly rather than loading stale JSON. A missing TOML file with a migration backup also fails; restore the desired data explicitly. Keep backups private: they may contain social connections, import cursors, or AI conversations. OAuth secrets stay in the OS credential store.
 
@@ -263,9 +275,9 @@ post.md
 media/<sha256>
 ```
 
-`export ID post.md` writes adjacent `media/`. `export ID post.mdt.zip` packages the same data. Export never overwrites a different signed document or an existing ZIP. `ingest` accepts a Markdown file, a post directory or a ZIP; legacy adjacent `name.media/<sha256>` exports remain readable. Missing media is reported, while present media must match its signed digest and length. Ingest does not publish or crosspost, and re-importing an already public post does not make it private.
+`export ID post.md` writes adjacent `media/`. `export ID post.mdt.zip` packages the same data. Export never overwrites a different signed document or an existing ZIP. `ingest` accepts a Markdown file, a post directory or a ZIP; a retained root directory selects its `<root>.mdt` original. Use `library import` to import every version in a directory. Legacy adjacent `name.media/<sha256>` exports remain readable. Missing media is reported, while present media must match its signed digest and length. Ingest does not publish or crosspost, and re-importing an already public post does not make it private.
 
-Limits are 32 attachments for v2 (eight for v1), 50 MiB per attachment, 100 MiB total media and a 300 KiB document. ZIP input is bounded, single-volume, non-ZIP64, with at most 34 entries including an optional `media/` directory. Duplicate names, overlapping entries, unexpected files, special files, symlinks and unsafe paths are rejected. Collection bundles are not implemented.
+Limits are 32 attachments, 50 MiB per attachment, 100 MiB total media and a 300 KiB document. ZIP input is bounded, single-volume, non-ZIP64, with at most 34 entries including an optional `media/` directory. Duplicate names, overlapping entries, unexpected files, special files, symlinks and unsafe paths are rejected. Collection bundles are not implemented.
 
 ## Opt-in outbox watcher
 

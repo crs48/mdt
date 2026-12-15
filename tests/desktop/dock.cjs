@@ -111,7 +111,7 @@ workspace(async (_, p) => {
   await p.waitForTimeout(300);
   await shot("hover");
   await btn("Open Quiet design").click();
-  await btn("Model settings").click();
+  await btn("Connections & data").click();
   await shot("settings");
   await btn("Minimize chat").click();
   await p.reload();

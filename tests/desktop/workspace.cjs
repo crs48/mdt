@@ -205,6 +205,7 @@ async function workspace(scenario, options = {}) {
         author: author(i),
       }));
       let social = {
+        connections: [],
         settings: {
           accounts: {
             bluesky: { handle: "chris.example" },
@@ -243,7 +244,25 @@ async function workspace(scenario, options = {}) {
             cmd === "network_request" &&
             a.request.method === "network_status"
           )
-            return { config: { url: "https://guest.test" } };
+            return {
+              config: { url: "https://guest.test" },
+              matches: [],
+              progress: {},
+            };
+          if (
+            cmd === "network_request" &&
+            a.request.method === "verify_circle_identity"
+          ) {
+            window.circleVerification = a.request;
+            window.testVerificationPending = false;
+            return { handle: "chris.example", verified: true };
+          }
+          if (cmd === "network_request" && a.request.method === "seeding") {
+            return {
+              config: { mode: "auto", network: "unknown" },
+              limits: { connections: 4 },
+            };
+          }
           if (cmd === "draft_exchange") return window.testRelay(a.request);
           if (cmd === "preview_link")
             return {
@@ -342,6 +361,7 @@ async function workspace(scenario, options = {}) {
               parent = post.id;
               posts.unshift(post);
               post.metadata.attachments = a.attachments[i];
+              if (!i && a.ai) post.metadata.ai = a.ai;
               return post;
             });
           }
@@ -414,6 +434,12 @@ async function workspace(scenario, options = {}) {
               name: names[5],
               mobile: false,
               circles: window.testCircles ?? [],
+              circle_identity: window.testDisconnected
+                ? null
+                : {
+                    handle: "chris.example",
+                    verified: !window.testVerificationPending,
+                  },
               draft: "",
               contacts,
               media,
@@ -456,6 +482,7 @@ async function workspace(scenario, options = {}) {
               : "";
             let post = make(5, audience + a.body, 0, a.replyTo);
             post.metadata.attachments = a.attachments;
+            if (a.ai) post.metadata.ai = a.ai;
             for (const file of a.attachments)
               post.body +=
                 "\n\n" +

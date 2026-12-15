@@ -228,7 +228,7 @@ export function ConnectedPlatforms({
                       if (!account) return;
                       await invoke("connect_social", {
                         platform: "bluesky",
-                        handle: account.handle,
+                        handle: account.id,
                       });
                       onNotice(
                         "Bluesky sign-in refreshed, including backup discovery permission.",

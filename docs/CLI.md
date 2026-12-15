@@ -227,7 +227,9 @@ See [Substack details](SUBSTACK.md) for feed completeness and attribution.
 
 ## Circle posts
 
-Create a circle, invite an MDT account, and sync pending changes with the configured tracker.
+Sign in with `mdt login bluesky --handle crs.land --no-import` using your own handle, or connect Bluesky in Profile. Check the existing link to your MDT key with `echo '{"method":"verify_circle_identity"}' | mdt rpc -`. To create or renew a public Bluesky identity record, explicitly include `"publish":true`. The check sends no circle names or roster data.
+
+Once verified, create a circle, invite an MDT account, and sync pending changes with the configured tracker.
 
 ```sh
 echo '{"method":"save_circle","label":"engineers"}' | mdt rpc -

@@ -1,14 +1,23 @@
+import type { Attribution } from "./vibe-client";
 export type Attachment = {
   hash: string;
   name: string;
   mime: string;
   size: number;
 };
+export type FeedbackMetadata = {
+  version: string;
+  area: string;
+  stack_trace?: string;
+};
 export type Post = {
   id: string;
   signature: string;
+  header: string;
   body: string;
   metadata: {
+    ai?: Attribution[];
+    feedback?: FeedbackMetadata;
     format: string;
     author: string;
     name: string;
@@ -40,6 +49,7 @@ export type Circle = {
 export type Snapshot = {
   morning?: import("./Morning").Edition | null;
   circles: Circle[];
+  circle_identity: { handle: string; verified: boolean } | null;
   mobile: boolean;
   name: string;
   author: string;

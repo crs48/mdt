@@ -1,6 +1,7 @@
+import { AiBadge } from "./AiBadge";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, CornerDownRight, Reply, X } from "lucide-react";
+import { ArrowLeft, Reply, Sparkles, X } from "lucide-react";
 
 import { Button } from "./components/ui";
 import { Reactions, RichPost, type Tools } from "./Social";
@@ -123,34 +124,70 @@ export function Conversation({
   post,
   posts,
   reply,
+  replyWithAI,
+  draft,
   open,
 }: {
   tools: Tools;
   phrase: string;
   post: Post;
   posts: Post[];
+  draft?: { target: Post; editor: ReactNode };
   reply: (id: string) => void;
+  replyWithAI: (post: Post) => void;
   open: (p: Post) => void;
 }) {
-  const parent = posts.find((p) => p.id === post.metadata.reply_to);
-  const replies = posts
-    .filter((p) => p.metadata.reply_to === post.id)
-    .reverse();
-  // A linear continuation by the same signer belongs in the reading flow.
-  // Keep branches navigable without flattening unrelated replies into the thread.
-  const chain = [post];
-  const seen = new Set([post.id]);
-  while (chain.length < 25) {
-    const next = posts.filter(
-      (p) =>
-        p.metadata.author === post.metadata.author &&
-        p.metadata.reply_to === chain.at(-1)?.id,
-    );
-    if (next.length !== 1 || seen.has(next[0].id)) break;
-    chain.push(next[0]);
-    seen.add(next[0].id);
+  const root = post;
+  const ancestors: Post[] = [];
+  const seen = new Set([root.id]);
+  let first = root;
+  while (first.metadata.reply_to) {
+    const previous = tools.index.get(first.metadata.reply_to);
+    if (!previous || seen.has(previous.id)) break;
+    seen.add(previous.id);
+    ancestors.unshift(previous);
+    first = previous;
   }
-  const messages = [...chain, ...replies.filter((p) => !seen.has(p.id))];
+  const children = new Map<string, Post[]>();
+  for (const item of posts) {
+    const id = item.metadata.reply_to;
+    if (!id) continue;
+    if (!children.has(id)) children.set(id, []);
+    children.get(id)!.push(item);
+  }
+  if (
+    draft &&
+    !tools.index.has(draft.target.id) &&
+    draft.target.id !== root.id &&
+    !seen.has(draft.target.id)
+  ) {
+    const key = draft.target.metadata.reply_to ?? root.id;
+    children.set(key, [draft.target, ...(children.get(key) ?? [])]);
+  }
+  const replies = children.get(root.id) ?? [];
+  const messages = [...ancestors, root];
+  const depths = new Map<string, number>();
+  // Traverse oldest-first and indent branches without indenting a linear thread.
+  const pending = [...replies];
+  while (pending.length) {
+    const item = pending.pop()!;
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    messages.push(item);
+    const parent = item.metadata.reply_to!;
+    depths.set(
+      item.id,
+      (depths.get(parent) ?? 0) +
+        ((children.get(parent)?.length ?? 0) > 1 ? 1 : 0),
+    );
+    pending.push(...(children.get(item.id) ?? []));
+  }
+  if (draft && !seen.has(draft.target.id)) messages.push(draft.target);
+  const chain = messages.every(
+    (p) => p.metadata.author === root.metadata.author,
+  )
+    ? messages
+    : [];
   const signers = new Map<string, Post>();
   for (const record of posts) {
     const link = relation(record);
@@ -182,7 +219,10 @@ export function Conversation({
     if (!container || !phrase) return;
     // Wait for the lazy Markdown mount and match rendered text, including inline emphasis.
     function reveal() {
-      const article = container?.querySelector(".message .markdown");
+      const article =
+        container?.querySelector(
+          ".message[aria-current=true] .markdown, .message:only-of-type .markdown",
+        ) ?? container?.querySelector(".message .markdown");
       if (!article) return;
       const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
       let body = "";
@@ -225,26 +265,20 @@ export function Conversation({
   }, [phrase]);
   return (
     <div ref={ref} className="conversation">
-      {post.metadata.reply_to &&
-        (parent ? (
-          <button className="context-line" onClick={() => open(parent)}>
-            <CornerDownRight size={15} />
-            <strong>{parent.metadata.name}</strong>
-            <span>{plain(parent)}</span>
-          </button>
-        ) : (
-          <div className="context-line">Parent post isn’t loaded</div>
-        ))}
+      {first.metadata.reply_to && (
+        <div className="context-line">Parent post isn’t loaded</div>
+      )}
       {messages.map((p, i) => {
-        const children = posts.filter(
-          (child) => child.metadata.reply_to === p.id && !seen.has(child.id),
-        ).length;
         return (
           <div
             key={p.id}
             className="message"
+            style={{
+              marginInlineStart: Math.min(3, depths.get(p.id) ?? 0) * 12,
+            }}
+            data-reply-target={draft?.target.id === p.id || undefined}
             aria-current={
-              p.id === post.id &&
+              p.id === (draft?.target.id ?? root.id) &&
               (messages.length > 1 || post.metadata.reply_to)
                 ? "true"
                 : undefined
@@ -253,6 +287,7 @@ export function Conversation({
             <Seal id={p.metadata.author} />
             <div>
               <strong>{p.metadata.name}</strong>
+              <AiBadge ai={p.metadata.ai} feedback={p.metadata.feedback} />
               <time>{timeLabel(p.metadata.created_at)}</time>
               {chain.length > 1 && i < chain.length && (
                 <small>
@@ -271,19 +306,25 @@ export function Conversation({
                 <Button
                   variant="ghost"
                   className="inline-reply"
+                  disabled={!!draft}
                   onClick={() => reply(p.id)}
                 >
                   <Reply />
                   Reply{p === post && <kbd>R</kbd>}
                 </Button>
+                <Button
+                  variant="ghost"
+                  aria-label={"Reply with Vibe to " + p.metadata.name}
+                  data-tip="Reply with Vibe"
+                  disabled={!!draft}
+                  onClick={() => replyWithAI(p)}
+                >
+                  <Sparkles />
+                </Button>
                 <Reactions post={p} tools={tools} />
-                {p !== post && children > 0 && (
-                  <Button variant="ghost" onClick={() => open(p)}>
-                    {children} {children === 1 ? "reply" : "replies"} ↗
-                  </Button>
-                )}
               </div>
             </div>
+            {draft?.target.id === p.id && draft.editor}
           </div>
         );
       })}

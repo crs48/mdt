@@ -76,6 +76,6 @@ export function instantQuery(q: string) {
 }
 export function visibleAnswer(answer: string) {
   return answer
-    .replace(/```mdt-(?:search|feed)\s*[\s\S]*?(?:```|$)/gi, "")
+    .replace(/```mdt-(?:search|feed|ui)\s*[\s\S]*?(?:```|$)/gi, "")
     .trim();
 }

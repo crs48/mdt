@@ -9,6 +9,42 @@ const Markdown = lazy(() =>
   import("./Markdown").then((module) => ({ default: module.Markdown })),
 );
 
+const FEED_LIMIT = 280;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// Match the conservative character weights in mdt-social's x_weight.
+// Track a source offset too, so an expanded post always retains its exact Markdown.
+function feedLength(text: string, stopAtOverflow = false) {
+  if (/^[\x00-\x7f]*$/.test(text))
+    return { count: text.length, end: Math.min(text.length, FEED_LIMIT) };
+  let count = 0,
+    end = 0;
+  for (const { segment, index } of graphemes.segment(text)) {
+    count += /^[\u0000-\u10ff\u2000-\u200d\u2010-\u201f\u2032-\u2037]+$/.test(
+      segment,
+    )
+      ? segment.length
+      : 2;
+    if (count <= FEED_LIMIT) end = index + segment.length;
+    else if (stopAtOverflow) break;
+  }
+  return { count, end };
+}
+export function TextBudget({ text }: { text: string }) {
+  const remaining = FEED_LIMIT - feedLength(strip(text)).count;
+  return (
+    <span
+      className="text-budget"
+      data-over={remaining < 0}
+      data-tip={`Feed previews shorten text over ${FEED_LIMIT} weighted characters. Media can collapse separately.`}
+    >
+      {remaining < 0
+        ? `${-remaining} over · shortened in feed`
+        : `${remaining} chars before “Show more”`}
+    </span>
+  );
+}
+
 /** Keep long articles inexpensive to browse; render the complete Markdown on demand. */
 export function PostContent({
   body: original,
@@ -31,13 +67,9 @@ export function PostContent({
     body = strip(raw);
   const [expanded, setExpanded] = useState(full);
 
-  const long = body.length > 1800;
-  const preview = body.slice(0, 1200);
-  const boundary = preview.lastIndexOf("\n\n");
-  const shown =
-    long && !full && !expanded
-      ? `${preview.slice(0, boundary > 300 ? boundary : preview.length)}\n\n…`
-      : body;
+  const { count, end } = feedLength(body, true);
+  const long = count > FEED_LIMIT;
+  const shown = long && !full && !expanded ? body.slice(0, end) + "…" : body;
   return (
     <div
       className={[
@@ -66,7 +98,7 @@ export function PostContent({
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? "Show less" : "Read full article"}
+          {expanded ? "Show less" : "Show more"}
         </Button>
       ) : null}
     </div>

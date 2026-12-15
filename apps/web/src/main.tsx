@@ -1,3 +1,4 @@
+import { AiBadge } from "../../desktop/src/AiBadge";
 import { lazy, Suspense } from "react";
 const Clips = lazy(() => import("../../desktop/src/clips/Clips"));
 import { parseInvite } from "../../desktop/src/invites";
@@ -14,11 +15,20 @@ import { Mark } from "../../desktop/src/Mark";
 import "./web.css";
 
 import { PostContent, hasInlineMedia } from "../../desktop/src/PostContent";
-import { verify } from "./signature";
+import { fileBytes, verify } from "./signature";
 
 function PublicPost({ id }: { id: string }) {
   const [post, setPost] = useState<Post>();
   const [error, setError] = useState("");
+  const [download, setDownload] = useState<string>();
+  useEffect(() => {
+    if (!post) return;
+    const url = URL.createObjectURL(
+      new Blob([fileBytes(post)], { type: "text/markdown;charset=utf-8" }),
+    );
+    setDownload(url);
+    return () => URL.revokeObjectURL(url);
+  }, [post]);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(`/v1/posts/${id}`, { signal: controller.signal })
@@ -47,6 +57,11 @@ function PublicPost({ id }: { id: string }) {
         <Avatar name={post.metadata.name} />
         <div>
           <strong>{post.metadata.name}</strong>
+          <AiBadge
+            web
+            ai={post.metadata.ai}
+            feedback={post.metadata.feedback}
+          />
           <p className="small muted">
             {new Date(post.metadata.created_at * 1000).toLocaleString()}
           </p>
@@ -110,8 +125,8 @@ function PublicPost({ id }: { id: string }) {
         </p>
         <code>{post.metadata.author}</code>
         <p>
-          <a href={`/v1/posts/${post.id}`} download={`${post.id}.json`}>
-            Download signed JSON
+          <a href={download} download={`${post.id}.mdt`}>
+            Download signed MDT file
           </a>
         </p>
       </details>

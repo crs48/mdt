@@ -13,6 +13,18 @@ impl Store {
         files: Vec<Vec<Attachment>>,
         key: &str,
     ) -> Result<Vec<Document>> {
+        self.publish_chain_with_ai(parts, parent, files, key, vec![])
+    }
+
+    /// The writing assistant edits only the first post of a chain.
+    pub fn publish_chain_with_ai(
+        &self,
+        parts: Vec<String>,
+        parent: Option<String>,
+        files: Vec<Vec<Attachment>>,
+        key: &str,
+        ai: Vec<crate::AiCredit>,
+    ) -> Result<Vec<Document>> {
         ensure!((1..=25).contains(&parts.len()), "Choose 1–25 posts");
         ensure!(
             key.len() <= 100 && !key.is_empty() && !key.chars().any(char::is_control),
@@ -22,9 +34,11 @@ impl Store {
             files.is_empty() || files.len() == parts.len(),
             "Every attachment group must match a thread post"
         );
-        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&(
-            &parts, &parent, &files,
-        ))?));
+        let fingerprint = hex::encode(Sha256::digest(if ai.is_empty() {
+            serde_json::to_vec(&(&parts, &parent, &files))?
+        } else {
+            serde_json::to_vec(&(&parts, &parent, &files, &ai))?
+        }));
         let name = self.name()?;
         self.write(|db| {
             let clear_draft = parent.is_none()
@@ -48,13 +62,16 @@ impl Store {
                     for a in &attachments {
                         ensure!(self.blobs().available(a), "Attachment unavailable");
                     }
-                    let post = Document::create_with_attachments(
+                    let post = Document::create_at(
                         self.identity(),
                         &name,
                         crate::draft::embed_attachments(body, &attachments),
                         reply,
                         None,
                         attachments,
+                        crate::now(),
+                        if i == 0 { ai.clone() } else { vec![] },
+                        None,
                     )?;
                     Self::insert(db, &post, true)?;
                     inserted = true;
@@ -88,18 +105,22 @@ impl Store {
         let db = self.connection()?;
         let visible = crate::store::VISIBLE;
         let sql = if related {
-            // Follow a bounded series of continuations by the original signer, even
-            // when a different feed page contains the rest of the thread.
+            // Include the visible ancestor path and replies across authors and feed pages.
+            // Keep the existing fetch budget and stop at inaccessible parents.
             format!(
-                "WITH RECURSIVE chain(id,author) AS (
+                "WITH RECURSIVE ancestors(id,parent) AS (
+                SELECT p.id,json_extract(p.data,'$.metadata.reply_to') FROM posts p WHERE p.id=?1 AND {visible}
+                UNION SELECT p.id,json_extract(p.data,'$.metadata.reply_to') FROM ancestors a JOIN posts p ON p.id=a.parent
+                WHERE {visible} LIMIT 100
+            ), chain(id,author) AS (
                 SELECT p.id,p.author FROM posts p WHERE p.id=?1 AND {visible}
                 UNION SELECT p.id,p.author FROM chain c JOIN posts p
-                ON json_extract(p.data,'$.metadata.reply_to')=c.id AND p.author=c.author
-                WHERE {visible} LIMIT 25
+                ON json_extract(p.data,'$.metadata.reply_to')=c.id
+                WHERE {visible} LIMIT 125
             )
             SELECT p.data FROM posts p WHERE (
                 p.id IN (SELECT id FROM chain)
-                OR json_extract(p.data,'$.metadata.reply_to')=?1
+                OR p.id IN (SELECT id FROM ancestors)
                 OR json_extract(p.data,'$.body')='[Bookmark](mdt://post/'||?1||')'
                 OR substr(json_extract(p.data,'$.body'),1,85)='[Repost](mdt://post/'||?1||')'
                 OR substr(json_extract(p.data,'$.body'),1,84)='[Quote](mdt://post/'||?1||')'
@@ -107,7 +128,7 @@ impl Store {
                   SELECT '[Like](mdt://post/'||id||'/'||substr(author,1,2) FROM chain WHERE id=?1
                 )
             ) AND {visible}
-            ORDER BY p.id IN (SELECT id FROM chain) DESC,p.created DESC,p.id DESC LIMIT 125"
+            ORDER BY p.id IN (SELECT id FROM ancestors) DESC,p.id IN (SELECT id FROM chain) DESC,p.created DESC,p.id DESC LIMIT 125"
             )
         } else {
             format!(

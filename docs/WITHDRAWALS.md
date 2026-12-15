@@ -13,7 +13,7 @@ devices, archives, already downloaded caches or in-flight transfers.
 ## Signed record
 
 Withdrawals use the existing TOML-header/Markdown-body envelope with format
-`mdt.withdrawal.v1`. They have their own content ID, author signature, timestamp,
+`mdt.withdrawal.v2`. They have their own content ID, author signature, timestamp,
 display name and nonce. The only additional metadata is:
 
 ```toml
@@ -23,15 +23,13 @@ scope = "post"
 ```
 
 The original post is not modified. `revision` is absent. `source` and `reply_to`
-are null in canonical JSON and omitted in TOML; `attachments` must be empty.
+are null in the JSON projection and omitted in TOML; `attachments` must be empty.
 The body is an optional public explanation, limited to 4 KiB, and may be empty.
-It does not embed the withdrawn text or media. Original v1/v2 posts omit the new
-`withdrawal` field entirely from their canonical signed payload, preserving IDs
-and signatures.
+It does not embed the withdrawn text or media. The original remains byte-for-byte unchanged.
 
-Signing bytes are `MDT signed withdrawal v1` followed by NUL and RFC 8785 canonical
-JSON for `{metadata, body}`. The content ID is SHA-256 of those bytes; the Ed25519
-signature covers the same bytes. Header formatting is not part of the ID.
+Withdrawals use the same [sealed-file signing rules](PROTOCOL.md#sealed-markdown-files)
+as posts. Their signed `format` distinguishes their meaning. The ID hashes the
+entire completed file, including the signature and header formatting.
 
 A verified withdrawal by key A for root R applies only to records whose verified
 author is A and whose original/root ID is R. Signing a withdrawal that names
@@ -49,11 +47,9 @@ support in this version.
 
 ```text
 library/accounts/<author>/posts/<original-hash>/
-├── post.mdt
+├── <original-hash>.mdt
+├── <revision-hash>.mdt
 ├── media/<hash>
-├── revisions/<revision-hash>/
-│   ├── post.mdt
-│   └── media/<hash>
 └── withdrawals/<withdrawal-hash>.mdt
 ```
 

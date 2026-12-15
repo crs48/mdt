@@ -1,74 +1,90 @@
-# MDT experimental protocol: signed documents v1/v2 and withdrawals
+# MDT experimental protocol: immutable sealed files
 
 This describes the implemented prototype. It is not a finalized interoperable
 standard. The earlier exploration contains longer-term designs that are not yet
 implemented, including device delegation and account proofs.
 
-## Signed Markdown
+## Sealed Markdown files
 
-A new document is UTF-8: `+++` plus LF, a TOML 1.1 header, LF plus `+++` plus LF,
-and the exact Markdown body. Legacy JSON headers surrounded by `---` plus LF
-remain accepted. The opening delimiter selects the encoding; arbitrary YAML is
-not accepted. New writes and exports use TOML. Existing retained files are not
-rewritten on open or rebuild.
+The current formats are `mdt.post.v3` and `mdt.withdrawal.v2`. Earlier prototype
+formats are not supported. A published file is UTF-8, with this exact envelope:
 
-The first closing delimiter after a syntactically complete TOML header ends the
-header; a delimiter line inside a multiline TOML string is part of that string.
-Headers remain limited to 16 KiB. Duplicate/unknown fields and values of the
-wrong type are rejected. Comments and header whitespace are not authenticated.
-Body bytes must not change, including line endings, trailing spaces, and Unicode
-normalization. Ordinary Markdown readers can show the text, but front-matter
-hiding depends on the reader.
+```text
++++\n
+signature = "<128 lowercase hex characters>"\n
+<exact TOML metadata header, ending in LF>
++++\n
+<exact Markdown body>
+```
 
-The header contains `metadata`, `id`, and `signature`. Metadata contains:
+The signature must occupy the second line in precisely the spelling above.
+There is no `id` inside the file. The ID is lowercase SHA-256 of **every byte of
+the completed file**, including its signature, comments, whitespace and delimiters.
+The filename and transport envelope carry that ID. A signature authenticates the
+exact unsigned file, prefixed by `MDT signed file v1` and NUL: remove only the
+fixed signature line, retaining the opening `+++` line, TOML header, closing
+`+++` line and body. Verification uses strict Ed25519.
+
+The TOML header has one root table, `metadata`. It contains:
 
 | Field | Encoding |
 | --- | --- |
-| `format` | New documents: `mdt.post.v2`; legacy `mdt.post.v1` remains valid |
+| `format` | `mdt.post.v3` or `mdt.withdrawal.v2`; included in the signed bytes |
 | `author` | Ed25519 public key, 32 bytes as lowercase hex |
 | `name` | Nonblank display name, at most 80 UTF-8 bytes |
-| `created_at` | Integer Unix seconds, at most JavaScript's safe integer limit |
+| `created_at` | Positive integer Unix seconds within JavaScript's safe integer range |
 | `nonce` | 16 random bytes as hex |
-| `reply_to` | Referenced post ID; absent in TOML when canonical JSON is `null` |
-| `source` | Importer's source attribution table, absent when canonical JSON is `null`; not an account proof |
+| `reply_to` | Optional referenced post file hash |
+| `source` | Optional importer attribution; not proof of account ownership |
 | `attachments` | Array of `{hash, name, mime, size}` descriptors |
-| `revision` | Optional v2 `{root, parents}`; absent for originals, never serialized as JSON null |
-| `withdrawal` | Present only on `mdt.withdrawal.v1` records: `{root, scope: "post"}`; omitted entirely from v1/v2 posts |
+| `ai` | Optional array of up to eight credits with provider, optional model ID, reported flag and optional reviewed chat history |
+| `feedback` | Optional version, area and optional stack trace for feedback posts |
+| `revision` | Optional `{root, parents}` referencing earlier immutable file hashes |
+| `withdrawal` | Required only on withdrawals: `{root, scope: "post"}` |
 
-Canonical bytes are `MDT signed post v1` or `MDT signed post v2`, matching the metadata format, followed by a NUL byte and
-RFC 8785 JSON canonicalization of `{metadata, body}`. The ID is SHA-256 of these
-bytes as lowercase hex. The signature is strict Ed25519 over the same bytes,
-encoded as hex. Neither the ID nor signature is included in the signed payload.
+Duplicate/unknown fields and incorrect types are rejected. Missing `reply_to`
+and `source` become null in the JSON projection. Missing `revision` and
+`withdrawal` stay omitted. Header parsing handles delimiter lines inside TOML
+multiline strings. Native dates and floats do not substitute for strings or integers.
 
-TOML and legacy JSON front matter represent the same typed data. Existing v1
-signatures retain their exact encoding; adding revision metadata requires v2. The header root contains `id`, `signature`, and the `[metadata]` table;
-media uses `[[metadata.attachments]]`, and imports use `[metadata.source]`.
-An empty attachment list is `attachments = []`. Missing `reply_to` and `source` become
-the existing canonical JSON `null` fields; do not omit those fields from the
-signed JSON. An absent `revision` is omitted from canonical JSON entirely, preserving v1 IDs. `created_at` remains integer Unix seconds for signature compatibility.
-Source timestamps remain quoted strings. TOML native dates, floats and strings
-are not accepted in integer fields. Equivalent JSON/TOML headers yield identical
-IDs, signing bytes and signatures without the private key.
+These optional fields are signed with the rest of the post and count toward the 16 KiB header limit. AI credit records the author's disclosure. A reported model ID comes from provider metadata. An unconfirmed ID records the requested model.
 
 ```mermaid
 flowchart LR
-    TOML[TOML header + Markdown] --> Typed[Validated metadata + exact body]
-    JSON[Legacy JSON header + Markdown] --> Typed
-    Typed --> JCS[Existing canonical JSON + domain prefix]
-    JCS --> Verify[SHA-256 ID and Ed25519 verification]
+    Draft[Editable draft] --> Payload[Finalize metadata and exact body]
+    Payload --> Sign[Sign exact unsigned file bytes]
+    Sign --> Seal[Insert fixed signature line]
+    Seal --> Hash[SHA-256 of the entire file]
+    Hash --> Store[Retain and serve hash.mdt unchanged]
+    Store --> Revision[New signed revision references previous hashes]
 ```
 
-Peer/API document exchange stays JSON under `mdt/posts/1`. Clients, trackers and
-web readers must be upgraded to accept v2 documents. Updated clients still verify
-and replicate existing v1 records. No existing document is silently converted to v2.
+Peer/API JSON carries `id`, `signature`, `header`, `body` and a parsed `metadata`
+projection. `header` preserves the exact unsigned TOML text, including its final
+LF. Receivers check that it parses to exactly the supplied metadata, reconstruct
+the file using the fixed envelope, check the full-file ID and verify the signature.
+No receiver reserializes TOML, normalizes Unicode or line endings, or re-signs a
+received object. JSON whitespace is transport framing and is not file content.
+The iroh document ALPN is `mdt/posts/2`.
 
-Authorship is one key per profile in this version. Changing a name affects future
-documents only. There is no claim that a signature proves factual truth or a
-social account identity. `source` fields are assertions signed by the importer.
+Changing any header comment, whitespace, metadata value, signature or body byte
+changes the file hash. Recomputing the hash after changing signed bytes cannot
+repair the author's signature. Local edits cannot be served under the old ID.
+Attachments remain separate blobs hashed over their complete original bytes.
+
+## Future format changes
+
+Format versions are signed metadata. Unknown versions fail closed; they are never
+silently downgraded, rewritten or indexed as the current schema. A future reader
+can add explicit version-specific validation while retaining the same exact-byte
+hashing rule. An author upgrading an existing post creates a new signed revision
+referencing its original and parent hashes. Metadata-only revisions are valid;
+old files, references and signatures stay unchanged. This prototype intentionally
+contains no converter or compatibility reader for its earlier formats.
 
 ## Public posts addressed to circles
 
-The signed document's existing `metadata.format` versions the whole file. Circle support is additive. Writers use the unversioned `mdt.audience` directive inside the signed Markdown body. Existing v1 and v2 documents retain their IDs and signatures. An older reader can display the Markdown and verify any document version it already supports. Readers ignore unknown optional audience fields. Changes to required fields or signing rules need a compatible migration and a reader for retained files.
+Circle posts use the same sealed `mdt.post.v3` files as other posts. The unversioned `mdt.audience` directive is part of the signed Markdown body. Readers that understand the file format can verify its bytes even if they ignore the audience hint. Changing the circle ID requires a new signature and a new file ID. Readers ignore unknown optional audience fields.
 
 ```markdown
 <!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x"} -->
@@ -76,13 +92,19 @@ The signed document's existing `metadata.format` versions the whole file. Circle
 Anyone up for a walk?
 ```
 
-Only the first line carries the directive. The ID represents 96 random bits in 16 unpadded base64url characters. A post addresses one circle. Its ID stays stable through renames. People can correlate public posts sharing an ID, and the post text or its author can give clues about its audience. Earlier experimental posts containing a label remain readable with their original signed bytes.
+Only the first line carries the directive. The ID represents 96 random bits in 16 unpadded base64url characters. A post addresses one circle. Its ID stays stable through renames. People can correlate public posts sharing an ID, and the post text or its author can give clues about its audience.
 
-**Private addresses.** Members can use an address such as `crs.land/o/engineers` from their local roster. The creator supplies their linked Bluesky handle when available. The owner’s MDT signing key identifies the creator throughout handle changes. Recipients see the owner key with the invitation and can check it with the creator. A handle in a roster is an owner-signed claim. Slugs are unique per creator, 1–63 lowercase ASCII letters or digits with optional single interior hyphens. Another creator can have an `engineers` group. The full author key also works as the address prefix.
+**Private addresses.** Members can use an address such as `crs.land/o/engineers` from their local roster. The owner’s MDT signing key identifies the creator throughout handle changes. The desktop and agent clients check a named host’s handle against their signing key before accepting an invitation or posting. Slugs are unique per creator, 1–63 lowercase ASCII letters or digits with optional single interior hyphens. Another creator can have an `engineers` group. The full author key also works as the address prefix.
 
 Selecting `crs.land/o/engineers` in the audience picker adds only the circle ID to the post. Typing `#crs.land/o/engineers` in the body publishes a [public tag](#tag-invitations) and leaves the audience selection unchanged.
 
 A personal site can publish a circle page at `https://crs.land/o/engineers` and use `/engineers` for a different page. Publishing that link discloses the group name. Creating a circle in MDT keeps the address private. MDT resolves both the canonical address and a pasted HTTPS circle URL against the device’s joined rosters. The original bare `crs.land/engineers` remains an MDT input alias. Site owners control their own redirects.
+
+**Bluesky verification.** The desktop app and local API require a connected Bluesky account to create or rename circles, manage membership, join, publish, reply, or revise a circle post. MDT checks the stored OAuth grant against the signed-in DID. It verifies the handle in both directions and reads the signed `sh.mdt.actor.identity` record for the MDT key from the account’s personal data server. Each successful check is cached in memory for up to 15 minutes, bounded by the proof’s expiration. Disconnecting removes access to new participation. Reading public posts, syncing encrypted updates, declining and leaving still work.
+
+Discovery can already supply this public identity record. **Verify Bluesky for circles** can create or renew it with permission. The record links a DID to an MDT key. Circle IDs, slugs and rosters stay out of the verification request. The checks govern actions in MDT clients. Public files remain readable by other software, and proof of Bluesky ownership is separate from the signature on a post.
+
+An existing circle with only a signing key keeps its history and ID. Its creator can choose **Save verified address** to share the current handle with members and enable new invitations. The same action updates the roster after a handle change.
 
 **Membership.** In **Network → Circles**, create a group and invite people by MDT author key. Members can inspect the full roster and publish to a joined circle. New invitations appear in the app for acceptance or dismissal. The creator's primary device serializes roster edits and increments the private roster revision. A revision carries the entire current roster, including the creator, up to 64 people. Each current account receives a separate encrypted copy. A removed member receives a removal with an empty roster. Earlier copies on former members' devices remain readable. Copying members into another circle sends new invitations to the selected people. Subsequent edits affect each roster independently.
 
@@ -97,7 +119,7 @@ The owner signs the inner roster with Ed25519. The client seals it separately to
 ## Immutable revisions and derived placement
 
 An original identifies its own root through its content ID and omits `revision`.
-A v2 revision signs this additional metadata:
+A revision signs this additional metadata:
 
 ```toml
 [metadata.revision]
@@ -127,8 +149,8 @@ and collection exports retain all versions, not just current heads.
 Canonical locations are derived solely from signed metadata and verified IDs:
 
 ```text
-Original: library/accounts/{author}/posts/{id}/post.mdt
-Revision: library/accounts/{author}/posts/{root}/revisions/{id}/post.mdt
+Original: library/accounts/{author}/posts/{id}/{id}.mdt
+Revision: library/accounts/{author}/posts/{root}/{id}.mdt
 Media:    adjacent media/{attachment.hash}
 ```
 
@@ -141,9 +163,8 @@ those records remains private.
 
 ## Withdrawal records and retention
 
-[`mdt.withdrawal.v1`](WITHDRAWALS.md) uses a separate signing domain,
-`MDT signed withdrawal v1` plus NUL, with the same canonical `{metadata, body}`
-envelope. Notices are signed by an author key and scoped to that key plus an
+[`mdt.withdrawal.v2`](WITHDRAWALS.md) uses the same whole-file envelope and
+signing domain; its signed format and restricted metadata distinguish it from a post. Notices are signed by an author key and scoped to that key plus an
 original root ID. They may arrive before the content. Another key's claim cannot
 suppress the author's content. Withdrawal wins over all revisions and timestamps.
 
@@ -199,7 +220,7 @@ in the feed; it does not promise full media retention forever.
 
 ## Peer exchange
 
-The iroh ALPN is `mdt/posts/1`. Transport keys are distinct from author signing
+The iroh ALPN is `mdt/posts/2`. Transport keys are distinct from author signing
 keys. `mdt1:` tickets contain base64url JSON with an endpoint address, author key,
 name, and persistent database epoch; the author signs the typed JSON encoding
 prefixed by `MDT peer ticket v1` and NUL. The ticket signature binds the endpoint
@@ -220,10 +241,10 @@ Local imports stay out of the public log until explicitly shared.
 
 | Bound | Current value |
 | --- | --- |
-| v2 body / imported body / `.mdt` file | 256 / 256 / 300 KiB (v1 native bodies remain 16 KiB) |
+| Body / imported body / `.mdt` file | 256 / 256 / 300 KiB |
 | Header | 16 KiB |
-| Canonical signed bytes | 299 KiB, including JSON escaping |
-| Attachments | 32 for v2, 8 for v1; 50 MiB each; 100 MiB total per post |
+| JSON document envelope | 300 KiB, including the retained header and JSON escaping |
+| Attachments | 32; 50 MiB each; 100 MiB total per post |
 | Local post data / media data | 512 MiB each; at most 100,000 posts |
 | Peer ticket / request | 16 KiB / 1 KiB |
 | Response | 600 KiB maximum; pages target 512 KiB and 32 posts |
@@ -240,11 +261,11 @@ future work. Bounded tracker discovery, provider lookup and social account adapt
 
 ## Durable portable storage
 
-Signed documents are retained in metadata-derived author/root/revision directories; legacy dated directories remain readable. The app, CLI, imports and peer downloads use the same file store. A private checksummed JSON transaction journal preserves local visibility, publication requests and delivery state; the core SQLite index can be rebuilt from these files without re-signing documents. Editable settings use TOML. See [FILES.md](FILES.md) for the implemented layout, recovery rules, bounded bundles and explicit draft/outbox lifecycle. The earlier identity proposal does not change this v1 wire protocol.
+Signed documents are retained in metadata-derived author/root directories, with each version named by its own file hash. The app, CLI, imports and peer downloads use the same file store. A private checksummed JSON transaction journal preserves local visibility, publication requests and delivery state; the core SQLite index can be rebuilt from these files without re-signing documents. Editable settings use TOML. See [FILES.md](FILES.md) for the implemented layout, recovery rules, bounded bundles and explicit draft/outbox lifecycle. The earlier identity proposal remains separate future work.
 
 ## Scoped replication and serving budgets
 
-The `mdt/posts/1` request set includes `{"request":"pull_author","author":"<64 hex public key>","after":0}`. Responses retain the existing `SyncPage` shape, with global sequence values filtered through an `(author, seq)` index. A receiver checks that **every** returned post has the requested author before verifying/committing the page. Cursor keys include the requested author, transport endpoint and epoch. Gaps in a global sequence are normal; an empty terminal page leaves the cursor unchanged.
+The `mdt/posts/2` request set includes `{"request":"pull_author","author":"<64 hex public key>","after":0}`. Responses retain the existing `SyncPage` shape, with global sequence values filtered through an `(author, seq)` index. A receiver checks that **every** returned post has the requested author before verifying/committing the page. Cursor keys include the requested author, transport endpoint and epoch. Gaps in a global sequence are normal; an empty terminal page leaves the cursor unchanged.
 
 Legacy `pull` is still served within local budgets. Current clients always send `pull_author` and require updated servers; unsupported requests fail rather than falling back to a broad replica dump. Normal sync requests the ticket owner's author key; explicit replica retrieval supplies the original author's key. Media repair during sync is limited to that author. Targeted `get`/`blob` remain available for content-addressed retrieval.
 
@@ -252,7 +273,7 @@ Uploads share node-wide request and byte token buckets, plus per-session byte li
 
 ## Optional contribution-aware retrieval
 
-`mdt/selection/1` provides a bounded availability and contribution-hint probe alongside the unchanged `mdt/posts/1` protocol. New clients rank a randomized provider sample by measured response time and a bounded ratio preference, hedge stalled document requests, and distribute independent attachments across peers. Unknown hints fall back to ordinary retrieval; neither hints nor a positive ratio grant serving permissions or replace signature/hash checks. Local traffic counters are checkpointed to private TOML. See [wire bounds, accounting semantics, and validation](PEER_SELECTION.md).
+`mdt/selection/1` provides a bounded availability and contribution-hint probe alongside the `mdt/posts/2` document protocol. New clients rank a randomized provider sample by measured response time and a bounded ratio preference, hedge stalled document requests, and distribute independent attachments across peers. Unknown hints fall back to ordinary retrieval; neither hints nor a positive ratio grant serving permissions or replace signature/hash checks. Local traffic counters are checkpointed to private TOML. See [wire bounds, accounting semantics, and validation](PEER_SELECTION.md).
 
 ## Long-form and Substack imports
 
@@ -262,10 +283,8 @@ publication origin; `post_id` is the source article slug, and `url` and
 changes can create a separate import; a connection does not prove ownership.
 
 Article titles/subtitles are ordinary signed Markdown, not a separate body format.
-The v2 limits above support long articles without changing canonical signing bytes,
-the 16 KiB header cap, or the 300 KiB file/wire budget. Older clients enforcing
-the previous v2 body/media limits or source allowlist require an update to accept
-these records. Existing signatures and v1 limits remain unchanged.
+Long articles use the same sealed-file format, 16 KiB header cap and 300 KiB
+file/wire budget. Any format upgrade creates new signed bytes and a new file ID.
 
 Public-feed copies include an excerpt notice. A later full export can create a
 private immutable revision, preserving the original source provenance and
