@@ -75,6 +75,15 @@ writeFileSync(
   filePath("crates/mdt-core/tests/fixtures/sealed-post.mdt"),
   golden.raw,
 );
+const circlePost = seal(
+  11,
+  "MDT circle example",
+  '<!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x"} -->\n\nWalk?',
+);
+writeFileSync(
+  filePath("crates/mdt-core/tests/fixtures/sealed-circle-post.mdt"),
+  circlePost.raw,
+);
 const old = JSON.parse(
   readFileSync(filePath("apps/landing/src/data/thread.json"), "utf8"),
 );
