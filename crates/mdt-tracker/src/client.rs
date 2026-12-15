@@ -252,12 +252,12 @@ impl Client {
     }
     pub async fn download_media(
         &self,
-        store: &mdt_core::BlobStore,
+        store: &mdt_core::Store,
         attachment: &mdt_core::Attachment,
     ) -> Result<()> {
         use tokio::io::AsyncWriteExt;
         attachment.validate()?;
-        if store.available(attachment) {
+        if store.public_media_available(attachment)? {
             return Ok(());
         }
         let mut response = self
@@ -272,7 +272,7 @@ impl Client {
                 "Media length differs from signed manifest"
             );
         }
-        let tmp = store.temporary()?;
+        let tmp = store.blobs().temporary()?;
         let mut file = tokio::fs::File::from_std(tmp.reopen()?);
         let mut received = 0u64;
         while let Some(chunk) = response.chunk().await? {
@@ -282,20 +282,18 @@ impl Client {
         }
         file.flush().await?;
         drop(file);
-        store.commit(tmp, attachment)?;
-        Ok(())
+        store.receive_public_media(tmp, attachment)
     }
     pub async fn upload_media(
         &self,
+        store: &mdt_core::Store,
         attachment: &mdt_core::Attachment,
-        path: &std::path::Path,
     ) -> Result<()> {
+        use tokio::io::AsyncReadExt;
         attachment.validate()?;
-        let file = tokio::fs::File::open(path).await?;
-        ensure!(
-            file.metadata().await?.len() == attachment.size,
-            "Media size changed before upload"
-        );
+        let (file, size) = store.open_public_media(&attachment.hash)?;
+        ensure!(size == attachment.size, "Unexpected media length");
+        let file = tokio::fs::File::from_std(file).take(size);
         let body = reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(file));
         let _: Value = decode(
             self.authorize(

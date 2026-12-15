@@ -59,13 +59,12 @@ impl Node {
         };
         ensure!(!self.store.document_withdrawn(&post)?, "Post is withdrawn");
         let mut hashes = HashSet::new();
-        let mut pending: VecDeque<_> = post
-            .metadata
-            .attachments
-            .iter()
-            .filter(|item| !self.store.blobs().available(item) && hashes.insert(item.hash.clone()))
-            .cloned()
-            .collect();
+        let mut pending = VecDeque::new();
+        for item in &post.metadata.attachments {
+            if hashes.insert(item.hash.clone()) && !self.store.public_media_available(item)? {
+                pending.push_back(item.clone());
+            }
+        }
         let mut work: FuturesUnordered<BoxFuture<'_, (usize, Result<usize>)>> =
             FuturesUnordered::new();
         let mut active = vec![0usize; peers.len()];
