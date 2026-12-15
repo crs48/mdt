@@ -1,0 +1,65 @@
+---
+import Policy from '../layouts/Policy.astro';
+import { asset } from '../lib/utils';
+
+const contents = {
+  scope: 'What these terms cover',
+  rights: 'Your work',
+  consent: 'Working together',
+  rules: 'Ground rules',
+  reports: 'Reporting a problem',
+  availability: 'Backups and reliability',
+  leaving: 'Leaving and changes',
+};
+---
+<Policy
+  page="terms"
+  summary="You keep the rights to your work. Here’s what we ask of people using the services we run."
+  contents={contents}
+>
+  <section id="scope">
+    <h2>What do these terms cover?</h2>
+    <p>These draft terms cover <strong>mdt.sh</strong> and our default tracker at <strong>tracker.mdt.sh</strong>, also available at mdtweet.com. The tracker helps people find each other, hosts public copies of posts and helps devices connect for calls and shared drafts.</p>
+    <p>You can run your own tracker or use someone else’s. Each operator sets the rules for their service. We can only make decisions about ours.</p>
+    <aside><strong>The code is open source.</strong> The <a href={asset('LICENSE.txt')}>MIT license</a> lets you use, change, share and sell the software. Keep the copyright and permission notices with copies or substantial portions. These terms leave those freedoms intact.</aside>
+  </section>
+  <section id="rights">
+    <h2>Do I still own what I publish?</h2>
+    <p><strong>Yes, you keep the rights you have.</strong> Posting a photo doesn’t put it under MDT’s software license. Share only material you have the right to share, including the music in a clip or the words you quote.</p>
+    <p>When you send us material, you give us permission to copy, store and deliver it only to run the features you use. We can do that worldwide without paying royalties. You’re free to give others permission too.</p>
+    <p>For a public post, we can make it searchable and show it to readers. For a shared draft, we pass encrypted edits between collaborators.</p>
+    <p>Publishing lets other devices keep and pass along copies. Once our tracker receives a valid withdrawal, it stops serving that post. It can retain copies and records to verify signatures and honor the withdrawal. <a href={asset('privacy/#withdrawal')}>See what happens to older copies.</a></p>
+  </section>
+  <section id="consent">
+    <h2>What if we made it together?</h2>
+    <p>Before you publish a shared draft, agree on the final words, who gets credit and where you’ll share it. A circle post is public, even when the membership list is private.</p>
+    <p>Ask everyone on a call before you record. Ask again before sending a transcript to an AI provider or sharing a clip. Respect a no at any step and follow the recording laws that apply to you.</p>
+    <aside>Even after someone says <strong>“Yes, you can record,”</strong> it’s worth asking <strong>“Can I post these 20 seconds with your name on them?”</strong></aside>
+  </section>
+  <section id="rules">
+    <h2>What do we ask of each other?</h2>
+    <ul>
+      <li>Respect people’s privacy. Keep private messages, personal details and invitation links to yourself unless you have permission to share them.</li>
+      <li>Don’t use our services to threaten, harass, impersonate or scam people.</li>
+      <li>Don’t send spam, distribute malware, bypass access controls or deliberately disrupt the service for others.</li>
+      <li>Follow applicable law. Don’t share illegal content, exploit anyone or violate other people’s rights.</li>
+    </ul>
+    <p>These rules apply whether you use the app, a script or an AI agent. Check what your tools send under your name.</p>
+  </section>
+  <section id="reports">
+    <h2>What happens if something goes wrong?</h2>
+    <p>We may limit access to our services or stop hosting a post to address abuse, protect the service or comply with the law. We can’t remove files from other people’s devices or decide what independent trackers host.</p>
+    <p>In-app feedback and GitHub issues are public. Keep identifying details, private files and keys out of them. For a software vulnerability, <a href="https://github.com/crs48/mdt/security/advisories/new">report it privately on GitHub</a>.</p>
+    <aside><strong>Draft note.</strong> We still need to confirm the private contact for abuse reports, copyright concerns and requests to review a decision.</aside>
+  </section>
+  <section id="availability">
+    <h2>Can I rely on MDT as my only backup?</h2>
+    <p><strong>Keep a separate, private backup.</strong> A friend’s device can go offline. A tracker can fill up. A post can disappear from view even while copies exist elsewhere. Protect your <a href="https://github.com/crs48/mdt/blob/main/docs/SIGNING_KEYS.md">signing keys</a> too. We can’t reset them for you.</p>
+    <p>MDT is still a preview. We offer the hosted services as available, without guarantees of uptime, accuracy or recovery. A signature helps you check which key signed a file. It can’t tell you if a claim is true or an attachment is safe. You keep any rights the law gives you that can’t be waived.</p>
+  </section>
+  <section id="leaving">
+    <h2>Can I leave and take my files?</h2>
+    <p>Yes. Export your posts or keep reading your local library. If you want to withdraw a post, do that while you still have your signing key and allow time for the notice to reach others. Changing trackers or uninstalling the app won’t withdraw posts.</p>
+    <p>This is a proposal for review. We’ll post any adopted terms and their effective date here, and summarize material changes on this page. For general questions, reach <a href="https://bsky.app/profile/mdt.sh">@mdt.sh on Bluesky</a>.</p>
+  </section>
+</Policy>
