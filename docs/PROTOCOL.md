@@ -80,7 +80,7 @@ contains no converter or compatibility reader for its earlier formats.
 
 ## Public posts addressed to circles
 
-The signed document's existing `metadata.format` versions the whole file. Circle support is additive. Writers use the unversioned `mdt.audience` directive inside the signed Markdown body. Existing v1 and v2 documents retain their IDs and signatures. An older reader can display the Markdown and verify any document version it already supports. Readers ignore unknown optional audience fields. Changes to required fields or signing rules need a compatible migration and a reader for retained files.
+Circle posts use the same sealed `mdt.post.v3` files as other posts. The unversioned `mdt.audience` directive is part of the signed Markdown body. Readers that understand the file format can verify its bytes even if they ignore the audience hint. Changing the circle ID requires a new signature and a new file ID. Readers ignore unknown optional audience fields.
 
 ```markdown
 <!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x"} -->
@@ -88,7 +88,7 @@ The signed document's existing `metadata.format` versions the whole file. Circle
 Anyone up for a walk?
 ```
 
-Only the first line carries the directive. The ID represents 96 random bits in 16 unpadded base64url characters. A post addresses one circle. Its ID stays stable through renames. People can correlate public posts sharing an ID, and the post text or its author can give clues about its audience. Earlier experimental posts containing a label remain readable with their original signed bytes.
+Only the first line carries the directive. The ID represents 96 random bits in 16 unpadded base64url characters. A post addresses one circle. Its ID stays stable through renames. People can correlate public posts sharing an ID, and the post text or its author can give clues about its audience.
 
 **Private addresses.** Members can use an address such as `crs.land/o/engineers` from their local roster. The creator supplies their linked Bluesky handle when available. The owner’s MDT signing key identifies the creator throughout handle changes. Recipients see the owner key with the invitation and can check it with the creator. A handle in a roster is an owner-signed claim. Slugs are unique per creator, 1–63 lowercase ASCII letters or digits with optional single interior hyphens. Another creator can have an `engineers` group. The full author key also works as the address prefix.
 

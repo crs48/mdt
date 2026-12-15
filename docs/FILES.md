@@ -6,6 +6,10 @@ New posts use **`mdt.post.v3`**, with signed revision metadata and TOML front ma
 
 A [genuine signed example](../examples/portable-post/post.md) and [complete ZIP bundle](../examples/portable-post.mdt.zip) are included in the repository. Their disposable signing key makes no social identity claim.
 
+## Using a development build alongside Mac Preview 3
+
+Mac Preview 3 writes an earlier signed format. Keep that library intact and use a separate profile with the current build. Run `mdt --profile /absolute/path/to/new-profile init`, then pass that same `--profile` option before each command. Rebuilding an index cannot convert a signed file or preserve its ID after a format change.
+
 ## Quick start
 
 The default CLI profile is the desktop app's profile. These commands work through the running app or daemon:

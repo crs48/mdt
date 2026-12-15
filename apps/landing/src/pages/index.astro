@@ -55,7 +55,7 @@ const size = Math.round(download.bytes / 1024 / 1024);
       </div>
       <ThreadDemo client:load />
       <noscript><p class="mt-4 text-sm text-muted-foreground">This example conversation is available as ordinary Markdown files in the download below.</p></noscript>
-      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground"><span>Signed example posts from fictional accounts.</span><a class="text-foreground underline underline-offset-4" href={asset('examples/mdt-example-thread.zip')} download>Download the whole conversation ↓</a></div>
+      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground"><span>Signed example posts from fictional accounts.{download.available && download.version === '0.1.0-preview.3' && ' Open these files in a text editor. Mac Preview 3 uses an earlier format.'}</span><a class="text-foreground underline underline-offset-4" href={asset('examples/mdt-example-thread.zip')} download>Download the whole conversation ↓</a></div>
     </section>
 
     <section class="mt-22 border-t pt-15 sm:mt-28" aria-labelledby="ownership-heading">

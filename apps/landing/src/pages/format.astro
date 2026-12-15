@@ -1,5 +1,6 @@
 ---
 import Site from '../layouts/Site.astro';
+import download from '../data/download.json';
 import { asset } from '../lib/utils';
 ---
 <Site title="The MDT file format — Markdown you can keep">
@@ -7,7 +8,7 @@ import { asset } from '../lib/utils';
     <p class="eyebrow mb-5">THE FILE FORMAT</p><h1 class="section-heading text-5xl">A post you can open.</h1>
     <div class="mt-9 space-y-6 text-[16px] leading-[1.85] text-muted-foreground">
       <p>An <code class="text-foreground">.mdt</code> file is readable Markdown with a TOML metadata section between <code>+++</code> markers. The same content can use a <code>.md</code> extension for editor compatibility.</p>
-      <p>The header includes the author’s signing key, a creation date, and a signature. The file’s ID is the SHA-256 hash of all its bytes, including the signature; its filename carries that ID. Replies carry a <code>reply_to</code> ID. A thread can span different people’s files without depending on where you put them.</p>
+      <p>The header includes the author’s signing key, a creation date, and a signature. The file’s ID is the SHA-256 hash of all its bytes, including the signature. The filename carries that ID. Replies carry a <code>reply_to</code> ID. A thread can span different people’s files without depending on where you put them.</p>
       <pre class="overflow-auto rounded-md border bg-muted p-5 font-mono text-xs leading-7 text-foreground">{`library/\n  accounts/\n    <author-key>/\n      posts/\n        <original-id>/\n          <original-id>.mdt\n          <revision-id>.mdt\n          media/<file-hash>`}</pre>
       <p>Folders make the library easy to browse. The signed metadata carries the structure, so an unordered collection of files can be organized again. SQLite indexes help the app search quickly and can be rebuilt from the files.</p>
       <p>Every byte is part of the file’s identity. Changing the body, metadata, comments, or whitespace requires a new signature and creates a new ID. Keep sealed posts intact and use a draft to publish a revision. Future metadata upgrades follow the same rule.</p>
@@ -15,6 +16,7 @@ import { asset } from '../lib/utils';
       <p>Public posts are portable, but your whole app folder also contains private keys, contacts and import history. Use the app’s export tools when sharing a library.</p>
     </div>
     <div class="mt-9 flex flex-wrap gap-3"><a class="button" href={asset('examples/mdt-example-thread.zip')} download>Download a real example ↓</a><a class="button secondary" href={asset('#how-it-works')}>Explore the conversation ↗</a></div>
-    <p class="mt-5 text-xs leading-relaxed text-muted-foreground">The example uses disposable identities and includes no private keys. Verify a file with <code>mdt verify /path/to/post.mdt</code>.</p>
+    <p class="mt-5 text-xs leading-relaxed text-muted-foreground">The example uses disposable identities and includes no private keys. Verify a file with <code>mdt verify /path/to/post.mdt</code> using the current CLI built from source.</p>
+    {download.available && download.version === '0.1.0-preview.3' && <p class="mt-3 text-xs leading-relaxed text-muted-foreground">Mac Preview 3 uses an earlier file format. You can read these examples in any text editor.</p>}
   </main>
 </Site>
