@@ -28,13 +28,13 @@ Every push to `main` runs [Desktop releases and website](../../.github/workflows
 
 | Download | Build |
 | --- | --- |
-| macOS | Universal ZIP for Apple silicon and Intel, ad-hoc signed without Apple notarization |
-| Windows | Unsigned x64 NSIS installer |
+| macOS | Universal ZIP for Apple silicon and Intel, ad-hoc signed in preview mode |
+| Windows | x64 NSIS installer, unsigned in preview mode |
 | Linux | x86_64 AppImage and amd64 Debian package |
 
 The [builder](../../scripts/build-desktop.sh) runs once on each OS. The Mac job unpacks the ZIP into a temporary folder, checks both architectures, the signature and invitation metadata, then runs the app against a disposable profile. The website job runs the detection tests, Astro checks and a production build, and verifies the download URLs.
 
-The [publisher](../../scripts/publish-desktop.sh) waits for all four packages and the website build. It checks the tip of `main`, publishes the assets and `SHA256SUMS.txt` together, and downloads them anonymously to verify their hashes. Superseded builds cannot displace a newer release. A retry reuses published files. Only the publishing job gets repository write access.
+The [publisher](../../scripts/publish-desktop.sh) waits for all four packages, the website build, tests, native credential recovery and security checks on the same commit. [Release mode](../../docs/SECURITY_REVIEW.md#desktop-release-gates) controls platform signing. Both modes attest all four packages before publishing. It checks the tip of `main`, publishes the assets and `SHA256SUMS.txt` together, and downloads them anonymously to verify their hashes. Superseded builds cannot displace a newer release. A retry reuses published files. Only the publishing job gets repository write access.
 
 [mdt.sh](https://mdt.sh/#download) uses GitHub's public `releases/latest/download/<filename>` links. Desktop previews are regular releases marked Latest, so reserve that slot for complete desktop releases. Publish other products as prereleases or with `--latest=false`. Pages deploys after verification and uses the custom domain configured in GitHub. No binaries are checked into Git or copied into the site. If a platform fails, the previous working release stays available.
 

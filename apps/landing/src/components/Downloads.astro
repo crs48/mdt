@@ -3,6 +3,7 @@ import files from '../data/downloads.json';
 
 interface Props { heading?: string }
 const { heading = 'Download MDT.' } = Astro.props;
+const signed = import.meta.env.MDT_RELEASE_MODE === 'signed';
 const release = 'https://github.com/crs48/mdt/releases/latest';
 const systems = [
   { id: 'mac', name: 'macOS', detail: 'Apple silicon and Intel', format: 'ZIP' },
@@ -37,7 +38,10 @@ const systems = [
     ))}
   </ul>
 
-  <p class="notes">Keep a backup of your library while MDT is in development. The Mac app hasn’t been notarized by Apple and the Windows installer is unsigned.</p>
+  <p class="notes">Keep a backup of your library while MDT is in development. {
+    signed ? 'The Mac app is notarized by Apple and the Windows installer is signed.'
+      : 'The Mac app hasn’t been notarized by Apple and the Windows installer is unsigned.'
+  }</p>
   <div class="verification">
     <a href={release}>Release notes ↗</a>
     <a href={`${release}/download/SHA256SUMS.txt`}>SHA-256 checksums ↓</a>
