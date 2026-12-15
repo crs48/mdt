@@ -27,7 +27,7 @@ pub(crate) const RESERVE_MEDIA: &str =
     "INSERT INTO s3_media_reservations VALUES($1) ON CONFLICT(hash) DO NOTHING";
 #[cfg(feature = "server")]
 pub(crate) const CHARGE_MEDIA: &str =
-    "UPDATE s3_media_usage SET bytes=bytes+$1 WHERE singleton=1 AND bytes<=$2-$1";
+    "UPDATE s3_media_usage SET bytes=bytes+$1 WHERE singleton=1 AND bytes<=CAST($2 AS BIGINT)-$1";
 
 pub(crate) struct RootUsage {
     pub present: bool,
