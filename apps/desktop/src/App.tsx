@@ -217,6 +217,7 @@ export function App({
   const [savedDraft, setSavedDraft] = useState("");
   const [failedDraft, setFailedDraft] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachTarget, setAttachTarget] = useState<{ index?: number }>();
   const [parts, setParts] = useState<ThreadPart[]>([]);
   const [localFiles, setLocalFiles] = useState<Record<string, string>>({});
   const [circleId, setCircleId] = useState("");
@@ -1454,13 +1455,18 @@ export function App({
       current.map((p, n) => (i === n ? { ...p, ...patch } : p)),
     );
   }
-  async function attachFiles(index?: number) {
+  async function attachFiles(stripMetadata: boolean) {
+    if (!attachTarget) return;
+    const { index } = attachTarget;
+    setAttachTarget(undefined);
     const existing = index === undefined ? attachments : parts[index].files;
     const selected = await open({
       fileAccessMode: "copy",
       multiple: true,
       directory: false,
-      title: "Attach images, videos, or files",
+      title: stripMetadata
+        ? "Choose JPEG, PNG, WebP or MP4 files"
+        : "Attach images, videos, or files",
     });
     if (!selected) return;
     const paths = Array.isArray(selected) ? selected : [selected];
@@ -1472,7 +1478,7 @@ export function App({
       const result = await invoke<{
         attachment: Attachment;
         path: string | null;
-      }>("attach", { path });
+      }>("attach", { path, stripMetadata });
       added.push(result.attachment);
       urls[result.attachment.hash] = result.path ?? "";
     }
@@ -1786,7 +1792,7 @@ export function App({
             {!preview && (
               <button
                 disabled={busy}
-                onClick={() => action(() => attachFiles(i))}
+                onClick={() => setAttachTarget({ index: i })}
                 aria-label={"Attach to post " + (i + 2)}
               >
                 <Paperclip size={13} /> Attach
@@ -1910,7 +1916,7 @@ export function App({
           <Button
             variant="ghost"
             disabled={busy || !data}
-            onClick={() => action(attachFiles)}
+            onClick={() => setAttachTarget({})}
           >
             <Paperclip /> Attach
           </Button>
@@ -1958,6 +1964,39 @@ export function App({
       data-split={split}
       data-live-dock={chatDocked && !split}
     >
+      {attachTarget && (
+        <Sheet
+          title="Attachment privacy"
+          close={() => setAttachTarget(undefined)}
+        >
+          <div className="attachment-privacy">
+            <p>
+              Files and their names are public when you publish. Originals can
+              include GPS coordinates and camera details.
+            </p>
+            <p>
+              MDT can rename copies, re-encode still JPEG, PNG and WebP images,
+              and remove common MP4 tags. Video and audio streams stay intact
+              and may still reveal identifying details. Review the copies before
+              publishing.
+            </p>
+            <div>
+              <Button
+                variant="primary"
+                onClick={() => action(() => attachFiles(true))}
+              >
+                Remove common metadata
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => action(() => attachFiles(false))}
+              >
+                Keep originals
+              </Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
       {introduction && data && (
         <Sheet title="Follow in MDT" close={() => setIntroduction(undefined)}>
           <div className="site-follow">

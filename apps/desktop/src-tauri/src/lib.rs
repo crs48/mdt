@@ -3,6 +3,7 @@ mod alerts;
 mod captions;
 mod clips;
 mod files;
+mod media_privacy;
 mod notes;
 use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
@@ -538,12 +539,17 @@ async fn attach(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
+    strip_metadata: bool,
 ) -> CommandResult<serde_json::Value> {
     let picker = app.clone();
     let input = blocking(move || files::input(&picker, path, mdt_core::media::MAX_BLOB)).await?;
     let store = state.store.clone();
     blocking(move || {
-        let attachment = store.blobs().import(&input.path)?;
+        let attachment = if strip_metadata {
+            media_privacy::import_copy(store.blobs(), &input.path)?
+        } else {
+            store.blobs().import(&input.path)?
+        };
         let path = store.blobs().path(&attachment.hash)?;
         let bytes = store.blobs().verified_bytes(&attachment)?;
         let path = if mdt_core::preview_mime(&bytes) == Some(attachment.mime.as_str()) {
