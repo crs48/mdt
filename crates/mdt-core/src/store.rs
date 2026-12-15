@@ -1,4 +1,9 @@
-use crate::{Document, Identity, Source, document::valid_id, identity::private_directory, now};
+use crate::{
+    Document, Identity, Source,
+    document::valid_id,
+    identity::{ProfileKeys, SigningKeyStore, private_directory},
+    now,
+};
 use anyhow::{Context, Result, ensure};
 use fs2::FileExt;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -7,7 +12,7 @@ use std::{
     fs::File,
     path::{Path, PathBuf},
     sync::{
-        Mutex, MutexGuard,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -63,6 +68,7 @@ impl FeedQuery {
 pub struct Store {
     db: Mutex<Connection>,
     identity: Identity,
+    keys: ProfileKeys,
     root: PathBuf,
     blobs: crate::BlobStore,
     _lock: File,
@@ -103,7 +109,17 @@ pub struct SyncPage {
 }
 
 impl Store {
+    /// File-backed signing keys for disposable fixtures and the network lab.
+    /// Refuses profiles that use OS credentials. Apps should use open_with_keychain.
     pub fn open(root: &Path) -> Result<Self> {
+        Self::open_inner(root, None)
+    }
+
+    pub fn open_with_keychain(root: &Path, keychain: Arc<dyn SigningKeyStore>) -> Result<Self> {
+        Self::open_inner(root, Some(keychain))
+    }
+
+    fn open_inner(root: &Path, keychain: Option<Arc<dyn SigningKeyStore>>) -> Result<Self> {
         private_directory(root)?;
         let lock = File::options()
             .create(true)
@@ -113,15 +129,7 @@ impl Store {
             .open(root.join("profile.lock"))?;
         lock.try_lock_exclusive()
             .context("This MDT profile is already open")?;
-        let linked = root.join("linked-author.key");
-        let identity = if linked.try_exists()? {
-            let seed = std::fs::read(linked)?
-                .try_into()
-                .map_err(|_| anyhow::anyhow!("Invalid linked account key"))?;
-            Identity::from_seed(seed)
-        } else {
-            Identity::load_or_create(&root.join("author.key"))?
-        };
+        let (keys, identity) = ProfileKeys::open(root, keychain)?;
         let mut needs_rebuild = !root.join("mdt.sqlite").exists()
             && (root.join(".mdt/state/journal/ready.json").exists()
                 || root.join("library").exists());
@@ -153,6 +161,7 @@ impl Store {
         let store = Self {
             db: Mutex::new(db),
             identity,
+            keys,
             root: root.into(),
             blobs,
             _lock: lock,
@@ -251,13 +260,17 @@ impl Store {
         );
         Ok(db)
     }
+    pub(crate) fn is_paired(&self) -> bool {
+        self.keys.is_paired()
+    }
+
     pub fn finish_pairing(&self, capsule: &str, account: &str) -> Result<()> {
         let db = self.connection()?;
-        ensure!(!self.root.join("linked-author.key").try_exists()? && !db.query_row(
+        ensure!(!self.is_paired() && !db.query_row(
             "SELECT EXISTS(SELECT 1 FROM posts UNION ALL SELECT 1 FROM circles UNION ALL SELECT 1 FROM follows)",[],|r|r.get::<_,bool>(0))?,
             "Pair a fresh profile before publishing, joining circles or following people");
-        let seed = self.identity.paired_identity(capsule, account)?;
-        crate::library::atomic_write(&self.root.join("linked-author.key"), &seed, false)?;
+        let identity = self.identity.paired_identity(capsule, account)?;
+        self.keys.pair(&self.root, &identity)?;
         self.recovery_required.store(true, Ordering::Release);
         Ok(())
     }
