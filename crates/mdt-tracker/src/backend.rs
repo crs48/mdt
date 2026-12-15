@@ -84,6 +84,14 @@ impl Backend {
     pub fn media(&self, hash: &str) -> Result<mdt_core::Attachment> {
         delegate!(self, media, hash)
     }
+    pub(crate) fn media_exact(
+        &self,
+        hash: &str,
+        size: u64,
+        mime: &str,
+    ) -> Result<mdt_core::Attachment> {
+        delegate!(self, media_exact, hash, size, mime)
+    }
     pub fn search(&self, query: mdt_core::catalog::Query) -> Result<crate::protocol::SearchPage> {
         delegate!(self, search, query)
     }

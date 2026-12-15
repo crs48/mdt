@@ -198,17 +198,15 @@ impl Archive {
         self.put(&format!("media/{}", bytes.0), bytes.1.into())
             .await
     }
-    pub async fn media(&self, attachment: &mdt_core::Attachment) -> Result<Bytes> {
+    /// The signed upper bound may come from a different claim for the same
+    /// digest. The HTTP handler must recheck an exact live claim before serving.
+    pub(crate) async fn media(&self, bound: &mdt_core::Attachment) -> Result<Bytes> {
         use sha2::Digest;
         let bytes = self
-            .get(
-                &format!("media/{}", attachment.hash),
-                attachment.size as usize,
-            )
+            .get(&format!("media/{}", bound.hash), bound.size as usize)
             .await?;
         ensure!(
-            bytes.len() as u64 == attachment.size
-                && hex::encode(sha2::Sha256::digest(&bytes)) == attachment.hash,
+            hex::encode(sha2::Sha256::digest(&bytes)) == bound.hash,
             "Archive media hash mismatch"
         );
         Ok(bytes)

@@ -15,6 +15,19 @@ pub struct Registry {
     connection: Mutex<Connection>,
     limits: crate::limits::Limits,
 }
+
+// Signed claims belong to posts. Before transfer, only the largest live size
+// is a bound. Once bytes are available, require a live claim of that exact size
+// and prefer the MIME detected independently from the verified bytes.
+pub(crate) const MEDIA_BOUND: &str = "
+    SELECT manifest FROM public_attachments a
+    WHERE hash=$1 AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=a.post_id)
+    ORDER BY bytes DESC,post_id LIMIT 1";
+#[cfg(feature = "server")]
+pub(crate) const MEDIA_EXACT: &str = "
+    SELECT manifest FROM public_attachments a
+    WHERE hash=$1 AND bytes=$2 AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=a.post_id)
+    ORDER BY (mime=$3) DESC,post_id LIMIT 1";
 impl Registry {
     pub async fn verify_bluesky(
         http: &mdt_social::http::SafeHttp,
@@ -53,19 +66,18 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
             CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,author TEXT NOT NULL,created INTEGER NOT NULL,data TEXT NOT NULL,bytes INTEGER NOT NULL);
             CREATE VIEW IF NOT EXISTS posts AS SELECT id,data FROM documents;
             CREATE INDEX IF NOT EXISTS documents_created ON documents(created DESC,id DESC);
-            CREATE TABLE IF NOT EXISTS media(hash TEXT PRIMARY KEY,manifest TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS documents_author_created ON documents(author,created DESC,id DESC);
             CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED,body,tokenize='unicode61');")?;
         mdt_core::revisions::initialize(&db)?;
         db.execute_batch("DELETE FROM search WHERE id IN (SELECT post_id FROM withdrawn_posts) OR id IN (SELECT id FROM revision_nodes WHERE status='withdrawal');
             INSERT INTO search(id,body) SELECT d.id,json_extract(d.data,'$.body') FROM documents d JOIN revision_nodes n ON n.id=d.id
                 WHERE n.status<>'withdrawal' AND d.id NOT IN (SELECT id FROM search) AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id);")?;
-        let media_indexed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='document_media')", [], |r| r.get(0))?;
+        let media_indexed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='public_attachments')", [], |r| r.get(0))?;
         if !media_indexed {
             db.execute_batch("BEGIN;
-                CREATE TABLE document_media(post_id TEXT NOT NULL,hash TEXT NOT NULL,PRIMARY KEY(post_id,hash));
-                CREATE INDEX document_media_hash ON document_media(hash,post_id);
-                INSERT INTO document_media SELECT d.id,json_extract(a.value,'$.hash') FROM documents d,json_each(d.data,'$.metadata.attachments') a;
+                CREATE TABLE public_attachments(post_id TEXT NOT NULL,hash TEXT NOT NULL,bytes INTEGER NOT NULL,mime TEXT NOT NULL,manifest TEXT NOT NULL,PRIMARY KEY(post_id,hash));
+                CREATE INDEX attachment_sizes ON public_attachments(hash,bytes DESC,post_id);
+                INSERT INTO public_attachments SELECT d.id,json_extract(a.value,'$.hash'),json_extract(a.value,'$.size'),json_extract(a.value,'$.mime'),a.value FROM documents d,json_each(d.data,'$.metadata.attachments') a;
                 COMMIT;")?;
         }
         // Migration scans existing rows once. Triggers keep admission checks constant-time.
@@ -431,12 +443,14 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
         }
         for attachment in &post.metadata.attachments {
             tx.execute(
-                "INSERT OR IGNORE INTO document_media VALUES(?,?)",
-                params![post.id, attachment.hash],
-            )?;
-            tx.execute(
-                "INSERT OR IGNORE INTO media VALUES(?,?)",
-                params![attachment.hash, serde_json::to_string(attachment)?],
+                "INSERT INTO public_attachments VALUES(?,?,?,?,?)",
+                params![
+                    post.id,
+                    attachment.hash,
+                    attachment.size as i64,
+                    attachment.mime,
+                    serde_json::to_string(attachment)?
+                ],
             )?;
         }
         let (records, credit) = root.credit(post.is_withdrawal(), bytes);
@@ -521,9 +535,22 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
         ensure!(valid_id(hash), "Invalid media hash");
         let raw: String = self
             .db()?
-            .query_row("SELECT manifest FROM media m WHERE hash=? AND EXISTS(SELECT 1 FROM document_media a WHERE a.hash=m.hash AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=a.post_id))", [hash], |r| {
-                r.get(0)
-            })
+            .query_row(MEDIA_BOUND, [hash], |r| r.get(0))
+            .optional()?
+            .context("Public attachment not found")?;
+        Ok(serde_json::from_str(&raw)?)
+    }
+
+    #[cfg(feature = "server")]
+    pub(crate) fn media_exact(
+        &self,
+        hash: &str,
+        size: u64,
+        mime: &str,
+    ) -> Result<mdt_core::Attachment> {
+        let raw: String = self
+            .db()?
+            .query_row(MEDIA_EXACT, params![hash, size as i64, mime], |r| r.get(0))
             .optional()?
             .context("Public attachment not found")?;
         Ok(serde_json::from_str(&raw)?)

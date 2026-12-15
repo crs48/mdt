@@ -242,7 +242,7 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .layer(DefaultBodyLimit::max(600*1024))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
-        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://open.spotify.com https://platform.twitter.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
+        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://open.spotify.com https://platform.twitter.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
         .layer(axum::middleware::from_fn_with_state(state.clone(), observe))
         .with_state(state)
 }
@@ -383,14 +383,7 @@ async fn upload_media(
         .try_acquire()
         .map_err(|_| anyhow::anyhow!("Tracker upload capacity reached"))?;
     let media_hash = hash.clone();
-    let attachment = state.database(move |db| db.media(&media_hash)).await?;
-    if !state.archive.is_remote() && state.blobs.available(&attachment) {
-        state
-            .archive
-            .put_media(&attachment, &state.blobs.path(&hash)?)
-            .await?;
-        return Ok(Json(json!({"stored":true,"hash":hash})));
-    }
+    let bound = state.database(move |db| db.media(&media_hash)).await?;
     let temp = state.blobs.temporary()?;
     let mut file = tokio::fs::File::from_std(temp.as_file().try_clone()?);
     let mut body = request.into_body();
@@ -399,7 +392,7 @@ async fn upload_media(
         while let Some(frame) = body.frame().await {
             if let Ok(bytes) = frame?.into_data() {
                 received += bytes.len() as u64;
-                ensure!(received <= attachment.size, "Media exceeds signed size");
+                ensure!(received <= bound.size, "Media exceeds signed size");
                 file.write_all(&bytes).await?;
             }
         }
@@ -408,10 +401,11 @@ async fn upload_media(
     })
     .await
     .context("Media upload timed out")??;
-    (received == attachment.size)
-        .then_some(())
-        .context("Incomplete media upload")?;
     drop(file);
+    let media_hash = hash.clone();
+    let attachment = state
+        .database(move |db| db.media_exact(&media_hash, received, ""))
+        .await?;
     let storage = state.clone();
     if state.archive.is_remote() {
         // Remote archives do not accumulate permanent media in a replica's scratch disk.
@@ -432,8 +426,6 @@ async fn read_media(
     State(state): State<Arc<Server>>,
     Path(hash): Path<String>,
 ) -> std::result::Result<Response, Error> {
-    let media_hash = hash.clone();
-    let attachment = state.database(move |db| db.media(&media_hash)).await?;
     state
         .config
         .media
@@ -444,42 +436,40 @@ async fn read_media(
         .clone()
         .try_acquire_owned()
         .context("Tracker media is busy")?;
-    let body = if state.archive.is_remote() || !state.blobs.available(&attachment) {
-        let bytes = state.archive.media(&attachment).await?;
-        // Recheck shared suppression after potentially slow object-store access.
-        let hash = hash.clone();
-        state.database(move |db| db.media(&hash)).await?;
-        Body::from_stream(futures_util::stream::unfold(
-            (Some(bytes), permit),
-            |(bytes, permit)| async move {
-                bytes.map(|bytes| (Ok::<_, std::io::Error>(bytes), (None, permit)))
-            },
-        ))
-    } else {
-        let file = tokio::fs::File::open(state.blobs.path(&hash)?).await?;
-        Body::from_stream(tokio_util::io::ReaderStream::new(file))
-    };
-    let safe_inline = matches!(
-        attachment.mime.as_str(),
-        "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "video/mp4"
-    );
+    let media_hash = hash.clone();
+    let bound = state.database(move |db| db.media(&media_hash)).await?;
+    // Local files follow the same digest and suppression checks as S3. Hold
+    // the permit through body delivery so slow clients cannot pin extra buffers.
+    let bytes = state.archive.media(&bound).await?;
+    let size = bytes.len() as u64;
+    let detected = mdt_core::preview_mime(&bytes);
+    let claim = state
+        .database(move |db| db.media_exact(&hash, size, detected.unwrap_or("")))
+        .await?;
+    let inline = detected.filter(|mime| *mime == claim.mime);
+    let body = Body::from_stream(futures_util::stream::unfold(
+        (Some(bytes), permit),
+        |(bytes, permit)| async move {
+            bytes.map(|bytes| (Ok::<_, std::io::Error>(bytes), (None, permit)))
+        },
+    ));
     let mut response = Response::new(body);
     let headers = response.headers_mut();
     headers.insert(
         axum::http::header::CONTENT_TYPE,
-        HeaderValue::from_str(if safe_inline {
-            &attachment.mime
-        } else {
-            "application/octet-stream"
-        })?,
+        HeaderValue::from_static(inline.unwrap_or("application/octet-stream")),
     );
     headers.insert(
         axum::http::header::CONTENT_DISPOSITION,
-        HeaderValue::from_static(if safe_inline { "inline" } else { "attachment" }),
+        HeaderValue::from_static(if inline.is_some() {
+            "inline"
+        } else {
+            "attachment"
+        }),
     );
     headers.insert(
         axum::http::header::CONTENT_LENGTH,
-        HeaderValue::from_str(&attachment.size.to_string())?,
+        HeaderValue::from_str(&size.to_string())?,
     );
     headers.insert(
         axum::http::header::CACHE_CONTROL,

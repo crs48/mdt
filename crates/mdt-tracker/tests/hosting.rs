@@ -47,6 +47,115 @@ async fn race_last_slot(origins: [&str; 2], archive: &Archive) -> (Identity, Doc
     (key, loser)
 }
 
+async fn conflicting_manifests(origins: [&str; 2]) -> String {
+    use sha2::{Digest, Sha256};
+    let http = reqwest::Client::new();
+    let video = b"\0\0\0\x18ftypisom\0\0\0\0isommp42\0\0\0\x08free";
+    let text = b"<!doctype html><html><body>Download only</body></html>";
+    let claim = |bytes: &[u8], mime: &str| mdt_core::Attachment {
+        hash: hex::encode(Sha256::digest(bytes)),
+        size: bytes.len() as u64,
+        name: "fixture".into(),
+        mime: mime.into(),
+    };
+    let correct = claim(video, "video/mp4");
+    let wrong_type = claim(video, "image/png");
+    let mut wrong_size = correct.clone();
+    wrong_size.size += 1;
+    let disguised = claim(text, "image/jpeg");
+    let make = |key: &Identity, attachments| {
+        Document::create_with_attachments(key, "Fixture", "Media".into(), None, None, attachments)
+            .unwrap()
+    };
+    let early = Identity::generate();
+    let author = Identity::generate();
+    let early_post = make(&early, vec![wrong_size, disguised.clone()]);
+    let mislabeled = make(&early, vec![wrong_type]);
+    let valid = make(&author, vec![correct.clone()]);
+    let video_url = format!("{}/v1/media/{}", origins[0], correct.hash);
+    let read_url = format!("{}/v1/media/{}", origins[1], correct.hash);
+    let text_url = format!("{}/v1/media/{}", origins[1], disguised.hash);
+    assert_eq!(publish(origins[0], &early, &early_post).await, 200);
+    // A larger size claim alone cannot authorize the actual bytes.
+    assert!(
+        !http
+            .put(&video_url)
+            .body(video.as_slice())
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    assert_eq!(
+        http.put(&text_url)
+            .body(text.as_slice())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let response = http.get(&text_url).send().await.unwrap();
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/octet-stream"
+    );
+    assert_eq!(response.headers()["content-disposition"], "attachment");
+    assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(publish(origins[1], &early, &mislabeled).await, 200);
+    assert_eq!(publish(origins[1], &author, &valid).await, 200);
+    assert_eq!(
+        http.put(&video_url)
+            .body(video.as_slice())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let response = http.get(&read_url).send().await.unwrap();
+    assert_eq!(response.headers()["content-type"], "video/mp4");
+    assert_eq!(response.headers()["content-disposition"], "inline");
+    assert_eq!(response.bytes().await.unwrap().as_ref(), video);
+    // Removing the matching MIME claim must also remove inline permission.
+    let withdraw = |key: &Identity, id: &str| {
+        Document::create_withdrawal(key, "Fixture", id, String::new()).unwrap()
+    };
+    assert_eq!(
+        publish(origins[0], &author, &withdraw(&author, &valid.id)).await,
+        200
+    );
+    let response = http.get(&read_url).send().await.unwrap();
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/octet-stream"
+    );
+    assert_eq!(response.headers()["content-disposition"], "attachment");
+    assert_eq!(
+        publish(origins[1], &early, &withdraw(&early, &mislabeled.id)).await,
+        200
+    );
+    assert_eq!(http.get(&read_url).send().await.unwrap().status(), 404);
+    disguised.hash
+}
+
+#[tokio::test]
+async fn media_reads_require_matching_live_claims_and_verified_archive_bytes() {
+    let root = tempfile::tempdir().unwrap();
+    let state = Server::open(root.path()).unwrap();
+    let (origin, task) = serve(&state).await;
+    let hash = conflicting_manifests([&origin, &origin]).await;
+    let path = root.path().join("archive/media").join(&hash);
+    let len = std::fs::metadata(&path).unwrap().len() as usize;
+    std::fs::write(path, vec![0; len]).unwrap();
+    let response = reqwest::get(format!("{origin}/v1/media/{hash}"))
+        .await
+        .unwrap();
+    assert!(!response.status().is_success());
+    task.abort();
+}
+
 #[tokio::test]
 async fn full_cache_reserves_one_withdrawal_per_author_root_and_replays() {
     let root = tempfile::tempdir().unwrap();
@@ -286,7 +395,7 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     let mut servers = Vec::new();
     for name in ["a", "b"] {
         let mut config = Config::at(&root.path().join(name));
-        config.limits.documents = 4;
+        config.limits.documents = 7;
         let url = url.clone();
         let archive = archive.clone();
         servers.push(
@@ -400,6 +509,7 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
             .status(),
         200
     );
+    conflicting_manifests([&urls[0], &urls[1]]).await;
     race_last_slot([&urls[0], &urls[1]], &archive).await;
     let (withdrawal, _) = store.withdraw(&post.id, String::new()).unwrap();
     assert_eq!(
@@ -535,14 +645,14 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     .await
     .unwrap();
     let mut config = Config::at(&root.path().join("restored"));
-    config.limits.documents = 4;
+    config.limits.documents = 7;
     let restored = tokio::task::spawn_blocking(move || {
         Server::configured(config, Some(&url), archive).unwrap()
     })
     .await
     .unwrap();
     assert!(restored.startup().await.is_err());
-    assert_eq!(restored.replay().await.unwrap(), 5);
+    assert_eq!(restored.replay().await.unwrap(), 10);
     restored.startup().await.unwrap();
     let post_id = post.id;
     let revision_id = revision.id;
