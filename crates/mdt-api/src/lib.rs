@@ -937,9 +937,11 @@ impl Host {
             "Post is withdrawn; use an explicit local archival read"
         );
         let mut pending = Vec::new();
-        for attachment in &post.metadata.attachments {
-            if let Err(error) = client.download_media(&self.store, attachment).await {
-                pending.push(json!({"hash":attachment.hash,"detail":error.to_string()}));
+        if needs_peer {
+            for attachment in &post.metadata.attachments {
+                if let Err(error) = client.download_media(&self.store, attachment).await {
+                    pending.push(json!({"hash":attachment.hash,"detail":error.to_string()}));
+                }
             }
         }
         Ok(
