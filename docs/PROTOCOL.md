@@ -7,7 +7,9 @@ implemented, including device delegation and account proofs.
 ## Sealed Markdown files
 
 New profiles use `mdt.post.v4` and `mdt.withdrawal.v3`. Earlier documents and
-Ed25519-only profiles are incompatible. There is no legacy fallback.
+Ed25519-only profiles are incompatible. The public viewer can separately
+verify [archived links](HOSTING.md#preserve-existing-classic-links) under
+their original format. A failed hybrid check never falls back to Ed25519.
 
 The ID is lowercase SHA-256 of the entire canonical UTF-8 Markdown file.
 

@@ -25,6 +25,13 @@ that every reader saw the same set of posts. Two colluding operators can
 backdate evidence. Choose separate operators and clock sources. Different
 URLs and keys alone cannot establish independence.
 
+A [community subscription](TRACKER.md#community-trackers) pins one tracker
+for browsing and optional sharing. It never populates a three-key policy.
+An upload acknowledgment, a public-cache receipt and a signed author batch
+each serve different purposes. None supplies a quorum time. Compaction
+keeps the post ID stable, so verified witness receipts still apply to the
+same post after its proof changes.
+
 ## Run a small community witness
 
 Start from [the garden configuration](../deploy/witness/tracker.toml).
@@ -57,7 +64,8 @@ behind the same pinned origin.
   both must pass. A tag is a text filter, including in quoted text or code.
   It conveys no membership authority. Revisions qualify separately.
 - **Cost** — `only = true` closes general tracker APIs and static web hosting.
-  Witness endpoints, tracker info, health and metrics stay available. Leave `content`
+  The community directory, witness endpoints, tracker info, health and
+  metrics stay available. Leave `content`
   and `media` disabled for the lightest deployment. If general services are
   enabled separately, their custody policy remains independent. Witnessing
   never grants cache permission. The witness sees the signed text and media

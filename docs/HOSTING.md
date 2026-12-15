@@ -30,6 +30,13 @@ hosting posts or media. The [witness-only configuration](../deploy/witness/track
 limits admission by author and topic, signs checkpoint batches and keeps a
 separate durable log. Back up the entire private `witness/` directory.
 
+To host a public feed, enable content storage and leave `only = false` in
+`[witness]`. The [fresh community configuration](../deploy/railway/community.toml)
+accepts explicit submissions and disables media storage. The tracker advertises
+its own community at `GET /v1/communities`. Optional `[[communities]]` entries
+can advertise other operators' origins and keys. Publish your key through an
+independent channel so readers can [verify it before subscribing](TRACKER.md#browse-and-subscribe).
+
 ## 1. Personal deployment
 
 From the repository root, with Docker Compose installed:
@@ -136,8 +143,8 @@ The AWS adapter does not install a public load balancer/ingress controller, node
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Standard S3 credentials; workload/instance identity also supported by the S3 client |
 | `MDT_CONTENT`, `MDT_MEDIA` | Enable content/media custody; directory-only requires both `false` |
 | `MDT_WRITES_PER_MINUTE` | Shared PostgreSQL admission budget, or one-process SQLite budget |
-| `MDT_WRITE_TOKEN` | Optional bearer token required for announcements, bindings, content and media writes |
-| `MDT_TRACKER_TOKEN` | Corresponding environment variable for MDT CLI/client writes |
+| `MDT_WRITE_TOKEN` | Optional bearer token required for announcements, bindings, content, media and witness writes |
+| `MDT_TRACKER_TOKEN` | Client token for general tracker writes. Community subscriptions and witness requests never send it. |
 
 Default quotas remain 10,000 peers, 1,000,000 provider rows, 100,000 rows per provider, 160,000 bindings, 100,000 documents and 512 MiB serialized document data. The default write budget is 120/minute; community templates use 1,200/minute. Keep quotas identical across replicas. Change the `[limits]` TOML table to raise capacity deliberately. Native protocol limits remain separate.
 
@@ -179,7 +186,36 @@ docker compose -f deploy/personal/compose.yaml start tracker
 
 For community/cluster deployments, back up the private object archive independently of PostgreSQL snapshots. S3 versioning helps with accidental overwrites but is not an independent backup. PostgreSQL snapshots also preserve expiring presence/bindings; archive replay only restores authorized content, revisions and withdrawals. Peer presence and externally verified bindings reannounce/reverify after cache loss.
 
-To rebuild:
+### Preserve existing classic links
+
+Fresh deployments start with an empty archive and database. A single-writer
+SQLite tracker with existing public links can instead use
+[`preserve_classic = true`](../deploy/railway/official.toml). This mode
+requires local storage and the original `tracker.sqlite` on the mounted
+volume. **Keep that database.** The tracker refuses to start without it.
+PostgreSQL and S3 deployments cannot enable this mode.
+
+| Data | Purpose with classic links enabled |
+| --- | --- |
+| `tracker.sqlite`, `archive/` and existing blobs | Serve eligible classic posts and media by their original IDs, preserving withdrawal checks |
+| `archive-v4/` | Receive new hybrid records, publication receipts, certificates and media using the layout above |
+| `witness/` | Retain the independent signing key, observations, latest signed checkpoint and peer heads |
+
+The public viewer verifies `mdt.post.v1`, `mdt.post.v2` and
+`mdt.withdrawal.v1` with their original Ed25519 rules and labels them
+**Archived · Ed25519**. Classic records stay out of hybrid search and
+community feeds. A failed hybrid proof is always rejected. Serving an old URL
+does not upgrade the signature, issue a timestamp or make the post eligible
+for hybrid import.
+
+Back up and restore the complete stopped volume for this mode. Offline
+replay reads only the active hybrid archive. It cannot rebuild classic
+links or witness history. Verify a known classic link, its media, a new
+hybrid post and a withdrawn ID on the restored copy before serving traffic.
+Follow the [witness backup procedure](WITNESSES.md#cost-and-backups) to
+avoid rolling a signed log back.
+
+### Rebuild a hybrid-only index
 
 1. Stop **all API replicas** and ingestion into this archive. Back up the old database and archive.
 2. Restore records, receipts, certificates and media to a private archive. Use a new, empty dedicated SQLite path or PostgreSQL database. Do not merge unrelated trackers by reusing a database.
@@ -188,9 +224,8 @@ To rebuild:
 
 A nonempty archive with an empty projection refuses normal startup. Interrupted/invalid replay leaves a recovery marker and, for PostgreSQL, a shared maintenance latch. A session advisory lock prevents simultaneous PostgreSQL replays; a filesystem lock prevents two processes from using one local data directory. Fix the reported data problem and rerun replay. Do not simply remove the recovery marker to bypass verification.
 
-**Incompatible archive format** — Start with an empty archive and projection.
-Keep older tracker backups with their original reader. Earlier documents and
-receipts cannot be replayed by this version. Never synthesize publication
+Keep older tracker backups with their original reader. Earlier documents
+and receipts cannot be replayed by this version. Never synthesize publication
 permissions during recovery.
 
 ## Upgrade and validation status
@@ -210,4 +245,4 @@ python3 scripts/check-hosting-packages.py
 python3 scripts/check-hosting-containers.py
 ```
 
-Railway's live plan requires a linked project; this checkout is not linked. No cloud resources were provisioned, no image was pushed, and no live AWS/Railway availability or price claim follows from local tests. Million/billion-peer routing, regional partitions, multi-tracker clients, large-volume recovery benchmarks and real cloud failover remain the next scaling work.
+Railway's live plan requires a linked project; this checkout is not linked. No cloud resources were provisioned, no image was pushed, and no live AWS/Railway availability or price claim follows from local tests. Million/billion-peer routing, regional partitions, large-volume recovery benchmarks and real cloud failover remain the next scaling work.

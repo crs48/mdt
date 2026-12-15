@@ -132,6 +132,62 @@ History reports the root, current verified `heads`, paginated `versions`, and a 
 
 Collection import is local/private and returns `imported`, `duplicates`, `missing_media`, and bounded `diagnostics.invalid` entries. Inspect diagnostics even after a successful command. Export defaults to public-only versions, including historical records; `--include-private` must be explicit. Flat exports use `<id>.mdt` plus shared `media/<hash>`. Keep the shared `proofs/` directory with flat and organized exports when present. Import/rebuild recognizes signed headers even if filenames or extensions have changed. Organization materializes metadata-derived paths and retains old source files. No command infers publication permission from directory names.
 
+## Community trackers
+
+`mdt communities` manages [opt-in subscriptions](TRACKER.md#community-trackers)
+independently of the tracker configured for contact discovery. Each command
+except `discover` opens the profile directly. Close the desktop app or
+`mdt serve` for that profile first, or select a separate profile with
+`--profile /absolute/path`. Use the same profile for all steps.
+
+```sh
+mdt communities discover https://tracker.mdt.sh
+```
+
+Inspect the entries in `data`. The directory may point to other trackers.
+Use the selected entry's **origin and community** for subsequent commands.
+Verify its full 64-hex key independently before pinning it. For example, for
+the project tracker's `mdt` community, replace `VERIFIED_KEY` below.
+
+```sh
+mdt communities subscribe https://tracker.mdt.sh mdt --key VERIFIED_KEY
+mdt communities list
+mdt communities refresh https://tracker.mdt.sh mdt
+```
+
+`list` reads this profile's pins locally. `refresh` checks the remote key
+and posting rules, then returns `data.subscription` and a read-only preview
+in `data.posts`. A witness-only tracker returns an empty array. No posts are
+imported. A changed key requires independent verification and explicit removal
+of the old pin.
+
+### Send one existing public post
+
+Use the full ID of your own approved public post. **Running this command
+sends the post** to the selected witness. When the subscription has
+`content: true`, the command also grants permission for a public copy.
+It sends the signed attachment manifest without uploading media files.
+
+```sh
+mdt communities publish https://tracker.mdt.sh mdt POST_ID
+```
+
+Check `data.submitted` and `data.cached` separately. A witness-only
+submission succeeds with `cached: false`. If the witness accepts the post
+but the public cache cannot confirm storage, the CLI exits with an error
+that reports the partial success. The observation may still exist.
+This command establishes no quorum time. For a deadline, follow
+[Community timestamps](#community-timestamps).
+
+### Remove a subscription
+
+```sh
+mdt communities unsubscribe https://tracker.mdt.sh mdt
+```
+
+This only changes the local profile. `data.removed` is false when no
+matching pin existed. Prior submissions and public copies remain.
+
 ## Community timestamps
 
 Add `--witness-policy FILE` to `post`, `publish` or `revise` to request
