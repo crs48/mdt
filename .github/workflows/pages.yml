@@ -10,6 +10,7 @@ on:
       - scripts/sign-macos.sh
       - scripts/build-desktop.sh
       - scripts/publish-desktop.sh
+      - scripts/check-release.sh
       - apps/landing/scripts/check-preview.py
 
 permissions:
@@ -101,6 +102,8 @@ jobs:
       - run: pnpm --dir apps/landing check
       - name: Validate the release mode
         run: '[[ "$MDT_RELEASE_MODE" == preview || "$MDT_RELEASE_MODE" == signed ]]'
+      - name: Test publication with disposable files and no network
+        run: bash scripts/check-release.sh
       - name: Build the public landing site
         env:
           SITE_URL: ${{ steps.pages.outputs.host && format('https://{0}', steps.pages.outputs.host) || 'https://mdt.sh' }}
