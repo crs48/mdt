@@ -1,13 +1,20 @@
 # Account setup and crossposting
 
-First launch asks for an existing account, then offers **Join MDT**. The app
-creates the signing identity and selects the default tracker; users do not need
-to configure keys, peer tickets, servers, or OAuth apps.
+First launch offers an [offline community invitation](COMMUNITY.md) or local
+mode. Membership belongs to the profile’s hybrid membership key. After accepting,
+users can proceed without a provider, create an account through Bluesky’s
+hosted browser flow, or connect an existing account. The app only enables
+discovery through the provider setup when the user confirms **Join MDT**.
 
 ```mermaid
 flowchart TD
-  Start[Open MDT] --> Choose[Choose an account]
-  Choose --> Blue[Bluesky: handle + browser sign-in]
+  Start[Open MDT] --> Invite[Check and countersign invitation]
+  Start --> Local[Start locally]
+  Local --> Resume[Network: accept an invitation]
+  Resume --> Invite
+  Invite --> Offline[Continue without a provider]
+  Invite --> Choose[Choose an account]
+  Choose --> Blue[Bluesky: create or sign in through browser]
   Choose --> X[X: browser sign-in]
   Choose --> Substack[Substack: publication URL]
   Blue & X & Substack --> Consent[Join MDT + choose imports]
@@ -15,9 +22,6 @@ flowchart TD
   Consent --> Network[Announce peer and discover connections]
   Consent --> Import[Import connections then history in background]
   Import --> Library[Private library]
-  Start --> Local[Start locally]
-  Local --> Resume[Profile: connect an account and join MDT]
-  Resume --> Choose
 ```
 
 ## Provider capabilities

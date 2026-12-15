@@ -1,3 +1,4 @@
+import { CommunityPanel } from "./Community";
 import { WebsiteSettings } from "./Website";
 import { AiBadge } from "./AiBadge";
 import type { Place, Visit, Preview } from "./vibe-feed";
@@ -236,6 +237,14 @@ export function App({
     writing?: { target: string | null; thread: Post[]; draft: string };
   }>();
   const [following, setFollowing] = useState(false);
+  const [explore, setExplore] = useState(false);
+  const community = onboarding?.community;
+  const membership = community?.members.join(",");
+  const homeLabel = community
+    ? community.root
+      ? "Community"
+      : "My posts"
+    : "All posts";
   const [busy, setBusy] = useState(false);
   const [destinations, setDestinations] = useState<string[]>([]);
   const [lastCrosspost, setLastCrosspost] = useState<string>();
@@ -255,7 +264,14 @@ export function App({
   const [person, setPerson] = useState("");
   const [tag, setTag] = useState("");
   const morning = morningSelected && !person && !tag;
-  const scope = JSON.stringify([following, person, tag, morning]);
+  const scope = JSON.stringify([
+    following,
+    person,
+    tag,
+    morning,
+    explore,
+    membership,
+  ]);
   const currentFilter = useRef(scope);
   useLayoutEffect(() => {
     currentFilter.current = scope;
@@ -420,6 +436,7 @@ export function App({
     return {
       view,
       following,
+      explore,
       morning,
       savedOnly,
       person,
@@ -442,6 +459,7 @@ export function App({
       draft !== next.location.draft
     ) {
       setFollowing(origin.following);
+      setExplore(!!origin.explore);
       setMorning(origin.morning);
       setPerson(origin.person);
       setTag(origin.tag);
@@ -653,6 +671,7 @@ export function App({
     filter();
     setSavedOnly(false);
     setFollowing(false);
+    setExplore(false);
     setMorning(false);
   }
   function filter(author = "", namespace = "") {
@@ -1064,6 +1083,13 @@ export function App({
       const next = await invoke<Snapshot>("snapshot", {
         cursor,
         morning,
+        community:
+          membership !== undefined &&
+          !explore &&
+          !person &&
+          !tag &&
+          !following &&
+          !morning,
         following,
         author: person || null,
         tag: tag || null,
@@ -1123,7 +1149,7 @@ export function App({
         initialized.current = true;
       }
     },
-    [following, scope, person, tag, morning],
+    [following, scope, person, tag, morning, explore, membership],
   );
   useEffect(() => {
     if (restoreFeed.current) {
@@ -2412,6 +2438,7 @@ export function App({
 
             <div
               className="feed-tabs"
+              data-community=""
               data-morning={morning}
               data-following={following}
             >
@@ -2491,17 +2518,29 @@ export function App({
                   <SegmentedControl
                     aria-label="Feed filter"
                     value={
-                      morning ? "morning" : following ? "following" : "all"
+                      morning
+                        ? "morning"
+                        : following
+                          ? "following"
+                          : explore
+                            ? "explore"
+                            : "all"
                     }
                     onValueChange={(value) => {
                       filter();
+                      setExplore(value === "explore");
                       setFollowing(value === "following");
                       setMorning(value === "morning");
                     }}
                   >
                     <SegmentedControlItem value="all">
-                      All posts
+                      {homeLabel}
                     </SegmentedControlItem>
+                    {community && (
+                      <SegmentedControlItem value="explore">
+                        Explore
+                      </SegmentedControlItem>
+                    )}
                     <SegmentedControlItem value="following">
                       Following
                     </SegmentedControlItem>
@@ -2956,6 +2995,8 @@ export function App({
                       filter();
                       setSavedOnly(false);
                       setFollowing(false);
+                      setMorning(false);
+                      setExplore(!!community);
                     }}
                   >
                     Show all posts
@@ -3016,6 +3057,7 @@ export function App({
         )}
         {view === "network" ? (
           <section className="panel">
+            {community && <CommunityPanel community={community} />}
             <Discovery
               onChanged={refresh}
               onError={setError}
@@ -3325,7 +3367,9 @@ export function App({
                           ? "Morning"
                           : following
                             ? "Following"
-                            : "All posts"
+                            : explore
+                              ? "Explore"
+                              : homeLabel
                 : view[0].toUpperCase() + view.slice(1)
             }
             posts={view === "feed" ? filtered : []}

@@ -1,0 +1,44 @@
+.ask-flow,
+.ask-card,
+.ask-flow form {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.ask-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+.ask-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ask-tabs .ui-button {
+  flex: 1 1 auto;
+  font-size: 12px;
+  padding-inline: 8px;
+}
+.ask-flow small {
+  font-weight: 400;
+  color: var(--muted-foreground);
+  line-height: 1.5;
+}
+.ask-flow input {
+  font: inherit;
+  font-weight: 400;
+}
+.ask-flow .ui-button {
+  white-space: normal;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+.ask-card p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask-flow [role="status"] {
+  font-size: 13px;
+  line-height: 1.55;
+}
