@@ -25,6 +25,7 @@ jobs:
       - run: pnpm audit
       - run: pnpm --dir apps/landing audit
       - run: npm --prefix deploy/pulumi audit
+      - run: npm --prefix apps/site audit
   rust:
     runs-on: ubuntu-latest
     timeout-minutes: 10

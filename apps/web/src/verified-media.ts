@@ -35,7 +35,7 @@ function matches(bytes: Uint8Array, offset: number, text: string) {
 // Keep in step with mdt-core/preview.rs. Ignore the server's Content-Type.
 // Header recognition limits what reaches a native decoder, it cannot certify
 // that a file is benign or even complete.
-function canPreview(bytes: Uint8Array, mime: string) {
+export function canPreview(bytes: Uint8Array, mime: string) {
   if (bytes.length < 32) return false;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   if (mime === "video/mp4") {

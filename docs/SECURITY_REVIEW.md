@@ -40,6 +40,7 @@ cargo check --locked -p mdt-app
 pnpm audit
 pnpm --dir apps/landing audit
 npm --prefix deploy/pulumi audit
+npm --prefix apps/site audit
 python3 scripts/check-rust-advisories.py
 ```
 

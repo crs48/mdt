@@ -931,7 +931,7 @@ async fn run(cli: Cli) -> Result<()> {
             return request(&root, input, true, false).await;
         }
         Command::Site { directory, config } => {
-            let store = Store::open(&root)?;
+            let store = open_profile(&root)?;
             let settings = match config {
                 Some(path) => serde_json::from_str(&read_input(&path, 1024 * 1024)?)?,
                 None => store.site_settings()?,

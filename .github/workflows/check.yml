@@ -48,4 +48,6 @@ jobs:
       - run: node --test scripts/check-web-media.mjs
       - run: cargo build --locked -p mdt-cli
       - run: node scripts/check-web-signatures.mjs
+      - run: npm ci --ignore-scripts --prefix apps/site
+      - run: node scripts/check-website.mjs
       - run: cargo check --locked -p mdt-app

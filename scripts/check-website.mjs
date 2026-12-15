@@ -25,6 +25,7 @@ function mdt(args, input) {
   return JSON.parse(
     execFileSync(cli, ["--profile", profile, ...args], {
       encoding: "utf8",
+      env: { ...process.env, MDT_EPHEMERAL_PROFILE: profile },
       input,
     }),
   ).data;

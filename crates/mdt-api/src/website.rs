@@ -7,7 +7,6 @@ use mdt_core::{
     library::read_bounded,
     website::{Hosting, Settings},
 };
-use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fs, path::Path};
 
 macro_rules! template {
@@ -121,23 +120,24 @@ pub fn export(store: &Store, settings: &Settings, root: &Path) -> Result<usize> 
     fs::write(next.join("posts.json"), serde_json::to_vec(&posts)?)?;
     let mut media = HashSet::new();
     let mut size = 0;
-    for attachment in posts.iter().flat_map(|p| &p.metadata.attachments) {
+    for (post, attachment) in posts
+        .iter()
+        .flat_map(|p| p.metadata.attachments.iter().map(move |a| (p, a)))
+    {
         if !media.insert(&attachment.hash) {
             continue;
         }
         size += attachment.size;
         ensure!(size <= 512 * 1024 * 1024, "More than 512 MiB of site media");
-        let bytes = read_bounded(
-            &store.blobs().path(&attachment.hash)?,
-            attachment.size as usize,
-        )
-        .with_context(|| format!("Download {} before exporting", attachment.name))?;
         ensure!(
-            bytes.len() as u64 == attachment.size
-                && hex::encode(Sha256::digest(&bytes)) == attachment.hash,
-            "Attachment verification failed for {}",
+            store.media_available_for(&post.id, attachment)?,
+            "Download {} before exporting",
             attachment.name
         );
+        let bytes = store
+            .blobs()
+            .verified_bytes(attachment)
+            .with_context(|| format!("Download {} before exporting", attachment.name))?;
         fs::write(next.join(&attachment.hash), bytes)?;
     }
     if update {
@@ -146,6 +146,10 @@ pub fn export(store: &Store, settings: &Settings, root: &Path) -> Result<usize> 
         let mut created = Vec::new();
         let install = (|| -> Result<()> {
             for (file, text) in FILES.iter().copied().chain([
+                (
+                    "verified-media.ts",
+                    include_str!("../../../apps/web/src/verified-media.ts"),
+                ),
                 (
                     "signature.ts",
                     include_str!("../../../apps/web/src/signature.ts"),
