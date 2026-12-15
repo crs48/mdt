@@ -1,27 +1,77 @@
-name: Landing page
+name: Desktop releases and website
+
 on:
   push:
     branches: [main]
-    paths: ["apps/landing/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/pages.yml
+      - scripts/build-desktop.sh
+      - scripts/publish-desktop.sh
+      - apps/landing/scripts/check-preview.py
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-concurrency:
-  group: github-pages
-  cancel-in-progress: false
+# Use the patch component only. Never increment the major or minor automatically.
+env:
+  MDT_VERSION: 0.1.${{ github.run_number }}
 
 jobs:
-  build:
-    outputs:
-      filename: ${{ steps.preview.outputs.filename }}
-      digest: ${{ steps.preview.outputs.digest }}
-    runs-on: ubuntu-latest
+  desktop:
+    name: Build ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macOS
+            runner: macos-latest
+          - os: Windows
+            runner: windows-latest
+          - os: Linux
+            runner: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libdbus-1-dev patchelf xdg-utils \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Package and check the native build
+        shell: bash
+        run: bash scripts/build-desktop.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 3
+
+  website:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: apps/landing/package.json
@@ -31,47 +81,81 @@ jobs:
           cache: pnpm
           cache-dependency-path: apps/landing/pnpm-lock.yaml
       - uses: actions/configure-pages@v5
+        if: github.ref == 'refs/heads/main'
         id: pages
       - run: pnpm --dir apps/landing install --frozen-lockfile
+      - run: node --test apps/landing/tests/platform.test.mjs
       - run: pnpm --dir apps/landing check
-      - name: Fetch and verify the preview download
+      - name: Build the public landing site
         env:
-          GH_TOKEN: ${{ github.token }}
-        id: preview
-        run: |
-          node apps/landing/scripts/prepare-download.mjs
-          jq -r 'select(.available) | "filename=\(.filename)\ndigest=\(.sha256)"' apps/landing/src/data/download.json >> "$GITHUB_OUTPUT"
-      - name: Build only the public landing site
-        env:
-          SITE_URL: https://${{ steps.pages.outputs.host }}
+          SITE_URL: ${{ steps.pages.outputs.host && format('https://{0}', steps.pages.outputs.host) || 'https://mdt.sh' }}
           BASE_PATH: ${{ steps.pages.outputs.base_path }}/
         run: pnpm --dir apps/landing build
+      - name: Check all download links in the rendered page
+        run: |
+          for file in $(jq -r '.[]' apps/landing/src/data/downloads.json) SHA256SUMS.txt; do
+            grep -Fq "https://github.com/crs48/mdt/releases/latest/download/$file" apps/landing/dist/index.html
+          done
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
         with:
           path: apps/landing/dist
-  deploy:
-    needs: build
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [desktop, website]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: desktop-release
+    outputs:
+      current: ${{ steps.publish.outputs.current }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: release-assets
+      - id: publish
+        name: Publish a complete release and verify public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-desktop.sh
+
+  deploy:
+    if: needs.release.outputs.current == 'true'
+    needs: release
+    runs-on: ubuntu-latest
+    concurrency: github-pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Check main before deploying
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/deploy-pages@v4
+        if: steps.main.outputs.sha == github.sha
         id: deployment
-
-      - name: Verify the public Mac download
-        if: needs.build.outputs.filename != ''
+      - name: Verify the public landing page
+        if: steps.main.outputs.sha == github.sha
         env:
           SITE: ${{ steps.deployment.outputs.page_url }}
-          FILE: ${{ needs.build.outputs.filename }}
-          SHA: ${{ needs.build.outputs.digest }}
         run: |
           for attempt in {1..12}; do
             if curl -fsSL --max-time 20 "${SITE%/}/?build=$GITHUB_SHA-$attempt" -o home.html &&
-               grep -Fq "downloads/$FILE" home.html &&
-               curl -fsSL --max-time 60 "${SITE%/}/downloads/$FILE" -o preview.zip &&
-               echo "$SHA  preview.zip" | sha256sum --check; then
-              echo "Verified ${SITE%/}/downloads/$FILE"
+               grep -Fq 'releases/latest/download/SHA256SUMS.txt' home.html; then
               exit 0
             fi
             sleep 10

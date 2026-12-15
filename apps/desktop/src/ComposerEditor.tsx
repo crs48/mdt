@@ -49,7 +49,7 @@ export async function prepare(
   return decorate(text, { credits, layout: choices.layout, cards });
 }
 export function draftValue(body: string, choices: Choices) {
-  return body && (choices.layout || choices.links)
+  return body && (choices.layout || choices.links || choices.ai?.length)
     ? "<!--mdt-draft:" + JSON.stringify(choices) + "-->\n" + body
     : body;
 }
@@ -59,6 +59,10 @@ export function restore(value: string): [string, Choices] {
     try {
       const opts = JSON.parse(match[1]);
       if (
+        (opts.ai === undefined ||
+          (Array.isArray(opts.ai) &&
+            opts.ai.length <= 8 &&
+            opts.ai.every((c: unknown) => c && typeof c === "object"))) &&
         (opts.links === undefined ||
           (Array.isArray(opts.links) &&
             opts.links.every((s: string) => webUrl(s)))) &&

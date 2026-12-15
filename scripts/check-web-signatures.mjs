@@ -12,6 +12,7 @@ function cli(args, input) {
   return JSON.parse(
     execFileSync("target/debug/mdt", ["--profile", profile, ...args], {
       input,
+      env: { ...process.env, MDT_EPHEMERAL_PROFILE: profile },
       encoding: "utf8",
     }),
   ).data;
@@ -39,6 +40,13 @@ try {
   assert.equal(post.metadata.format, "mdt.post.v3");
   await checkStored(post);
   // Reading a signed public post works offline. Creating a circle needs a verified account.
+  const assisted = await checkFixture("sealed-ai-circle.mdt");
+  assert.equal(assisted.metadata.ai[0].model, "demo");
+  assert.equal(assisted.metadata.feedback.stack_trace, "example");
+  await assert.rejects(
+    verify({ ...assisted, metadata: { ...assisted.metadata, ai: [] } }),
+    /differs/,
+  );
   const addressed = await checkFixture("sealed-circle-post.mdt");
   const circleId = "K3yq7mV2_nP8sW4x";
   assert.equal(addressed.metadata.format, post.metadata.format);

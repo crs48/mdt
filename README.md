@@ -12,6 +12,10 @@ peers as verified, content-addressed files.
 
 ## Try it
 
+[Download MDT for macOS, Windows, or Linux](https://mdt.sh/#download). [Desktop previews](https://github.com/crs48/mdt/releases/latest) follow successful builds of `main`. The Mac app is ad-hoc signed without notarization and the Windows installer is unsigned. See [release details](apps/landing/README.md#publishing) for formats and verification.
+
+### Build from source
+
 Install Node 24+, pnpm 10, Rust 1.97+, and the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
@@ -37,6 +41,14 @@ The native entry point supports Tauri mobile project generation, native power/Wi
 seeding policy, and mobile file pickers. See [mobile behavior and release checks](docs/MOBILE.md). Physical
 phone builds, full file round trips, and iOS/Android distribution have
 **not yet been validated**. This is not a production release.
+
+## Turn your profile into a website
+
+Open **Your profile → Personal website**, choose a theme, and add a short bio, a portrait, links, or a pinned post. Under **People**, introduce someone by website or MDT key, explain why you recommend them and optionally link to a favorite piece of theirs. Following from a website asks for confirmation in MDT.
+
+Under **Publish**, export to a dedicated folder. GitHub Pages is the default. Push the folder to a separate public repository and enable GitHub Actions in its Pages settings. The snapshot includes your recent public standalone posts and media. Readers can use the site and RSS without an account or a running MDT server. You can keep editing the exported CSS and templates between exports.
+
+For automatic updates, choose scheduled GitHub Pages builds or a live server on Railway, Vercel or a VPS. Both use your public tracker cache. See the [hosting guide](apps/site/README.md) and [CLI instructions](docs/CLI.md#personal-websites).
 
 ## What works
 
@@ -65,15 +77,19 @@ phone builds, full file round trips, and iOS/Android distribution have
 - A public Markdown viewer at [tracker.mdt.sh](https://tracker.mdt.sh) and [mdtweet.com](https://mdtweet.com) that verifies author signatures in the browser.
 
 A signature means **this key signed this content**. It is not proof of factual
-truth or a human/social account identity. The prototype stores its private key in
-an OS-permission-restricted profile file; recovery, keychain storage, multi-device
-identity, and revocation are still open work. See [SECURITY.md](SECURITY.md).
+truth or a human/social account identity. The desktop app and CLI keep author
+signing seeds in the OS credential store. Paired devices currently share an
+author key. Read the [recovery guide](docs/SIGNING_KEYS.md) before changing
+devices and [SECURITY.md](SECURITY.md) before reporting a security concern.
 
 ## Media is part of the post
 
 Each signed attachment descriptor includes its SHA-256 hash, filename, MIME type,
 and byte length. Recipients download the original bytes, check them, and retain
-verified copies for other peers. An unavailable file stays visibly pending.
+verified copies for other peers. The public viewer checks the signed hash and
+length before offering a download. Choose a file to load a preview on demand.
+Unsupported formats remain download-only. A signature cannot establish that a
+file is safe to open.
 
 ```mermaid
 flowchart LR

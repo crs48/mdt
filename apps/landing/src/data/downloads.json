@@ -1,0 +1,6 @@
+{
+  "mac": "MDT-macOS.zip",
+  "windows": "MDT-Windows-x64.exe",
+  "linux": "MDT-Linux-x86_64.AppImage",
+  "deb": "MDT-Linux-amd64.deb"
+}

@@ -82,9 +82,16 @@ fn copy_bounded(reader: impl Read, mut writer: impl std::io::Write, limit: u64) 
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[cfg_attr(not(mobile), allow(dead_code))]
 pub enum Export {
-    Post { id: String },
-    Media { hash: String, name: String },
-    View { code: String },
+    Post {
+        id: String,
+    },
+    Media {
+        id: String,
+        attachment: mdt_core::Attachment,
+    },
+    View {
+        code: String,
+    },
 }
 
 #[tauri::command]
@@ -107,9 +114,9 @@ pub async fn mobile_export(
                     let report = store.export(&id, &path)?;
                     (path, report.missing_media)
                 }
-                Export::Media { hash, name } => {
-                    let path = staging.path().join(filename(&name)?);
-                    std::fs::copy(store.blobs().path(&hash)?, &path)?;
+                Export::Media { id, attachment } => {
+                    let path = staging.path().join(filename(&attachment.name)?);
+                    std::fs::write(&path, super::checked_media(&store, &id, &attachment)?)?;
                     (path, vec![])
                 }
                 Export::View { code } => {

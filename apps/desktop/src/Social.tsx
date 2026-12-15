@@ -1,3 +1,4 @@
+import { AiBadge } from "./AiBadge";
 import { readAudience } from "./audience";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -173,7 +174,7 @@ export type Tools = {
   bookmark: (id: string) => void;
   busy: boolean;
   media: MediaMap;
-  save: (a: Attachment) => void;
+  save: (id: string, a: Attachment) => void;
 };
 const compactNumber = new Intl.NumberFormat("en", {
   notation: "compact",
@@ -244,6 +245,7 @@ function content(post: Post) {
   const items = visuals(strip(body), files, readDisplay(body).cards);
   const linked = new Set(items.map((i) => i.url));
   return {
+    id: post.id,
     body,
     files,
     first: items[0],
@@ -263,7 +265,14 @@ function RenderContent({
   collapsed: boolean;
   full: boolean;
 }) {
-  const { body, files, first } = value;
+  const { id, body, files, first } = value;
+  const media = useMemo(
+    () =>
+      Object.fromEntries(
+        files.map(({ hash }) => [hash, tools.media[id + "/" + hash]]),
+      ),
+    [files, tools.media, id],
+  );
   const visible = collapsed
     ? first
       ? files.filter((f) => "media/" + f.hash === first.url)
@@ -276,34 +285,45 @@ function RenderContent({
           groupName={tools.groupName}
           body={body}
           attachments={files}
-          media={tools.media}
+          media={media}
           full={full}
           collapsed={collapsed}
         />
       )}
       <Gallery
         files={visible}
-        media={tools.media}
+        media={media}
         body={body}
-        save={tools.save}
+        save={(file) => tools.save(id, file)}
       />
     </>
   );
 }
-export function Reference({
-  post,
+export function QuotePreview({ post, tools }: { post: Post; tools: Tools }) {
+  return (
+    <Reference
+      link={{ kind: "quote", id: post.id, text: "" }}
+      tools={tools}
+      value={content(post)}
+      preview={post}
+    />
+  );
+}
+function Reference({
+  link: ref,
+  preview,
   tools,
   limit,
   value,
 }: {
-  post: Post;
+  link: ReturnType<typeof relation>;
+  preview?: Post;
   tools: Tools;
   limit?: number;
   value?: Content;
 }) {
-  const ref = relation(post);
   if (!ref) return null;
-  const target = tools.index.get(ref.id);
+  const target = preview ?? tools.index.get(ref.id);
   const valid =
     target &&
     (ref.kind !== "like" ||
@@ -313,7 +333,7 @@ export function Reference({
     <div className={"reference " + ref.kind}>
       <button
         className="reference-heading"
-        disabled={!valid}
+        disabled={!valid || !!preview}
         onClick={() => target && tools.open(target)}
       >
         {ref.kind === "bookmark" ? (
@@ -333,7 +353,13 @@ export function Reference({
               ? "Quoted"
               : "Reposted"}{" "}
         <strong>{valid ? target?.metadata.name : "Post unavailable"}</strong>
-        {valid && <span>View thread ↗</span>}
+        {valid && (
+          <AiBadge
+            ai={target?.metadata.ai}
+            feedback={target?.metadata.feedback}
+          />
+        )}
+        {valid && !preview && <span>View thread ↗</span>}
       </button>
       {valid && target && (
         <>
@@ -344,6 +370,7 @@ export function Reference({
           (!value.count && !readDisplay(value.body).layout) ? (
             <button
               className="reference-text"
+              disabled={!!preview}
               onClick={() => tools.open(target)}
             >
               {plain(target).slice(0, 420)}
@@ -393,7 +420,7 @@ export function RichPost({
         collapsed={collapsed}
       />
       <Reference
-        post={post}
+        link={ref}
         tools={tools}
         value={quoted}
         limit={collapsed ? (count ? 0 : 1) : undefined}

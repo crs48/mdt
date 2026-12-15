@@ -1,0 +1,24 @@
++++
+signature = "5ea0cc481663b01885efcec245f01227f9f44e811efbea2d2cd8b5e17b1bbbb51493e8da456d41e792d3626d78168727e18bc6a6f3703adaa8fc2f22916e2d0b"
+[metadata]
+format = "mdt.post.v3"
+author = "a5ed7a8c087677331b4d8fa3e9c5e04bf4a2d2c66c829ac26801b99c3f5ea13e"
+name = "Anonymous"
+created_at = 1797299566
+nonce = "cda4a199cee2d9560dcc8b09170897da"
+attachments = []
+
+[[metadata.ai]]
+provider = "codex"
+model = "demo"
+reported = true
+chat_history = "Help draft a walk invitation."
+
+[metadata.feedback]
+version = "demo"
+area = "Desktop"
+stack_trace = "example"
++++
+<!-- mdt.audience {"id":"iay9gu7VsTS8B5ud"} -->
+
+Walk?

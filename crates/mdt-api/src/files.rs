@@ -103,6 +103,8 @@ impl Host {
         }
         let mut result = self
             .publish(PublishInput {
+                ai: vec![],
+                feedback: None,
                 circle_id: None,
                 body: draft.body,
                 reply_to: draft.reply_to,

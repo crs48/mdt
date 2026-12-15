@@ -57,19 +57,32 @@ fn agent_fetch_selects_peers_repairs_media_and_reports_traffic_on_worker_stack()
         let host = Arc::new(Host::new(reader.clone(), social, true).unwrap());
         host.discovery.configure(mdt_tracker::local::Config { url, enabled: true, cache_posts: false, sync_connections: false, bluesky_fallback: false }).unwrap();
         let agent = mdt_api::listen(host.clone()).await.unwrap();
-        for expected_source in ["peer", "local"] {
+        let cache = reader.blobs().path(&attachment.hash).unwrap();
+        for (step, expected_source) in ["peer", "local", "local"].into_iter().enumerate() {
             let result = tokio::time::timeout(std::time::Duration::from_secs(15), mdt_api::remote(b.path(), &Request::Fetch { id: post.id.clone() })).await.unwrap().unwrap().unwrap();
             assert_eq!(result["ok"], true, "{result}");
             assert_eq!(result["data"]["source"], expected_source);
             assert_eq!(result["data"]["media_complete"], true);
             assert_eq!(result["data"]["peer_selection"]["candidates"].as_array().unwrap().len(), 1);
-            assert!(reader.blobs().available(&attachment));
-            std::fs::remove_file(reader.blobs().path(&attachment.hash).unwrap()).unwrap();
+            assert_eq!(std::fs::read(&cache).unwrap(), b"Shared from the selected peer");
+            assert!(reader.open_public_media(&attachment.hash).is_ok());
+            if step == 0 {
+                // A matching size and prior public receipt survive local corruption.
+                std::fs::write(&cache, vec![0; attachment.size as usize]).unwrap();
+                assert!(reader.blobs().available(&attachment));
+                assert!(reader.missing_media().unwrap().is_empty());
+                assert!(reader.open_public_media(&attachment.hash).is_err());
+            } else if step == 1 {
+                std::fs::remove_file(&cache).unwrap();
+            }
         }
+        let cached = host.call(Request::Fetch { id: post.id.clone() }).await.unwrap();
+        assert_eq!(cached["media_complete"], true);
+        assert!(cached["peer_selection"].is_null());
         let status = host.call(Request::Seeding { mode: None, network: None }).await.unwrap();
-        assert!(status["traffic"]["downloaded_bytes"].as_u64().unwrap() > attachment.size * 2);
+        assert!(status["traffic"]["downloaded_bytes"].as_u64().unwrap() > attachment.size * 3);
         assert_eq!(status["traffic"]["checkpoint_error"], serde_json::Value::Null);
-        assert_eq!(requests.load(Ordering::Relaxed), 2);
+        assert_eq!(requests.load(Ordering::Relaxed), 3);
         drop(agent);
         host.node().await.unwrap().close().await;
         node.close().await;

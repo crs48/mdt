@@ -283,7 +283,7 @@ impl Store {
                 )?;
             } else {
                 ensure!(
-                    !self.root().join("linked-author.key").try_exists()?,
+                    !self.is_paired(),
                     "Create circles on the primary account device"
                 );
                 db.execute("INSERT INTO circle_admins VALUES(?)", [&key])?;

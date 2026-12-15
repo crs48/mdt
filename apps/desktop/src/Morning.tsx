@@ -575,19 +575,6 @@ export function MorningEditor({
       stop();
     };
   }, []);
-  const initial = useRef(true);
-  useEffect(() => {
-    if (
-      provider &&
-      result &&
-      !pending &&
-      initial.current &&
-      text === pretty(proposal.plan)
-    ) {
-      initial.current = false;
-      void request();
-    }
-  }, [provider, result]);
   useEffect(() => {
     if (tab === "Chat")
       thread.current?.scrollTo(0, thread.current.scrollHeight);

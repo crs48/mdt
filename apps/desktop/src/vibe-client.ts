@@ -1,18 +1,50 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { ToolLoopAgent, isStepCount, tool } from "ai";
+import { elementsSchema, type Elements } from "./ChatElements";
 import { z } from "zod";
+const stages: Record<string, string> = {
+  library: "Gathering library context…",
+  starting: "Starting model…",
+  waiting: "Waiting for response…",
+  session: "Session started…",
+  thinking: "Thinking…",
+  writing: "Writing response…",
+  finishing: "Finishing up…",
+};
+export function progressChannel(activity: (step: string) => void) {
+  const progress = new Channel<string>();
+  progress.onmessage = (code) => {
+    if (Object.hasOwn(stages, code)) activity(stages[code]);
+  };
+  return progress;
+}
 export type Config = {
   provider: "local" | "claude" | "codex";
   endpoint: string;
   allow_lan: boolean;
   model: string;
+  reasoning_effort?: string;
   cli_path: string;
   include_private: boolean;
   tools: boolean;
 };
-export type Message = { role: "user" | "assistant"; content: string };
+export type Attribution = {
+  chat_history?: string;
+  provider: string;
+  model?: string | null;
+  reported: boolean;
+};
+export type Message = {
+  local?: boolean;
+  preview?: string;
+  attribution?: Attribution;
+  role: "user" | "assistant";
+  content: string;
+};
 export type Conversation = {
+  archived?: boolean;
+  updated_at?: number;
   location?: string;
   id: string;
   name: string;
@@ -28,6 +60,7 @@ export type Snapshot = {
   config: Config;
   workspace: Workspace;
   claude_path: string | null;
+  codex_models?: { slug: string; efforts: string[] }[];
   codex_path: string | null;
   instructions: string;
 };
@@ -106,8 +139,22 @@ export async function chat(
   onActivity: (text: string) => void,
   onView: (html: string) => void,
   library = false,
+  onAttribution?: (credit: Attribution) => void,
+  onElements?: (elements: Elements) => void,
 ) {
   const { config } = snapshot;
+  if (
+    messages.length > 30 ||
+    messages.some((m) => m.local || m.preview !== undefined)
+  )
+    throw Error("Only regular conversation messages can go to a model.");
+  messages = messages.map(({ role, content }) => ({ role, content }));
+  const requested = {
+    provider: config.provider,
+    model: config.model,
+    reported: false,
+  };
+  onActivity("Waiting for response…");
   if (config.provider !== "local") {
     const id = crypto.randomUUID();
     const cancel = () => {
@@ -115,13 +162,20 @@ export async function chat(
     };
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      const answer = await invoke<string>("vibe_cli_chat", {
+      const reply = await invoke<
+        string | { text: string; attribution: Attribution }
+      >("vibe_cli_chat", {
+        progress: progressChannel(onActivity),
         id,
         messages,
         library,
       });
       if (signal.aborted)
         throw new DOMException("Generation stopped", "AbortError");
+      const answer = typeof reply === "string" ? reply : reply.text;
+      onAttribution?.(
+        typeof reply === "string" ? requested : reply.attribution,
+      );
       onText(answer);
       return answer;
     } finally {
@@ -129,8 +183,15 @@ export async function chat(
     }
   }
   const execute = (name: string, args: unknown) => {
-    onActivity(name.replaceAll("_", " "));
-    return invoke("vibe_tool", { name, args });
+    const tools: Record<string, string> = {
+      search_posts: "Searching posts…",
+      read_post: "Reading post…",
+      library_stats: "Checking library…",
+    };
+    onActivity(tools[name] ?? "Running tool…");
+    return invoke("vibe_tool", { name, args }).finally(() =>
+      onActivity("Waiting for response…"),
+    );
   };
   const provider = createOpenAICompatible({
     name: "mdt-local",
@@ -169,15 +230,34 @@ export async function chat(
         "Draft or replace a complete standalone HTML view. The user chooses when to run it.",
       inputSchema: z.object({ html: z.string().max(128 * 1024) }).strict(),
       execute: async ({ html }) => {
+        onActivity("Preparing preview…");
         onView(html);
         return { saved: true, running: false };
       },
     }),
   };
+  const presentation = onElements
+    ? {
+        present_options: tool({
+          description:
+            "Show up to three follow-up messages or alternative drafts alongside your answer. Continue with a short text reply.",
+          inputSchema: elementsSchema,
+          execute: async (elements) => {
+            onActivity("Preparing suggestions…");
+            onElements(elements);
+            return { shown: true };
+          },
+        }),
+      }
+    : undefined;
   const agent = new ToolLoopAgent({
     model: provider(config.model),
     instructions: snapshot.instructions,
-    tools: config.tools && library ? tools : undefined,
+    tools: config.tools
+      ? library
+        ? { ...tools, ...presentation }
+        : presentation
+      : undefined,
     stopWhen: isStepCount(6),
     maxOutputTokens: 4096,
     maxRetries: 0,
@@ -185,6 +265,8 @@ export async function chat(
   const result = await agent.stream({ messages, abortSignal: signal });
   let answer = "";
   for await (const part of result.fullStream) {
+    if (part.type === "reasoning-start") onActivity("Thinking…");
+    if (part.type === "text-start") onActivity("Writing response…");
     if (part.type === "text-delta") {
       answer += part.text;
       onText(answer);
@@ -193,6 +275,12 @@ export async function chat(
   }
   if (signal.aborted)
     throw new DOMException("Generation stopped", "AbortError");
+  const model = (await result.response).modelId;
+  onAttribution?.(
+    model && model !== config.model
+      ? { provider: "local", model, reported: true }
+      : requested,
+  );
   return answer;
 }
 export function extractView(text: string): string | undefined {

@@ -273,7 +273,12 @@ pub(crate) fn quarantine_file(root: &Path, path: &Path, label: &str) -> Result<(
     sync_directory(&directory)
 }
 
-pub(crate) fn install(root: &Path, post: &Document, public: bool) -> Result<PathBuf> {
+pub(crate) fn install(
+    root: &Path,
+    db: &rusqlite::Connection,
+    post: &Document,
+    public: bool,
+) -> Result<PathBuf> {
     let relative = relative_path(post, public);
     let path = checked_path(root, &relative)?;
     create_directories(root, relative.parent().unwrap())?;
@@ -286,17 +291,25 @@ pub(crate) fn install(root: &Path, post: &Document, public: bool) -> Result<Path
     } else {
         atomic_write(&path, post.to_markdown()?.as_bytes(), false)?;
     }
-    materialize_media(root, post, &path)?;
+    materialize_media(root, db, post, &path)?;
     Ok(relative)
 }
 
-pub(crate) fn materialize_media(root: &Path, post: &Document, path: &Path) -> Result<()> {
+pub(crate) fn materialize_media(
+    root: &Path,
+    db: &rusqlite::Connection,
+    post: &Document,
+    path: &Path,
+) -> Result<()> {
     if post.metadata.attachments.is_empty() {
         return Ok(());
     }
     let relative = path.strip_prefix(root)?.parent().unwrap().join("media");
     let directory = create_directories(root, &relative)?;
     for attachment in &post.metadata.attachments {
+        if !crate::media::allowed_for(db, &post.id, attachment)? {
+            continue;
+        }
         let source = checked_path(root, &Path::new("blobs").join(&attachment.hash))?;
         let destination = checked_path(&directory, Path::new(&attachment.hash))?;
         if destination.exists() {
@@ -352,7 +365,7 @@ pub(crate) fn hydrate_media(root: &Path, attachment: &crate::Attachment) -> Resu
                     source.id == post.id,
                     "Media source file differs from indexed post"
                 );
-                materialize_media(root, &source, &path)?;
+                materialize_media(root, &db, &source, &path)?;
             }
         }
     }

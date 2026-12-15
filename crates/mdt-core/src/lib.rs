@@ -19,13 +19,16 @@ pub mod media;
 pub mod morning;
 pub mod outbox;
 pub mod portable;
+mod preview;
+pub use preview::preview_mime;
 pub mod queue;
 pub mod revisions;
 pub mod settings;
 pub mod store;
+pub mod website;
 pub mod withdrawals;
 pub use media::{Attachment, BlobStore};
 
-pub use document::{Document, Metadata, Source, now};
+pub use document::{AiCredit, Document, FeedbackMetadata, Metadata, Source, now};
 pub use identity::Identity;
 pub use store::{FeedCursor, FeedPage, Store};

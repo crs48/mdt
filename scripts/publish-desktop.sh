@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ "$MDT_VERSION" =~ ^0\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a 0.x.x desktop version' >&2; exit 1; }
+tag="v$MDT_VERSION"
+mapfile -t files < <(jq -r '.mac,.windows,.linux,.deb' apps/landing/src/data/downloads.json)
+cd release-assets
+[[ ${#files[@]} == 4 ]]
+for file in "${files[@]}"; do
+  [[ "$file" =~ ^MDT-[a-zA-Z0-9_.-]+$ && -s "$file" ]] || { echo "Missing or invalid asset: $file" >&2; exit 1; }
+done
+sha256sum "${files[@]}" > SHA256SUMS.txt
+
+# A slower build must never replace a newer download.
+head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+  echo "Skipping superseded commit $GITHUB_SHA"
+  exit 0
+fi
+
+# gh uploads all assets to a draft before publishing. Re-running a completed
+# job verifies the original release without replacing any published files.
+if gh release view "$tag" --json isDraft,targetCommitish > existing.json; then
+  jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha' existing.json >/dev/null
+  if jq -e '.isDraft' existing.json >/dev/null; then
+    gh release upload "$tag" --clobber "${files[@]}" SHA256SUMS.txt
+    gh release edit "$tag" --draft=false --latest
+  else
+    gh release download "$tag" --pattern SHA256SUMS.txt --clobber
+  fi
+else
+  gh release create "$tag" --target "$GITHUB_SHA" --latest \
+    --title "MDT $MDT_VERSION · Desktop preview" \
+    --notes "Built from $GITHUB_SHA on main.
+
+- macOS (Apple silicon and Intel) — unzip MDT.app. This preview is ad-hoc signed and has not been notarized by Apple.
+- Windows x64 — run the unsigned EXE installer.
+- Linux x86_64 — mark the AppImage executable before running it, or install the .deb on Debian or Ubuntu.
+
+Keep a backup of your library. SHA256SUMS.txt contains the SHA-256 digest for each file." \
+    "${files[@]}" SHA256SUMS.txt
+fi
+
+# Exercise the same unauthenticated URLs visitors receive, including redirects.
+url="https://github.com/$GITHUB_REPOSITORY/releases/latest/download"
+mkdir -p public
+for attempt in {1..12}; do
+  echo "Verifying latest checksums (attempt $attempt)"
+  if curl -fsSL --max-time 30 "$url/SHA256SUMS.txt" -o public/SHA256SUMS.txt &&
+     cmp -s SHA256SUMS.txt public/SHA256SUMS.txt; then
+    break
+  fi
+  sleep 10
+done
+cmp SHA256SUMS.txt public/SHA256SUMS.txt
+cd public
+for file in "${files[@]}"; do
+  curl -fsSL --retry 3 --max-time 180 "$url/$file" -o "$file"
+done
+sha256sum --check --strict SHA256SUMS.txt
+echo 'current=true' >> "$GITHUB_OUTPUT"

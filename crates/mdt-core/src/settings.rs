@@ -4,11 +4,22 @@ use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{fs, path::Path};
 
-const MAX_SETTINGS: usize = 1024 * 1024;
+fn limit(name: &str) -> usize {
+    // Vibe keeps the full local conversation history, including archived chats.
+    if name == "vibe-workspace" {
+        64 * 1024 * 1024
+    } else {
+        1024 * 1024
+    }
+}
 
-fn encoded<T: Serialize + DeserializeOwned>(value: &T) -> Result<String> {
+fn encoded<T: Serialize + DeserializeOwned>(name: &str, value: &T) -> Result<String> {
     let text = toml::to_string_pretty(value)?;
-    ensure!(text.len() <= MAX_SETTINGS, "TOML settings exceed 1 MiB");
+    ensure!(
+        text.len() <= limit(name),
+        "TOML settings exceed {} MiB",
+        limit(name) / (1024 * 1024)
+    );
     // Never replace authoritative settings with a lossy format conversion.
     let decoded: T = toml::from_str(&text)?;
     ensure!(
@@ -29,7 +40,7 @@ pub fn load<T: Serialize + DeserializeOwned>(
     let legacy = checked_path(root, Path::new(&format!("{name}.json")))?;
     let backup = checked_path(root, Path::new(&format!("{name}.json.migrated")))?;
     if path.try_exists()? {
-        let raw = String::from_utf8(read_bounded(&path, MAX_SETTINGS)?)?;
+        let raw = String::from_utf8(read_bounded(&path, limit(name))?)?;
         let value = toml::from_str(&raw)
             .with_context(|| format!("Invalid authoritative settings: {}", path.display()))?;
         // Finish an interrupted migration only after validating the new source.
@@ -46,12 +57,12 @@ pub fn load<T: Serialize + DeserializeOwned>(
         backup.display()
     );
     let value = if legacy.try_exists()? {
-        serde_json::from_slice(&read_bounded(&legacy, MAX_SETTINGS)?)
+        serde_json::from_slice(&read_bounded(&legacy, limit(name))?)
             .with_context(|| format!("Invalid legacy settings: {}", legacy.display()))?
     } else {
         default()
     };
-    atomic_write(&path, encoded(&value)?.as_bytes(), false)?;
+    atomic_write(&path, encoded(name, &value)?.as_bytes(), false)?;
     if legacy.try_exists()? {
         fs::rename(&legacy, &backup)?;
         sync_directory(root)?;
@@ -61,5 +72,5 @@ pub fn load<T: Serialize + DeserializeOwned>(
 
 pub fn save<T: Serialize + DeserializeOwned>(root: &Path, name: &str, value: &T) -> Result<()> {
     let path = checked_path(root, Path::new(&format!("{name}.toml")))?;
-    atomic_write(&path, encoded(value)?.as_bytes(), true)
+    atomic_write(&path, encoded(name, value)?.as_bytes(), true)
 }

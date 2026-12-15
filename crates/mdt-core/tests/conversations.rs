@@ -99,6 +99,8 @@ fn thread_is_atomic_ordered_and_retryable() {
     assert!(related().contains(&repost));
     assert!(related().contains(&posts[1]));
     assert!(related().contains(&posts[2]));
+    let nested = s.conversation(&[posts[2].id.clone()], true).unwrap();
+    assert!(nested.contains(&posts[0]) && nested.contains(&posts[1]));
     assert_eq!(
         s.reactions(std::slice::from_ref(root)).unwrap()[root].replies,
         1
@@ -369,4 +371,86 @@ fn notification_filters_are_local_persistent_and_consume_muted_events() {
         .unwrap();
     assert_eq!(alice.take_alerts().unwrap().count(), 0);
     assert_eq!(alice.activity().unwrap().len(), 3);
+}
+
+#[test]
+fn model_credit_is_signed_separately_and_scoped_to_the_draft() {
+    let root = tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let ai = vec![mdt_core::AiCredit {
+        provider: "claude".into(),
+        model: Some("claude-test-2".into()),
+        chat_history: Some("Me: a walk?\nVibe: Yes".into()),
+        reported: true,
+    }];
+    let body = "Come for a walk.";
+    let post = store
+        .publish_with_ai(body.into(), None, vec![], None, &[], ai.clone())
+        .unwrap();
+    assert_eq!(post.body, body);
+    assert_eq!(post.metadata.ai, ai);
+    let feedback = mdt_core::FeedbackMetadata {
+        version: "1.0".into(),
+        area: "Desktop".into(),
+        stack_trace: Some("at loadFeed".into()),
+    };
+    let report = store
+        .publish_with_metadata(
+            "Bug".into(),
+            None,
+            vec![],
+            None,
+            &[],
+            vec![],
+            Some(feedback.clone()),
+        )
+        .unwrap();
+    let saved = Document::from_markdown(&report.to_markdown().unwrap()).unwrap();
+    assert_eq!(saved.body, "Bug");
+    assert_eq!(saved.metadata.feedback, Some(feedback));
+    let mut tampered = saved;
+    tampered.metadata.feedback = None;
+    assert!(tampered.verify().is_err());
+    assert_eq!(
+        Document::from_markdown(&post.to_markdown().unwrap()).unwrap(),
+        post
+    );
+    let peer_dir = tempdir().unwrap();
+    let peer = Store::open(peer_dir.path()).unwrap();
+    peer.receive_public(&post).unwrap();
+    assert_eq!(peer.get(&post.id).unwrap().unwrap(), post);
+    let mut fake = post.clone();
+    fake.metadata.ai.clear();
+    assert!(fake.verify().is_err());
+    let plain = store.publish("Human".into(), None).unwrap();
+    assert!(
+        serde_json::to_value(&plain.metadata)
+            .unwrap()
+            .get("ai")
+            .is_none()
+    );
+    let parts = vec![body.into(), "Second".into()];
+    let chain = store
+        .publish_chain_with_ai(
+            parts.clone(),
+            Some(plain.id.clone()),
+            vec![],
+            "key",
+            ai.clone(),
+        )
+        .unwrap();
+    assert_eq!(chain[0].metadata.ai, ai);
+    assert!(chain[1].metadata.ai.is_empty());
+    assert!(
+        store
+            .publish_chain(parts, Some(plain.id), vec![], "key")
+            .is_err()
+    );
+    let mut invalid = ai;
+    invalid[0].model = Some("/Users/private/models".into());
+    assert!(
+        store
+            .publish_with_ai(body.into(), None, vec![], None, &[], invalid)
+            .is_err()
+    );
 }

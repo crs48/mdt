@@ -1,11 +1,8 @@
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 use mdt_api::{Host, Request};
-use mdt_core::{
-    Store,
-    catalog::{Catalog, Query},
-};
-use mdt_social::Social;
+use mdt_core::catalog::{Catalog, Query};
+use mdt_social::{Social, credentials::open_profile};
 use serde_json::{Value, json};
 use std::{
     io::Read,
@@ -78,6 +75,12 @@ enum Command {
         literal: bool,
         #[arg(long = "to", value_enum)]
         destinations: Vec<Provider>,
+    },
+    /// Export a standalone personal website project, using saved settings or a JSON file.
+    Site {
+        directory: PathBuf,
+        #[arg(long)]
+        config: Option<PathBuf>,
     },
     /// Locate a retained signed post by content ID.
     Path { id: String },
@@ -410,7 +413,7 @@ impl Provider {
     }
 }
 fn host(root: &Path, local_only: bool) -> Result<Arc<Host>> {
-    let store = Arc::new(Store::open(root)?);
+    let store = Arc::new(open_profile(root)?);
     let social = Arc::new(Social::open(
         store.clone(),
         Arc::new(|progress| {
@@ -501,7 +504,7 @@ async fn run(cli: Cli) -> Result<()> {
             command: Some(LibraryCommand::Init { path, name }),
         } => {
             let root = absolute(path.clone())?;
-            let store = Store::open(&root)?;
+            let store = open_profile(&root)?;
             if let Some(name) = name {
                 store.set_setting("name", name)?;
             }
@@ -926,6 +929,14 @@ async fn run(cli: Cli) -> Result<()> {
                 SubstackCommand::Disconnect => Request::SubstackDisconnect,
             };
             return request(&root, input, true, false).await;
+        }
+        Command::Site { directory, config } => {
+            let store = open_profile(&root)?;
+            let settings = match config {
+                Some(path) => serde_json::from_str(&read_input(&path, 1024 * 1024)?)?,
+                None => store.site_settings()?,
+            };
+            return data(mdt_api::website::export(&store, &settings, &directory)?);
         }
         Command::Ticket => return request(&root, Request::Ticket, false, true).await,
         Command::Sync {

@@ -42,6 +42,9 @@ fn toml_migration_preserves_model_configuration_chat_and_generated_code() {
         chats: vec![],
         code: "<script>\nconst x = '\"\"\"';\n</script>\r\n世界".into(),
         messages: vec![Message {
+            local: false,
+            preview: None,
+            attribution: None,
             role: "user".into(),
             content: "Show my **posts**\n+++\n---\n".into(),
         }],
@@ -216,15 +219,46 @@ fn conversations_survive_restart_and_reject_duplicate_ids() {
     let mut old: Workspace = serde_json::from_str(r#"{"messages":[],"code":""}"#).unwrap();
     for id in ["one", "two"] {
         old.chats.push(Conversation {
+            archived: id == "two",
+            updated_at: 123,
             location: String::new(),
             id: id.into(),
             name: format!("Chat {id}"),
             code: String::new(),
             messages: vec![Message {
+                local: false,
+                preview: None,
+                attribution: None,
                 role: "user".into(),
                 content: id.into(),
             }],
         });
+    }
+    old.chats[0].messages.push(Message {
+        local: false,
+        preview: None,
+        role: "assistant".into(),
+        content: "A draft".into(),
+        attribution: Some(mdt_vibe::runtime::Attribution {
+            provider: "claude".into(),
+            model: Some("model-version".into()),
+            reported: true,
+        }),
+    });
+    old.chats[1].messages = vec![
+        Message {
+            local: true,
+            preview: Some("review".into()),
+            role: "assistant".into(),
+            content: "a".repeat(10000),
+            attribution: None
+        };
+        110
+    ];
+    for index in 2..30 {
+        let mut extra = old.chats[0].clone();
+        extra.id = index.to_string();
+        old.chats.push(extra);
     }
     vibe.save_workspace(old.clone()).unwrap();
     old.chats[1].id = "one".into();
@@ -236,6 +270,15 @@ fn conversations_survive_restart_and_reject_duplicate_ids() {
         .unwrap()
         .workspace
         .chats;
+    assert_eq!(chats.len(), 30);
+    assert!(chats[1].archived);
+    assert_eq!(chats[1].updated_at, 123);
+    assert_eq!(chats[1].messages.len(), 110);
+    assert!(chats[1].messages[0].local);
+    assert_eq!(chats[1].messages[0].preview.as_deref(), Some("review"));
     assert_eq!(chats[1].name, "Chat two");
     assert_eq!(chats[0].messages[0].content, "one");
+    let saved = chats[0].messages[1].attribution.as_ref().unwrap();
+    assert!(saved.reported);
+    assert_eq!(saved.model.as_deref(), Some("model-version"));
 }

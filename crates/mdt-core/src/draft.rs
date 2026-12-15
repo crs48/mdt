@@ -259,11 +259,15 @@ impl Store {
         let raw = std::fs::read_to_string(&path)?;
         let (mut header, _) =
             crate::frontmatter::parse::<Header>(&raw)?.context("Missing draft header")?;
-        header.parents = vec![post.id];
+        header.parents = vec![post.id.clone()];
         header.reply_to = post.metadata.reply_to;
         let parent = path.parent().unwrap();
         let media = library::create_directories(parent, Path::new("media"))?;
         for attachment in &post.metadata.attachments {
+            ensure!(
+                self.media_available_for(&post.id, attachment)?,
+                "Attachment unavailable"
+            );
             crate::portable::copy_verified(
                 &self.blobs().path(&attachment.hash)?,
                 &media.join(&attachment.hash),

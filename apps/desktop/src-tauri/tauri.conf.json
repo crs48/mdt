@@ -9,5 +9,5 @@
     }
   },
   "plugins": { "deep-link": { "desktop": { "schemes": ["mdt"] } } },
-  "bundle": { "iOS": { "template": "apps/desktop/src-tauri/ios-project.yml" }, "active": true, "targets": "all", "shortDescription": "Signed Markdown, shared peer to peer", "category": "SocialNetworking", "icon": ["icons/icon.png"] }
+  "bundle": { "iOS": { "template": "apps/desktop/src-tauri/ios-project.yml" }, "active": true, "targets": "all", "shortDescription": "Signed Markdown, shared peer to peer", "category": "SocialNetworking", "publisher": "MDT", "icon": ["icons/icon.png", "icons/icon.ico"], "linux": { "appimage": { "bundleMediaFramework": true }, "deb": { "depends": ["xdg-utils"] } } }
 }

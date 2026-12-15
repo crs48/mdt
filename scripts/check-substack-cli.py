@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise Substack CLI/RPC import and file recovery without accounts or network access."""
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -20,6 +21,7 @@ def call(profile, *args, stdin=None):
 with tempfile.TemporaryDirectory(prefix='mdt-substack-cli-') as directory:
     root = Path(directory)
     profile = root / 'profile'
+    os.environ['MDT_EPHEMERAL_PROFILE'] = str(profile)
     archive = root / 'export.zip'
     with zipfile.ZipFile(archive, 'w') as bundle:
         bundle.writestr('posts.csv', 'post_id,post_date,is_published,title,subtitle\n123.article,2025-01-01T00:00:00Z,true,Portable history,A long article\n')

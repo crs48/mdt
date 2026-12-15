@@ -44,6 +44,42 @@ const signedHeader = z
               .strict(),
           )
           .max(32),
+        ai: z
+          .array(
+            z
+              .object({
+                provider: z.enum(["local", "claude", "codex", "unknown"]),
+                model: z
+                  .string()
+                  .max(160)
+                  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:+/-]*$/)
+                  .refine(
+                    (value) =>
+                      !value.includes("..") &&
+                      !/^(users|home|tmp|private|var)\//i.test(value),
+                  )
+                  .optional(),
+                reported: z.boolean(),
+                chat_history: z.string().optional(),
+              })
+              .strict()
+              .refine((credit) => !credit.reported || !!credit.model),
+          )
+          .min(1)
+          .max(8)
+          .optional(),
+        feedback: z
+          .object({
+            version: z
+              .string()
+              .refine((value) => encoder.encode(value).length <= 64),
+            area: z
+              .string()
+              .refine((value) => encoder.encode(value).length <= 128),
+            stack_trace: z.string().optional(),
+          })
+          .strict()
+          .optional(),
         revision: z
           .object({ root: id, parents: z.array(id).min(1).max(8) })
           .strict()
@@ -57,7 +93,7 @@ const signedHeader = z
   })
   .strict();
 
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   return `{${Object.keys(value)
@@ -101,6 +137,11 @@ export async function verify(post: Post) {
     throw new Error("Metadata differs from the signed header");
   const byteLength = (text: string) => encoder.encode(text).length;
   if (
+    (metadata.ai?.reduce(
+      (total, credit) => total + byteLength(credit.chat_history ?? ""),
+      0,
+    ) ?? 0) >
+      12 * 1024 ||
     !metadata.name.trim() ||
     byteLength(metadata.name) > 80 ||
     /[\0\n\r]/.test(metadata.name) ||
@@ -132,6 +173,8 @@ export async function verify(post: Post) {
     (metadata.format === "mdt.withdrawal.v2") !== Boolean(withdrawal) ||
     (withdrawal &&
       (withdrawal.root === post.id ||
+        metadata.ai ||
+        metadata.feedback ||
         metadata.revision ||
         metadata.source ||
         metadata.reply_to ||
@@ -159,23 +202,26 @@ export async function verify(post: Post) {
   ).join("");
   if (actual !== post.id)
     throw new Error("File bytes do not match the document ID");
+  const payload = encoder.encode(
+    `MDT signed file v1\0+++\n${post.header}+++\n${post.body}`,
+  );
+  await verifyBytes(metadata.author, post.signature, payload);
+}
+
+export async function verifyBytes(
+  author: string,
+  signature: string,
+  payload: Uint8Array<ArrayBuffer>,
+) {
   const key = await crypto.subtle.importKey(
     "raw",
-    fromHex(metadata.author),
+    fromHex(author),
     { name: "Ed25519" },
     false,
     ["verify"],
   );
-  const payload = encoder.encode(
-    `MDT signed file v1\0+++\n${post.header}+++\n${post.body}`,
-  );
   if (
-    !(await crypto.subtle.verify(
-      "Ed25519",
-      key,
-      fromHex(post.signature),
-      payload,
-    ))
+    !(await crypto.subtle.verify("Ed25519", key, fromHex(signature), payload))
   )
     throw new Error("This post’s author signature is invalid");
 }

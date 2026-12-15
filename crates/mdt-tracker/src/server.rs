@@ -97,6 +97,10 @@ impl Server {
             !self.config.data.join("recovering").exists(),
             "Interrupted recovery; run mdt-tracker replay before serving"
         );
+        ensure!(
+            !self.database(Backend::pending_publications).await?,
+            "Unfinished publication; run mdt-tracker replay before serving"
+        );
         if self.config.content
             && self.database(|db| db.document_count()).await? == 0
             && self.archive.has_receipts().await?
@@ -121,7 +125,7 @@ impl Server {
         })
         .await??;
         let mut records = self.archive.receipts();
-        let mut count = 0;
+        let (mut posts, mut notices, mut post_bytes) = (0i64, 0i64, 0i64);
         while let Some(meta) = records.try_next().await? {
             let key = meta.location.as_ref();
             let id = key
@@ -129,25 +133,33 @@ impl Server {
                 .and_then(|s| s.strip_suffix(".json"))
                 .context("Unexpected archive receipt key")?;
             let receipt = self.archive.receipt(id).await?;
+            // Bound the in-progress projection even when every notice arrives
+            // first. At most one notice per ordinary slot can earn a credit.
+            let post = &receipt.publication.post;
+            if post.is_withdrawal() {
+                notices += 1;
+            } else {
+                posts += 1;
+                post_bytes += serde_json::to_vec(post)?.len() as i64;
+            }
+            self.config
+                .limits
+                .check_usage(posts.max(notices), post_bytes)?;
             let state = self.clone();
-            tokio::task::spawn_blocking(move || match &state.registry {
-                Backend::Postgres(db) => db.restore_document(&receipt.publication.post),
-                Backend::Sqlite(db) => db.cache_document(&receipt.publication.post),
+            tokio::task::spawn_blocking(move || {
+                state
+                    .registry
+                    .project_document(&receipt.publication.post, true, || Ok(()))
             })
             .await??;
-            count += 1;
         }
         let state = self.clone();
-        tokio::task::spawn_blocking(move || {
-            if let Backend::Postgres(db) = &state.registry {
-                db.set_ready(true)?;
-            }
-            Ok::<_, anyhow::Error>(())
-        })
-        .await??;
+        // Receipt listing order is arbitrary. Check the final net usage only
+        // after matching every withdrawal to any retained author/root pair.
+        tokio::task::spawn_blocking(move || state.registry.finish_replay()).await??;
         std::fs::remove_file(marker)?;
         std::fs::File::open(&self.config.data)?.sync_all()?;
-        Ok(count)
+        Ok(posts as u64 + notices as u64)
     }
     // Bound the blocking queue as well as the database lock. Cancellation keeps the
     // permit with the actual job, so timed-out clients cannot accumulate hidden work.
@@ -203,7 +215,19 @@ impl<E: Into<anyhow::Error>> From<E> for Error {
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let message = self.0.to_string();
-        let status = if message.contains("recovery") || message.contains("unavailable") {
+        let status = if matches!(
+            self.0.downcast_ref::<object_store::Error>(),
+            Some(object_store::Error::NotFound { .. })
+        ) {
+            StatusCode::NOT_FOUND
+        } else if message.contains("recovery")
+            || message.contains("unavailable")
+            || self.0.is::<std::io::Error>()
+            || self.0.is::<object_store::Error>()
+            || self.0.is::<rusqlite::Error>()
+            || self.0.is::<r2d2_postgres::postgres::Error>()
+            || self.0.is::<r2d2::Error>()
+        {
             StatusCode::SERVICE_UNAVAILABLE
         } else if message.contains("not found") {
             StatusCode::NOT_FOUND
@@ -212,7 +236,9 @@ impl IntoResponse for Error {
         } else {
             StatusCode::BAD_REQUEST
         };
-        (status, Json(json!({"error":{"message":message}}))).into_response()
+        // Backend errors can contain filesystem paths or object-store URLs.
+        let public = status.canonical_reason().unwrap_or("Request failed");
+        (status, Json(json!({"error":{"message":public}}))).into_response()
     }
 }
 type Result<T> = std::result::Result<Json<T>, Error>;
@@ -241,7 +267,7 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .layer(DefaultBodyLimit::max(600*1024))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
-        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://open.spotify.com https://platform.twitter.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
+        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://open.spotify.com https://platform.twitter.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
         .layer(axum::middleware::from_fn_with_state(state.clone(), observe))
         .with_state(state)
 }
@@ -339,10 +365,14 @@ async fn cache_post(
         .spawn(async move {
             let _permit = permit;
             let post = value.post.clone();
-            storage.archive.accept(value).await?;
+            let archive = storage.archive.clone();
+            let runtime = tokio::runtime::Handle::current();
             storage
                 .database(move |db| {
-                    db.cache_document(&post)?;
+                    // Run on the bounded blocking worker. Reserve capacity first,
+                    // then persist the receipt under the writer lock before SQL
+                    // commit so recovery cannot race an in-flight acceptance.
+                    db.project_document(&post, false, || runtime.block_on(archive.accept(value)))?;
                     Ok(post.id)
                 })
                 .await
@@ -378,14 +408,7 @@ async fn upload_media(
         .try_acquire()
         .map_err(|_| anyhow::anyhow!("Tracker upload capacity reached"))?;
     let media_hash = hash.clone();
-    let attachment = state.database(move |db| db.media(&media_hash)).await?;
-    if !state.archive.is_remote() && state.blobs.available(&attachment) {
-        state
-            .archive
-            .put_media(&attachment, &state.blobs.path(&hash)?)
-            .await?;
-        return Ok(Json(json!({"stored":true,"hash":hash})));
-    }
+    let bound = state.database(move |db| db.media(&media_hash)).await?;
     let temp = state.blobs.temporary()?;
     let mut file = tokio::fs::File::from_std(temp.as_file().try_clone()?);
     let mut body = request.into_body();
@@ -394,7 +417,7 @@ async fn upload_media(
         while let Some(frame) = body.frame().await {
             if let Ok(bytes) = frame?.into_data() {
                 received += bytes.len() as u64;
-                ensure!(received <= attachment.size, "Media exceeds signed size");
+                ensure!(received <= bound.size, "Media exceeds signed size");
                 file.write_all(&bytes).await?;
             }
         }
@@ -403,10 +426,11 @@ async fn upload_media(
     })
     .await
     .context("Media upload timed out")??;
-    (received == attachment.size)
-        .then_some(())
-        .context("Incomplete media upload")?;
     drop(file);
+    let media_hash = hash.clone();
+    let attachment = state
+        .database(move |db| db.media_exact(&media_hash, received, ""))
+        .await?;
     let storage = state.clone();
     if state.archive.is_remote() {
         // Remote archives do not accumulate permanent media in a replica's scratch disk.
@@ -427,8 +451,6 @@ async fn read_media(
     State(state): State<Arc<Server>>,
     Path(hash): Path<String>,
 ) -> std::result::Result<Response, Error> {
-    let media_hash = hash.clone();
-    let attachment = state.database(move |db| db.media(&media_hash)).await?;
     state
         .config
         .media
@@ -439,42 +461,40 @@ async fn read_media(
         .clone()
         .try_acquire_owned()
         .context("Tracker media is busy")?;
-    let body = if state.archive.is_remote() || !state.blobs.available(&attachment) {
-        let bytes = state.archive.media(&attachment).await?;
-        // Recheck shared suppression after potentially slow object-store access.
-        let hash = hash.clone();
-        state.database(move |db| db.media(&hash)).await?;
-        Body::from_stream(futures_util::stream::unfold(
-            (Some(bytes), permit),
-            |(bytes, permit)| async move {
-                bytes.map(|bytes| (Ok::<_, std::io::Error>(bytes), (None, permit)))
-            },
-        ))
-    } else {
-        let file = tokio::fs::File::open(state.blobs.path(&hash)?).await?;
-        Body::from_stream(tokio_util::io::ReaderStream::new(file))
-    };
-    let safe_inline = matches!(
-        attachment.mime.as_str(),
-        "image/jpeg" | "image/png" | "image/webp" | "image/gif" | "video/mp4"
-    );
+    let media_hash = hash.clone();
+    let bound = state.database(move |db| db.media(&media_hash)).await?;
+    // Local files follow the same digest and suppression checks as S3. Hold
+    // the permit through body delivery so slow clients cannot pin extra buffers.
+    let bytes = state.archive.media(&bound).await?;
+    let size = bytes.len() as u64;
+    let detected = mdt_core::preview_mime(&bytes);
+    let claim = state
+        .database(move |db| db.media_exact(&hash, size, detected.unwrap_or("")))
+        .await?;
+    let inline = detected.filter(|mime| *mime == claim.mime);
+    let body = Body::from_stream(futures_util::stream::unfold(
+        (Some(bytes), permit),
+        |(bytes, permit)| async move {
+            bytes.map(|bytes| (Ok::<_, std::io::Error>(bytes), (None, permit)))
+        },
+    ));
     let mut response = Response::new(body);
     let headers = response.headers_mut();
     headers.insert(
         axum::http::header::CONTENT_TYPE,
-        HeaderValue::from_str(if safe_inline {
-            &attachment.mime
-        } else {
-            "application/octet-stream"
-        })?,
+        HeaderValue::from_static(inline.unwrap_or("application/octet-stream")),
     );
     headers.insert(
         axum::http::header::CONTENT_DISPOSITION,
-        HeaderValue::from_static(if safe_inline { "inline" } else { "attachment" }),
+        HeaderValue::from_static(if inline.is_some() {
+            "inline"
+        } else {
+            "attachment"
+        }),
     );
     headers.insert(
         axum::http::header::CONTENT_LENGTH,
-        HeaderValue::from_str(&attachment.size.to_string())?,
+        HeaderValue::from_str(&size.to_string())?,
     );
     headers.insert(
         axum::http::header::CACHE_CONTROL,

@@ -27,6 +27,7 @@ mod circle_identity;
 pub use circle_identity::CircleIdentity;
 mod files;
 pub mod onboarding;
+pub mod website;
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
@@ -291,6 +292,8 @@ pub struct Host {
     import_wake: Arc<tokio::sync::Notify>,
 }
 pub struct PublishInput {
+    pub feedback: Option<mdt_core::FeedbackMetadata>,
+    pub ai: Vec<mdt_core::AiCredit>,
     pub circle_id: Option<String>,
     pub body: String,
     pub reply_to: Option<String>,
@@ -809,6 +812,8 @@ impl Host {
                 .await??;
                 let mut result = self
                     .publish(PublishInput {
+                        ai: vec![],
+                        feedback: None,
                         body,
                         circle_id,
                         reply_to,
@@ -884,12 +889,16 @@ impl Host {
         let mut source = "local";
         let mut post = Catalog::open(self.store.root())?.document(id, false)?;
         let mut peer_selection = None;
-        if post.as_ref().is_none_or(|post| {
-            post.metadata
-                .attachments
-                .iter()
-                .any(|item| !self.store.blobs().available(item))
-        }) {
+        let mut needs_peer = post.is_none();
+        if let Some(local) = &post {
+            for attachment in &local.metadata.attachments {
+                if !self.store.public_media_available(attachment)? {
+                    needs_peer = true;
+                    break;
+                }
+            }
+        }
+        if needs_peer {
             let node = self.node().await?;
             let tickets: Vec<_> = client
                 .providers(id)
@@ -929,11 +938,11 @@ impl Host {
             "Post is withdrawn; use an explicit local archival read"
         );
         let mut pending = Vec::new();
-        for attachment in &post.metadata.attachments {
-            if !self.store.blobs().available(attachment)
-                && let Err(error) = client.download_media(self.store.blobs(), attachment).await
-            {
-                pending.push(json!({"hash":attachment.hash,"detail":error.to_string()}));
+        if needs_peer {
+            for attachment in &post.metadata.attachments {
+                if let Err(error) = client.download_media(&self.store, attachment).await {
+                    pending.push(json!({"hash":attachment.hash,"detail":error.to_string()}));
+                }
             }
         }
         Ok(
@@ -943,6 +952,8 @@ impl Host {
 
     pub async fn publish(&self, input: PublishInput) -> Result<Value> {
         let PublishInput {
+            feedback,
+            ai,
             body,
             circle_id,
             reply_to,
@@ -952,6 +963,12 @@ impl Host {
             destinations,
         } = input;
         let mut payload = json!({"body":body,"reply_to":reply_to,"attachments":attachments,"resolve_mentions":resolve_mentions,"destinations":destinations});
+        if feedback.is_some() {
+            payload["feedback"] = json!(&feedback);
+        }
+        if !ai.is_empty() {
+            payload["ai"] = json!(&ai);
+        }
         if let Some(id) = &circle_id {
             payload["circle_id"] = json!(id);
         }
@@ -984,7 +1001,7 @@ impl Host {
         self.check_circle_post(&body, reply_to.as_deref()).await?;
         let store = self.store.clone();
         let post = tokio::task::spawn_blocking(move || {
-            store.publish_once_to(
+            store.publish_with_metadata(
                 body,
                 reply_to,
                 attachments,
@@ -992,6 +1009,8 @@ impl Host {
                     .as_deref()
                     .map(|key| (key, fingerprint.as_str())),
                 &plans,
+                ai,
+                feedback,
             )
         })
         .await??;

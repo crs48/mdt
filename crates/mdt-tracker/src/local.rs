@@ -514,13 +514,7 @@ impl Discovery {
                 .cache_post(&PublicPost::create(store.identity(), post.clone())?)
                 .await?;
             for attachment in &post.metadata.attachments {
-                ensure!(
-                    store.blobs().available(attachment),
-                    "A public post's media is missing locally; restore it to finish caching"
-                );
-                client
-                    .upload_media(attachment, &store.blobs().path(&attachment.hash)?)
-                    .await?;
+                client.upload_media(store, attachment).await?;
             }
             self.db()?.write(|db| {
                 db.execute("INSERT OR IGNORE INTO cached_posts VALUES(?)", [&post.id])?;

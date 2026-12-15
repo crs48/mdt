@@ -1,3 +1,4 @@
+import type { Attribution } from "./vibe-client";
 import { readAudience } from "./audience";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
@@ -13,7 +14,7 @@ export type Card = {
   image?: string;
 };
 export type Format = { name: string; style: string };
-export type Choices = { layout?: Format; links?: string[] };
+export type Choices = { ai?: Attribution[]; layout?: Format; links?: string[] };
 export type Credits = { authors: string[]; lines: number[][] };
 function readCredits(c: Credits | undefined) {
   if (

@@ -48,11 +48,8 @@ export function restoreLocation(s?: string): Location | undefined {
     return;
   }
 }
-export function searchInstruction(previous?: string) {
-  return (
-    "For requests to find or filter posts in the loaded feed, start your answer with a fenced mdt-search block containing one plain text query line. Optional operators: has:image, has:audio, has:video, has:link, has:file, has:media, is:reply, is:like, is:quote, is:repost, from:oneword, via:platform. Remaining words form one literal phrase. Combine by spaces. Use * alone to clear. Do not claim counts. Otherwise omit the search block. " +
-    (previous ? "Current query: " + previous : "")
-  );
+export function searchInstruction() {
+  return "For requests to find or filter posts in the loaded feed, start your answer with a fenced mdt-search block containing one plain text query line. Optional operators: has:image, has:audio, has:video, has:link, has:file, has:media, is:reply, is:like, is:quote, is:repost, from:oneword, via:platform. Remaining words form one literal phrase. Combine by spaces. Use * alone to clear. Do not claim counts. Otherwise omit the search block.";
 }
 export function queryFrom(answer: string) {
   const q = answer
@@ -76,6 +73,6 @@ export function instantQuery(q: string) {
 }
 export function visibleAnswer(answer: string) {
   return answer
-    .replace(/```mdt-(?:search|feed)\s*[\s\S]*?(?:```|$)/gi, "")
+    .replace(/```mdt-(?:search|feed|ui)\s*[\s\S]*?(?:```|$)/gi, "")
     .trim();
 }

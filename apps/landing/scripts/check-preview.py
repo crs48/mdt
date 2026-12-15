@@ -1,4 +1,4 @@
-"""Check the same Apple silicon ZIP that Pages will publish."""
+"""Check the universal Mac ZIP before publication."""
 
 import json
 import os
@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -29,7 +30,7 @@ def check_endpoint(endpoint, method):
 
 def smoke_test(binary, profile):
     endpoint = profile / "agent-endpoint.json"
-    process = subprocess.Popen([binary], env={**os.environ, "MDT_PROFILE": str(profile)})
+    process = subprocess.Popen([binary], env={**os.environ, "MDT_PROFILE": str(profile), "MDT_EPHEMERAL_PROFILE": str(profile)})
     try:
         for _ in range(300):
             if process.poll() is not None:
@@ -52,17 +53,15 @@ def smoke_test(binary, profile):
 
 
 def main():
-    landing = Path(__file__).resolve().parents[1]
-    manifest = json.loads((landing / "src/data/download.json").read_text())
-    if not manifest["available"]:
-        return
-    archive = landing / "public/downloads" / manifest["filename"]
+    archive = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp) / "package"
         subprocess.run(["ditto", "-x", "-k", archive, root], check=True)
         app = root / "MDT.app"
         subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        if info["CFBundleShortVersionString"] != os.environ["MDT_VERSION"]:
+            raise RuntimeError("Wrong macOS app version")
         if not any("mdt" in item.get("CFBundleURLSchemes", [])
                    for item in info.get("CFBundleURLTypes", [])):
             raise RuntimeError("The preview does not register MDT invitations")
@@ -70,7 +69,7 @@ def main():
             if not info.get(key):
                 raise RuntimeError(f"Missing {key}")
         binary = app / "Contents/MacOS/mdt-app"
-        subprocess.run(["lipo", binary, "-verify_arch", "arm64"], check=True)
+        subprocess.run(["lipo", binary, "-verify_arch", "arm64", "x86_64"], check=True)
         smoke_test(binary, Path(temp) / "profile")
 
 

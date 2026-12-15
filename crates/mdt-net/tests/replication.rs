@@ -501,3 +501,38 @@ async fn replication_preserves_exact_sealed_file_bytes() {
     receiving.close().await;
     serving.close().await;
 }
+
+#[tokio::test]
+async fn a_replica_requires_a_complete_public_transfer_before_serving_matching_local_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let author = Arc::new(Store::open(&dir.path().join("author")).unwrap());
+    let replica = Arc::new(Store::open(&dir.path().join("replica")).unwrap());
+    let reader = Arc::new(Store::open(&dir.path().join("reader")).unwrap());
+    let file = dir.path().join("local.txt");
+    std::fs::write(&file, b"Synthetic file").unwrap();
+    let attachment = author.blobs().import(&file).unwrap();
+    let post = author
+        .publish_with_attachments("Post".into(), None, vec![attachment.clone()])
+        .unwrap();
+    replica.blobs().import(&file).unwrap();
+    replica.receive_public(&post).unwrap();
+
+    let source = Node::start(author, true).await.unwrap();
+    let relay = Node::start(replica.clone(), true).await.unwrap();
+    let client = Node::start(reader.clone(), true).await.unwrap();
+    let relay_ticket = relay.ticket().unwrap();
+    let (found, files) = client.fetch(&relay_ticket, &post.id).await.unwrap();
+    assert_eq!(found, post);
+    assert_eq!(files, 0);
+    assert!(!reader.blobs().available(&attachment));
+
+    let result = relay.sync(&source.ticket().unwrap()).await.unwrap();
+    assert_eq!((result.received, result.media_received), (0, 1));
+    assert!(replica.public_media_available(&attachment).unwrap());
+    source.close().await;
+    let found = client.fetch_from(&[relay_ticket], &post.id).await.unwrap();
+    assert_eq!(found.media_received, 1);
+    assert!(reader.open_public_media(&attachment.hash).is_ok());
+    relay.close().await;
+    client.close().await;
+}

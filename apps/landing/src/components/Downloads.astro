@@ -1,0 +1,122 @@
+---
+import files from '../data/downloads.json';
+
+interface Props { heading?: string }
+const { heading = 'Download MDT.' } = Astro.props;
+const release = 'https://github.com/crs48/mdt/releases/latest';
+const systems = [
+  { id: 'mac', name: 'macOS', detail: 'Apple silicon and Intel', format: 'ZIP' },
+  { id: 'windows', name: 'Windows', detail: 'Intel and AMD · x64', format: 'EXE' },
+  { id: 'linux', name: 'Linux', detail: 'Intel and AMD · x86_64', format: 'AppImage' },
+] as const;
+---
+<section id="download" aria-labelledby="download-heading">
+  <p class="eyebrow">Desktop preview</p>
+  <h2 id="download-heading" class="section-heading">{heading}</h2>
+  <p class="invitation">Start with a post, a shared draft, or a call.</p>
+
+  <ul>
+    {systems.map(({ id, name, detail, format }) => (
+      <li data-platform={id}>
+        <div class="system">
+          <h3>{name}</h3>
+          <span class="recommendation" hidden>Recommended</span>
+          <p>{detail}</p>
+        </div>
+        <div class="formats">
+          <a data-installer href={`${release}/download/${files[id]}`} aria-label={`Download MDT for ${name} (${format})`}>
+            {format} <span aria-hidden="true">↓</span>
+          </a>
+          {id === 'linux' && (
+            <a href={`${release}/download/${files.deb}`} aria-label="Download MDT for Debian or Ubuntu (.deb)">
+              .deb <span aria-hidden="true">↓</span>
+            </a>
+          )}
+        </div>
+      </li>
+    ))}
+  </ul>
+
+  <p class="notes">Keep a backup of your library while MDT is in development. The Mac app hasn’t been notarized by Apple and the Windows installer is unsigned.</p>
+  <div class="verification">
+    <a href={release}>Release notes ↗</a>
+    <a href={`${release}/download/SHA256SUMS.txt`}>SHA-256 checksums ↓</a>
+  </div>
+</section>
+
+<script>
+  import { desktopPlatform } from '../lib/platform';
+  const platform = desktopPlatform(navigator);
+  if (platform) {
+    const selected = document.querySelector(`[data-platform="${platform}"]`)!;
+    selected.classList.add('recommended');
+    selected.querySelector<HTMLElement>('.recommendation')!.hidden = false;
+    const installer = selected.querySelector<HTMLAnchorElement>('[data-installer]')!;
+    const system = selected.querySelector('h3')!.textContent;
+    document.querySelectorAll<HTMLAnchorElement>('[data-download-link]').forEach(link => {
+      link.href = installer.href;
+      link.querySelector('span')!.textContent = `Download for ${system}`;
+    });
+  }
+</script>
+
+<style>
+  section {
+    --highlight: var(--accent, #b3b7fa);
+    max-width: 960px;
+    margin: clamp(90px, 10vw, 148px) auto;
+    text-align: center;
+    color: var(--muted-foreground);
+  }
+  .eyebrow { text-transform: uppercase; }
+  h2, h3 { color: var(--foreground); }
+  h2 { margin-top: 16px; }
+  .invitation { margin-top: 14px; font-size: clamp(16px, 1.25vw, 19px); text-wrap: balance; }
+  ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 36px auto 26px; }
+  li {
+    padding: clamp(18px, 2vw, 26px);
+    text-align: left;
+    border: 1px solid var(--border);
+    background: var(--muted);
+    border-radius: 15px;
+  }
+  li.recommended { border-color: #9095df; background: linear-gradient(125deg, #8b8eff1f, transparent), var(--muted); }
+  .system { display: flex; align-items: center; gap: 0 6px; flex-wrap: wrap; }
+  h3 { font-size: 21px; font-weight: 550; letter-spacing: -.04em; }
+  .system p { width: 100%; margin-top: 4px; font-size: 13px; }
+  .recommendation { margin-left: auto; color: var(--highlight); font-size: 12px; font-weight: 500; }
+  .formats { display: flex; gap: 8px; margin-top: 28px; }
+  .formats a {
+    flex: 1 0 auto;
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 10px;
+    color: var(--foreground);
+    font-size: 14px;
+    font-weight: 540;
+    background: #ffffff09;
+    border: 1px solid #ffffff20;
+    border-radius: 9px;
+    transition: background .16s;
+  }
+  .formats a:hover { background: #ffffff17; }
+  .recommended [data-installer] { background: var(--foreground); color: var(--background); }
+  .recommended [data-installer]:hover { background: #dadbff; }
+  .notes, .verification { font-size: 13px; line-height: 1.6; text-wrap: balance; }
+  .notes { max-width: 560px; margin: auto; }
+  .verification { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 22px; margin-top: 10px; }
+  .verification a { color: #dadbf2; text-underline-offset: 4px; text-decoration: underline #626378; padding-block: 6px; }
+  .verification a:hover { color: white; text-decoration-color: white; }
+  @media (max-width: 800px) {
+    ul { max-width: 460px; grid-template-columns: 1fr; margin-block: 28px 22px; gap: 10px; }
+    li { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .system { flex: 1 1 185px; }
+    .formats { flex: 1 1 192px; margin-top: 0; }
+    .formats a { padding-inline: 9px; gap: 6px; }
+    h3 { font-size: 18px; }
+    .recommendation { font-size: 11px; }
+  }
+</style>

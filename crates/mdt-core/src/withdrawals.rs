@@ -57,12 +57,9 @@ impl Store {
         } else {
             Document::create_withdrawal(self.identity(), &name, root, reason)?
         };
-        Self::insert(&tx, &withdrawal, public)?;
+        Self::insert(&tx, &withdrawal)?;
         if public {
-            tx.execute(
-                "INSERT OR IGNORE INTO outbox VALUES(?,'mdt','available',NULL)",
-                [&withdrawal.id],
-            )?;
+            self.publish_local(&tx, &withdrawal)?;
         }
         self.finish(tx)?;
         Ok((withdrawal, replayed))

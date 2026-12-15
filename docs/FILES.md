@@ -102,8 +102,7 @@ PROFILE/
 ├── vibe-config.toml              # Authoritative local AI configuration, when present
 ├── vibe-workspace.toml           # Authoritative AI workspace, when present
 ├── *.json.migrated               # Original settings retained after TOML migration
-├── author.key                    # Private signing identity (bootstrap key on a paired device)
-├── linked-author.key             # Private account signing identity on a paired device
+├── author.keychain               # Public keys and native credential references
 └── transport.key                 # Private transport identity, when created
 ```
 
@@ -178,7 +177,7 @@ flowchart LR
 
 ## Editable settings and migration
 
-Opening the upgraded app/profile migrates `social.json` to `social.toml`. Opening Vibe migrates `vibe-config.json` and `vibe-workspace.json` to TOML. Each conversion checks that every typed value round-trips unchanged, flushes the new file atomically, then archives the original as `*.json.migrated`. Migration does not contact providers, change credentials, or publish anything. New profiles create TOML settings directly. The files are private and bounded to 1 MiB each.
+Opening the upgraded app/profile migrates `social.json` to `social.toml`. Opening Vibe migrates `vibe-config.json` and `vibe-workspace.json` to TOML. Each conversion checks that every typed value round-trips unchanged, flushes the new file atomically, then archives the original as `*.json.migrated`. Migration does not contact providers, change credentials, or publish anything. New profiles create TOML settings directly. These files are private. The Vibe workspace allows 64 MiB for active and archived history. Other settings have a 1 MiB limit each.
 
 Once present, TOML is authoritative. A malformed file fails explicitly rather than loading stale JSON. A missing TOML file with a migration backup also fails; restore the desired data explicitly. Keep backups private: they may contain social connections, import cursors, or AI conversations. OAuth secrets stay in the OS credential store.
 
@@ -207,7 +206,7 @@ The journal records public visibility, publication order, follows, blocks, name/
 
 Rebuild retains publication request IDs and delivery receipts even when a post file is missing. Retrying that request fails until the file is restored; it never signs another copy. Restart changes interrupted pre-send delivery attempts to `failed` and interrupted sends to `uncertain`. Rebuilding never initiates provider sends. A new peer-sync epoch prevents stale cursors from skipping entries after reconstruction.
 
-Back up `library/` **and `.mdt/`**, drafts/outbox work, and the authoritative TOML configuration files listed above (JSON settings until migrated). Keep `author.key`, `linked-author.key` (when present) and `transport.key` securely with a complete private profile backup if you intend to retain the same identities. SQLite databases and their WAL/SHM companions are optional caches after migration. Adjacent media can rebuild `blobs/`; if an attachment is missing from every retained post directory, a blob-pool copy or another peer is still needed. Copying only signed files preserves content, not signing authority, publication permission, private preferences or crosspost history.
+Back up `library/` **and `.mdt/`**, drafts/outbox work, and the authoritative TOML configuration files listed above (JSON settings until migrated). Keep `author.keychain` and `transport.key` securely with the profile. Restoring signing authority also requires the matching OS credentials or another trusted signing device. Protect older backups containing raw `author.key` or `linked-author.key` seeds. See [signing key recovery](SIGNING_KEYS.md). SQLite databases and their WAL/SHM companions are optional caches after migration. Adjacent media can rebuild `blobs/`; if an attachment is missing from every retained post directory, a blob-pool copy or another peer is still needed. Copying only signed files preserves content, not signing authority, publication permission, private preferences or crosspost history.
 
 OAuth grants, refresh tokens and some provider signing material remain in the OS credential store. A filesystem backup retains their account references, not those secrets; restoring on another device may require signing in again. This does not make SQLite authoritative. `agent-endpoint.json`, locks and temporary files are runtime state and must not be treated as transferable credentials.
 

@@ -6,6 +6,9 @@
   "license": "MIT",
   "packageManager": "pnpm@10.34.5",
   "engines": { "node": ">=24" },
+  "pnpm": {
+    "overrides": { "css-what@<8.1.0": "^8.1.0" }
+  },
   "scripts": {
     "dev": "astro dev --host 127.0.0.1",
     "check": "astro check",
