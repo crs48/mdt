@@ -59,3 +59,10 @@ archive at tracker.mdt.sh.
 
 See [community subscriptions](https://github.com/crs48/mdt/blob/release/mdt-tracker/docs/TRACKER.md#community-trackers)
 and [witness operation and recovery](https://github.com/crs48/mdt/blob/release/mdt-tracker/docs/WITNESSES.md).
+
+The one-click deployment downloads a versioned Linux AMD64 package from
+the MDT repository on first start. The template checks its pinned SHA-256,
+caches the package on the volume and rechecks it on every start. Railway
+supplies the port automatically. Leave the public route on port 8080 for
+the template. The direct Dockerfile instructions above use a separate
+explicit port.
