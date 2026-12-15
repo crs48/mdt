@@ -1,7 +1,7 @@
 //! A bounded shared projection. Writes serialize under one advisory transaction
 //! lock to preserve quotas and ancestry; this is not a partitioned global index.
 use crate::{
-    limits::Limits,
+    limits::{self, Limits, RootUsage},
     protocol::{AccountQuery, Announcement, Binding, Match, SearchPage},
 };
 use anyhow::{Context, Result, ensure};
@@ -56,6 +56,7 @@ impl Postgres {
         let mut tx = db.transaction()?;
         lock(&mut tx)?;
         tx.batch_execute(include_str!("postgres.sql"))?;
+        tx.batch_execute(include_str!("admission.sql"))?;
         ensure!(
             tx.query_one("SELECT max(version) FROM tracker_schema", &[])?
                 .get::<_, i32>(0)
@@ -346,14 +347,46 @@ impl Postgres {
             .collect()
     }
     pub fn cache_document(&self, post: &Document) -> Result<()> {
-        self.project_document(post, false)
+        self.project_document(post, false, || Ok(()))
     }
-    pub fn restore_document(&self, post: &Document) -> Result<()> {
-        self.project_document(post, true)
+    pub(crate) fn pending_publications(&self) -> Result<bool> {
+        let mut db = self.pool().get()?;
+        let mut tx = db.transaction()?;
+        lock(&mut tx)?;
+        Ok(tx
+            .query_one("SELECT EXISTS(SELECT 1 FROM pending_publications)", &[])?
+            .get(0))
     }
-    fn project_document(&self, post: &Document, restoring: bool) -> Result<()> {
+    pub(crate) fn finish_replay(&self) -> Result<()> {
+        let mut db = self.pool().get()?;
+        let mut tx = db.transaction()?;
+        lock(&mut tx)?;
+        let row = tx.query_one(limits::RESTORED_USAGE, &[])?;
+        self.limits.check_usage(row.get(0), row.get(1))?;
+        tx.execute("DELETE FROM pending_publications", &[])?;
+        tx.execute("UPDATE tracker_control SET ready=true", &[])?;
+        tx.commit()?;
+        Ok(())
+    }
+    fn root_usage(db: &mut impl GenericClient, post: &Document) -> Result<RootUsage> {
+        let row = db.query_one(
+            limits::ROOT_USAGE,
+            &[&post.metadata.author, &post.root_id()],
+        )?;
+        Ok(RootUsage {
+            present: row.get(0),
+            largest_notice: row.get(1),
+        })
+    }
+    pub(crate) fn project_document(
+        &self,
+        post: &Document,
+        restoring: bool,
+        archive: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         post.verify()?;
         let raw = serde_json::to_string(post)?;
+        let bytes = raw.len() as i64;
         let mut db = self.pool().get()?;
         let mut tx = db.transaction()?;
         lock(&mut tx)?;
@@ -366,12 +399,48 @@ impl Postgres {
         {
             return Ok(());
         }
-        let usage = tx.query_one("SELECT documents,bytes FROM registry_usage", &[])?;
-        ensure!(
-            usage.get::<_, i64>(0) < self.limits.documents
-                && usage.get::<_, i64>(1) + raw.len() as i64 <= self.limits.document_bytes,
-            "Public document cache capacity reached"
-        );
+        if !restoring
+            && tx
+                .query_opt(
+                    "SELECT 1 FROM pending_publications WHERE id=$1",
+                    &[&post.id],
+                )?
+                .is_none()
+        {
+            let root = Self::root_usage(&mut tx, post)?;
+            let row = tx.query_one(
+                limits::ADMISSION_USAGE,
+                &[&post.metadata.author, &post.root_id()],
+            )?;
+            let usage = (row.get(0), row.get(1), row.get(2));
+            let charge = self
+                .limits
+                .charge(usage, &root, post.is_withdrawal(), bytes)?;
+            tx.execute(
+                "INSERT INTO pending_publications VALUES($1,$2,$3,$4)",
+                &[&post.id, &post.metadata.author, &post.root_id(), &charge],
+            )?;
+            tx.commit()?;
+            // A replica may have completed this ID or started recovery between transactions.
+            tx = db.transaction()?;
+            lock(&mut tx)?;
+            serving(&mut tx)?;
+            if tx
+                .query_opt("SELECT 1 FROM documents WHERE id=$1", &[&post.id])?
+                .is_some()
+            {
+                return Ok(());
+            }
+            ensure!(
+                tx.query_opt(
+                    "SELECT 1 FROM pending_publications WHERE id=$1",
+                    &[&post.id]
+                )?
+                .is_some(),
+                "Tracker recovery interrupted admission"
+            );
+        }
+        let root = Self::root_usage(&mut tx, post)?;
         tx.execute(
             "INSERT INTO documents VALUES($1,$2,$3,$4,$5,to_tsvector('simple',$6))",
             &[
@@ -379,13 +448,13 @@ impl Postgres {
                 &post.metadata.author,
                 &(post.metadata.created_at as i64),
                 &raw,
-                &(raw.len() as i64),
+                &bytes,
                 &post.body,
             ],
         )?;
         tx.execute(
             "UPDATE registry_usage SET documents=documents+1,bytes=bytes+$1",
-            &[&(raw.len() as i64)],
+            &[&bytes],
         )?;
         index(&mut tx, post)?;
         // Retain bodies, but remove withdrawn content from the full-text projection.
@@ -406,6 +475,12 @@ impl Postgres {
                 &[&a.hash, &serde_json::to_string(a)?],
             )?;
         }
+        let (records, credit) = root.credit(post.is_withdrawal(), bytes);
+        if credit > 0 {
+            tx.execute(limits::CREDIT, &[&records, &credit])?;
+        }
+        tx.execute("DELETE FROM pending_publications WHERE id=$1", &[&post.id])?;
+        archive()?;
         tx.commit()?;
         Ok(())
     }

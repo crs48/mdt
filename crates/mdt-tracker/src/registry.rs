@@ -1,4 +1,7 @@
-use crate::protocol::{AccountQuery, Announcement, Binding, Match};
+use crate::{
+    limits::{self, RootUsage},
+    protocol::{AccountQuery, Announcement, Binding, Match},
+};
 use anyhow::{Context, Result, ensure};
 use mdt_core::circle_mail::{Envelope, MailItem, PAGE, ReadInbox, inbox};
 use mdt_core::document::valid_id;
@@ -92,6 +95,7 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
             db.execute_batch("INSERT INTO registry_usage SELECT 1,(SELECT count(*) FROM presence),(SELECT count(*) FROM providers),(SELECT count(*) FROM bindings),(SELECT count(*) FROM documents),(SELECT coalesce(sum(bytes),0) FROM documents),0;
                 INSERT INTO provider_usage SELECT author,count(*) FROM providers GROUP BY author;")?;
         }
+        db.execute_batch(include_str!("admission.sql"))?;
         db.execute_batch("COMMIT;")?;
         Ok(Self {
             connection: Mutex::new(db),
@@ -325,10 +329,55 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
             .collect()
     }
     pub fn cache_document(&self, post: &mdt_core::Document) -> Result<()> {
-        post.verify()?;
-        let raw = serde_json::to_string(post)?;
+        self.project_document(post, false, || Ok(()))
+    }
+
+    fn root_usage(db: &Connection, post: &mdt_core::Document) -> Result<RootUsage> {
+        Ok(db.query_row(
+            limits::ROOT_USAGE,
+            params![post.metadata.author, post.root_id()],
+            |row| {
+                Ok(RootUsage {
+                    present: row.get(0)?,
+                    largest_notice: row.get(1)?,
+                })
+            },
+        )?)
+    }
+
+    #[cfg(feature = "server")]
+    pub(crate) fn pending_publications(&self) -> Result<bool> {
+        Ok(self.db()?.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pending_publications)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    #[cfg(feature = "server")]
+    pub(crate) fn finish_replay(&self) -> Result<()> {
         let mut db = self.db()?;
         let tx = db.transaction()?;
+        let (records, bytes) = tx.query_row(limits::RESTORED_USAGE, [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        self.limits.check_usage(records, bytes)?;
+        tx.execute("DELETE FROM pending_publications", [])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub(crate) fn project_document(
+        &self,
+        post: &mdt_core::Document,
+        restoring: bool,
+        archive: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        post.verify()?;
+        let raw = serde_json::to_string(post)?;
+        let bytes = raw.len() as i64;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM documents WHERE id=?)",
             [&post.id],
@@ -337,14 +386,30 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
         if exists {
             return Ok(());
         }
-        let (count, bytes): (i64, i64) =
-            tx.query_row("SELECT documents,bytes FROM registry_usage", [], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })?;
-        ensure!(
-            count < self.limits.documents && bytes + raw.len() as i64 <= self.limits.document_bytes,
-            "Public document cache capacity reached"
-        );
+        let root = Self::root_usage(&tx, post)?;
+        let pending: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pending_publications WHERE id=?)",
+            [&post.id],
+            |r| r.get(0),
+        )?;
+        let tx = if !restoring && !pending {
+            let usage = tx.query_row(
+                limits::ADMISSION_USAGE,
+                params![post.metadata.author, post.root_id()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            let charge = self
+                .limits
+                .charge(usage, &root, post.is_withdrawal(), bytes)?;
+            tx.execute(
+                "INSERT INTO pending_publications VALUES(?,?,?,?)",
+                params![post.id, post.metadata.author, post.root_id(), charge],
+            )?;
+            tx.commit()?;
+            db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?
+        } else {
+            tx
+        };
         tx.execute(
             "INSERT INTO documents VALUES(?,?,?,?,?)",
             params![
@@ -352,7 +417,7 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
                 post.metadata.author,
                 post.metadata.created_at as i64,
                 raw,
-                raw.len() as i64
+                bytes
             ],
         )?;
         mdt_core::revisions::index(&tx, post)?;
@@ -374,6 +439,12 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
                 params![attachment.hash, serde_json::to_string(attachment)?],
             )?;
         }
+        let (records, credit) = root.credit(post.is_withdrawal(), bytes);
+        if credit > 0 {
+            tx.execute(limits::CREDIT, params![records, credit])?;
+        }
+        tx.execute("DELETE FROM pending_publications WHERE id=?", [&post.id])?;
+        archive()?;
         tx.commit()?;
         Ok(())
     }

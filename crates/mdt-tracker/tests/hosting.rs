@@ -8,6 +8,150 @@ use mdt_tracker::{
     server::{Server, router},
 };
 
+async fn serve(state: &std::sync::Arc<Server>) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let app = router(state.clone(), state.config.data.join("web"));
+    (
+        origin,
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }),
+    )
+}
+
+async fn publish(origin: &str, key: &Identity, post: &Document) -> reqwest::StatusCode {
+    reqwest::Client::new()
+        .post(format!("{origin}/v1/posts"))
+        .json(&PublicPost::create(key, post.clone()).unwrap())
+        .send()
+        .await
+        .unwrap()
+        .status()
+}
+
+async fn race_last_slot(origins: [&str; 2], archive: &Archive) -> (Identity, Document) {
+    let key = Identity::generate();
+    let [a, b] =
+        ["First", "Other"].map(|s| Document::create(&key, "Test", s.into(), None, None).unwrap());
+    let (left, right) = tokio::join!(publish(origins[0], &key, &a), publish(origins[1], &key, &b));
+    let (winner, loser) = match (left.as_u16(), right.as_u16()) {
+        (200, 429) => (a, b),
+        (429, 200) => (b, a),
+        statuses => panic!("Expected one successful admission, got {statuses:?}"),
+    };
+    assert!(archive.receipt(&loser.id).await.is_err());
+    assert_eq!(
+        archive.receipt(&winner.id).await.unwrap().publication.post,
+        winner
+    );
+    assert_eq!(publish(origins[1], &key, &winner).await, 200);
+    (key, loser)
+}
+
+#[tokio::test]
+async fn full_cache_reserves_one_withdrawal_per_author_root_and_replays() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = Archive::local(&root.path().join("archive")).unwrap();
+    let mut config = Config::at(&root.path().join("tracker"));
+    config.limits.documents = 1;
+    let state = Server::configured(config.clone(), None, archive.clone()).unwrap();
+    let (origin, task) = serve(&state).await;
+    let (key, loser) = race_last_slot([&origin, &origin], &archive).await;
+    assert!(
+        !root
+            .path()
+            .join("archive")
+            .join(Archive::document_key(&loser))
+            .exists()
+    );
+    let winner = state
+        .registry
+        .search(Default::default())
+        .unwrap()
+        .posts
+        .pop()
+        .unwrap();
+    let stranger = Identity::generate();
+    let fake = Document::create_withdrawal(&stranger, "Other", &winner.id, String::new()).unwrap();
+    let unknown = Document::create_withdrawal(&key, "Test", &loser.id, String::new()).unwrap();
+    let withdrawal =
+        Document::create_withdrawal(&key, "Test", &winner.id, "Withdraw".into()).unwrap();
+    let extra = Document::create_withdrawal(&key, "Test", &winner.id, "Again".into()).unwrap();
+    assert_eq!(publish(&origin, &stranger, &fake).await, 429);
+    assert_eq!(publish(&origin, &key, &unknown).await, 429);
+    assert_eq!(publish(&origin, &key, &withdrawal).await, 200);
+    assert_eq!(publish(&origin, &key, &withdrawal).await, 200);
+    assert_eq!(publish(&origin, &key, &extra).await, 429);
+    assert!(state.registry.document(&winner.id).is_err());
+    task.abort();
+    config.data = root.path().join("restored");
+    let restored = Server::configured(config, None, archive).unwrap();
+    assert_eq!(restored.replay().await.unwrap(), 2);
+    assert!(restored.registry.document(&winner.id).is_err());
+    assert!(restored.registry.document(&withdrawal.id).is_ok());
+    assert!(restored.registry.cache_document(&loser).is_err());
+}
+
+#[tokio::test]
+async fn archive_failure_leaves_an_invisible_reservation_until_retry_or_replay() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = Archive::local(&root.path().join("archive")).unwrap();
+    let key = Identity::generate();
+    let [post, other] =
+        ["First", "Other"].map(|s| Document::create(&key, "Test", s.into(), None, None).unwrap());
+    let mut config = Config::at(&root.path().join("tracker"));
+    config.limits.documents = 1;
+    let state = Server::configured(config, None, archive.clone()).unwrap();
+    let (origin, task) = serve(&state).await;
+    let blocker = root.path().join("archive/receipts");
+    std::fs::write(&blocker, "unavailable").unwrap();
+    assert!(!publish(&origin, &key, &post).await.is_success());
+    assert!(state.registry.document(&post.id).is_err());
+    assert_eq!(publish(&origin, &key, &other).await, 429);
+    assert!(
+        state
+            .startup()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("replay")
+    );
+    std::fs::remove_file(blocker).unwrap();
+    assert_eq!(state.replay().await.unwrap(), 0);
+    state.startup().await.unwrap();
+    assert_eq!(publish(&origin, &key, &other).await, 200);
+    assert!(archive.receipt(&post.id).await.is_err());
+    task.abort();
+}
+
+#[tokio::test]
+async fn byte_limit_precedes_durable_acceptance_and_survives_replay() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = Archive::local(&root.path().join("archive")).unwrap();
+    let key = Identity::generate();
+    let post = Document::create(&key, "Test", "At quota".into(), None, None).unwrap();
+    let large = Document::create(&key, "Test", "Over quota".repeat(100), None, None).unwrap();
+    let withdrawal =
+        Document::create_withdrawal(&key, "Test", &post.id, "Withdraw".into()).unwrap();
+    let mut config = Config::at(&root.path().join("tracker"));
+    config.limits.document_bytes = serde_json::to_vec(&post).unwrap().len() as i64;
+    let state = Server::configured(config.clone(), None, archive.clone()).unwrap();
+    let (origin, task) = serve(&state).await;
+    assert_eq!(publish(&origin, &key, &large).await, 429);
+    assert!(!archive.has_receipts().await.unwrap());
+    assert!(!root.path().join("archive/records").exists());
+    assert_eq!(publish(&origin, &key, &post).await, 200);
+    assert_eq!(publish(&origin, &key, &withdrawal).await, 200);
+    task.abort();
+    config.data = root.path().join("restored");
+    let restored = Server::configured(config.clone(), None, archive.clone()).unwrap();
+    assert_eq!(restored.replay().await.unwrap(), 2);
+    config.limits.document_bytes -= 1;
+    config.data = root.path().join("small");
+    let too_small = Server::configured(config, None, archive).unwrap();
+    assert!(too_small.replay().await.is_err());
+    assert!(too_small.startup().await.is_err());
+}
+
 #[tokio::test]
 async fn archive_rebuild_verifies_publication_and_keeps_withdrawals_suppressed() {
     let root = tempfile::tempdir().unwrap();
@@ -141,7 +285,8 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     .expect("Test archive did not become ready within 30 seconds");
     let mut servers = Vec::new();
     for name in ["a", "b"] {
-        let config = Config::at(&root.path().join(name));
+        let mut config = Config::at(&root.path().join(name));
+        config.limits.documents = 4;
         let url = url.clone();
         let archive = archive.clone();
         servers.push(
@@ -255,6 +400,7 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
             .status(),
         200
     );
+    race_last_slot([&urls[0], &urls[1]], &archive).await;
     let (withdrawal, _) = store.withdraw(&post.id, String::new()).unwrap();
     assert_eq!(
         http.post(format!("{}/v1/posts", urls[1]))
@@ -388,14 +534,15 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     })
     .await
     .unwrap();
-    let config = Config::at(&root.path().join("restored"));
+    let mut config = Config::at(&root.path().join("restored"));
+    config.limits.documents = 4;
     let restored = tokio::task::spawn_blocking(move || {
         Server::configured(config, Some(&url), archive).unwrap()
     })
     .await
     .unwrap();
     assert!(restored.startup().await.is_err());
-    assert!(restored.replay().await.unwrap() >= 3);
+    assert_eq!(restored.replay().await.unwrap(), 5);
     restored.startup().await.unwrap();
     let post_id = post.id;
     let revision_id = revision.id;

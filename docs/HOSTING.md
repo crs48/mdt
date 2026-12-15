@@ -13,7 +13,8 @@ flowchart TB
   People[Phones / desktops / agents] --> HTTP[Tracker HTTP API]
   HTTP --> Directory[Expiring presence and public profile bindings]
   HTTP --> Verify[Verify signature and public authorization]
-  Verify --> Records[Private MDT files and publication receipts]
+  Verify --> Reserve[Reserve a record and bytes in SQL]
+  Reserve --> Records[Private MDT files and publication receipts]
   Records --> Index[SQLite or PostgreSQL projection]
   Index --> Gate[Withdrawal gate]
   Gate --> Public[Search / posts / media]
@@ -149,7 +150,11 @@ archive/
 
 The `.mdt` bytes remain portable signed Markdown. A receipt contains the author's original public-cache authorization and the acceptance time. These JSON receipts are tracker custody records, not the MDT document format. Verify receipts at their recorded acceptance time during recovery; new HTTP uploads still require fresh author authorization. A bare MDT file in the archive never authorizes public publication. The archive must be private, including retained withdrawals and media. Object keys derive from signed metadata.
 
-Records are written before receipts; receipts are written before the index transaction and HTTP success. Files without receipts are uncommitted. A crash or rejected projection can leave a valid receipt without a SQL row; the acceptance may be completed by offline replay. Retrying the original upload is idempotent. There is no atomic distributed transaction between S3 and SQL and no background outbox worker in this release.
+SQLite and PostgreSQL reserve capacity by record ID before any archive write. A quota rejection creates neither a record nor a receipt. The tracker stages the projection under the database writer lock, writes the record and then its receipt, and commits the projection before HTTP success. A duplicate ID already in the projection consumes no further archive space. Slow archive writes can delay other writers.
+
+The archive and SQL cannot commit atomically. If publication is interrupted, its durable reservation keeps the slot charged. Retry the same record with current author authorization or stop all replicas and run `mdt-tracker replay` before restarting. Replay verifies receipts, checks the final quotas, and releases incomplete reservations only after success. Files without receipts remain uncommitted. Back up the private archive before removing any orphaned records.
+
+Each retained author and root pair has room for one additional signed withdrawal even at the ordinary document or byte limit. Allow up to one extra protocol-sized record per ordinary record when budgeting storage. Before the matching post or revision arrives, notices consume ordinary capacity. Extra notices also consume ordinary capacity. When there are several, the largest notice for that pair receives the allowance so that replay yields the same byte usage in any order. The deployment write rate still applies.
 
 For a personal backup, stop the tracker and copy the **entire** data volume to a separate backup destination, then start it again. Include archive, blobs and SQLite (plus WAL if copying an unclean stop). Backups contain retained withdrawn content and should remain private. A stopped-volume tar example:
 
