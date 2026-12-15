@@ -266,8 +266,12 @@ function RenderContent({
   full: boolean;
 }) {
   const { id, body, files, first } = value;
-  const media = Object.fromEntries(
-    files.map(({ hash }) => [hash, tools.media[id + "/" + hash]]),
+  const media = useMemo(
+    () =>
+      Object.fromEntries(
+        files.map(({ hash }) => [hash, tools.media[id + "/" + hash]]),
+      ),
+    [files, tools.media, id],
   );
   const visible = collapsed
     ? first

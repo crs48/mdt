@@ -1025,6 +1025,10 @@ export function App({
     [localFiles],
   );
 
+  const postMedia = useMemo(
+    () => ({ ...social.context.media, ...data?.media }),
+    [social.context.media, data?.media],
+  );
   const tools: Tools = {
     groupName: audienceName,
     counts: social.counts,
@@ -1035,7 +1039,7 @@ export function App({
     share: social.setShare,
     like: (p) => react(p, "like"),
     busy: busy || social.busy,
-    media: { ...social.context.media, ...data?.media },
+    media: postMedia,
     save: (id, a) => void action(() => saveMedia(id, a)),
   };
   const refresh = useCallback(

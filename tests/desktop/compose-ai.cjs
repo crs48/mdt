@@ -129,6 +129,8 @@ workspace(async (_, p) => {
   const previewBadge = p.locator(
     ".composer .preview .preview-byline .ai-badge",
   );
+  // The asynchronous Markdown preview can change the byline's position.
+  await p.locator(".composer .preview .markdown").first().waitFor();
   await previewBadge.hover();
   await p.getByRole("tooltip").filter({ hasText: "claude-test-2" }).waitFor();
   assert.doesNotMatch(
