@@ -1,0 +1,55 @@
+export type Attachment = {
+  hash: string;
+  name: string;
+  mime: string;
+  size: number;
+};
+export type Post = {
+  id: string;
+  signature: string;
+  body: string;
+  metadata: {
+    format: string;
+    author: string;
+    name: string;
+    created_at: number;
+    nonce: string;
+    reply_to: string | null;
+    attachments: Attachment[];
+    revision?: { root: string; parents: string[] };
+    withdrawal?: { root: string; scope: "post" };
+    source: {
+      platform: string;
+      account: string;
+      post_id: string;
+      url: string;
+      created_at: string;
+    } | null;
+  };
+};
+export type Cursor = { created_at: number; id: string };
+export type Circle = {
+  id: string;
+  label: string;
+  owner: string;
+  handle: string;
+  admin: boolean;
+  pending: boolean;
+  members: { author: string; name: string }[];
+};
+export type Snapshot = {
+  circles: Circle[];
+  mobile: boolean;
+  name: string;
+  author: string;
+  draft: string;
+  feed: { posts: Post[]; next: Cursor | null };
+  contacts: { author: string; name: string }[];
+  deliveries: {
+    post_id: string;
+    destination: string;
+    status: string;
+    detail: string | null;
+  }[];
+  media: Record<string, string>;
+};

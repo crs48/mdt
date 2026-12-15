@@ -1,0 +1,536 @@
+/* Live room */
+.clips .live-room .call-stage.paired {
+  min-height: 0;
+  height: clamp(290px, calc(100dvh - 285px), 78cqw);
+  gap: 10px;
+}
+.clips.take-screen .live-room .call-stage.paired {
+  height: calc(100dvh - 201px);
+}
+.clips .live-room .call-stage.spotlight {
+  display: block;
+  position: relative;
+  isolation: isolate;
+}
+.live-room .spotlight .call-feed:nth-child(2) {
+  height: 100%;
+  width: 100%;
+}
+.clips .live-room .spotlight .call-feed:first-child {
+  position: absolute;
+  --edge: clamp(10px, 2cqw, 20px);
+  inset: auto var(--edge) var(--edge) auto;
+  width: clamp(130px, 23%, 250px);
+  aspect-ratio: 16/10;
+  border: 1px solid #ffffff42;
+  box-shadow: 0 5px 25px #0004;
+  z-index: 1;
+  border-radius: 16px;
+}
+.clips .live-room .spotlight .call-feed:first-child .who {
+  bottom: 7px;
+  left: 7px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.clips .live-room .call-feed.speaking {
+  box-shadow: none;
+}
+.clips .live-room .who {
+  background: #0e0e13ab;
+  border: 1px solid #ffffff24;
+  border-radius: 24px;
+}
+.clips .live-room .call-feed.speaking .who {
+  border-color: #ffdcac94;
+}
+.clips .live-room .room-bar {
+  margin: 0 0 8px;
+  min-height: 38px;
+}
+.clips .live-room .room-dock {
+  background: #242428;
+  border-radius: 32px;
+  padding: 6px;
+  gap: 5px;
+  margin: 14px auto 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  box-shadow: 0 8px 30px #08070c2a;
+}
+.clips .live-room .room-dock button:not(.cut-desk *) {
+  border-radius: 24px;
+  border-color: transparent;
+  font-size: 13px;
+}
+.clips .live-room .room-dock button[aria-label]:not(:has(.desktop-label)) {
+  width: 44px;
+  padding: 0;
+}
+.clips .live-room .room-dock button.hangup {
+  width: 58px;
+}
+.clips .call-feed .cam-off {
+  max-height: 50%;
+  width: auto;
+  max-width: 50%;
+  aspect-ratio: 1;
+}
+.clips .mobile-label {
+  display: none;
+}
+.clips .live-room .call-feed[data-concealed="true"] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.clips .live-room .room-bar .privacy {
+  margin-right: 10px;
+  gap: 6px;
+}
+/* Fixed control positions across call states. */
+.clips .live-room .room-bar span button:not(.cut-desk *) {
+  height: 44px;
+  min-width: 44px;
+}
+.clips .live-room .room-bar span {
+  gap: 4px;
+}
+.clips .live-room .room-bar time {
+  margin-right: 6px;
+}
+.clips .live-room .room-dock button:not(.cut-desk *) {
+  min-width: 44px;
+}
+.clips .live-room .room-dock button[aria-pressed="true"]:not(.cut-desk *) {
+  background: #ffcc9c1c;
+  color: #ffd6b0;
+  border-color: #ffd6b047;
+}
+.clips .live-room .room-dock .mobile-label {
+  display: none;
+}
+@container (max-width:800px) {
+  .clips .live-room .room-dock {
+    gap: 2px;
+    padding: 4px;
+    border-radius: 21px;
+  }
+  .clips .live-room .room-dock button:not(.cut-desk *) {
+    width: clamp(44px, 15cqw, 72px);
+    padding: 5px 2px;
+    gap: 4px;
+    flex-direction: column;
+    min-height: 53px;
+    border-radius: 16px;
+    font-size: 0;
+  }
+  .clips .live-room .room-dock button.hangup {
+    margin-left: 2px;
+  }
+  .clips .live-room .room-dock .mobile-label {
+    display: block;
+    font-size: 10px;
+    line-height: 1.2;
+  }
+  .clips .live-room .room-dock button:not(.cut-desk *) svg {
+    width: 19px;
+    height: 19px;
+  }
+  .clips .live-room .room-dock button:not(.cut-desk *) svg.red-dot {
+    width: 13px;
+    height: 19px;
+  }
+  .clips .live-room .room-dock .desktop-label,
+  .clips .live-room .privacy {
+    display: none;
+  }
+  .clips .live-room .room-bar span {
+    font-size: 12px;
+  }
+  .clips .live-room .room-bar .on-air {
+    padding-inline: 7px;
+  }
+  .clips .live-room .call-stage.paired {
+    height: max(220px, calc(100dvh - 279px - env(safe-area-inset-bottom)));
+  }
+}
+@container (max-width:320px) {
+  .clips .live-room .room-dock button:not(.cut-desk *) {
+    width: 44px;
+  }
+  .clips .live-room .room-bar span {
+    gap: 0;
+  }
+  .clips .live-room .room-bar .on-air {
+    padding: 3px;
+  }
+}
+
+.clips .live-room .room-dock button:has(.desktop-label):not(.cut-desk *) {
+  width: auto;
+}
+.clips .live-room .call-journal {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: clamp(290px, calc(100dvh - 285px), 78cqw);
+  padding: 0;
+  overflow: hidden;
+}
+.clips .live-room .call-journal h3 {
+  margin: 0;
+  padding: 6px 8px 6px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.clips .call-journal h3 button:not(.cut-desk *) {
+  margin-left: auto;
+  min-width: 44px;
+  border: 0;
+  background: none;
+}
+.clips .live-room .journal-lines {
+  padding: 16px;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  flex: 1;
+}
+.clips .journal-lines [data-speaker] b {
+  color: #f9cbac;
+  font-size: 12px;
+}
+.clips .journal-lines [data-speaker="host"] b {
+  color: #bdbbff;
+}
+.clips .journal-lines p {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 4px 0 20px;
+}
+.clips .journal-lines time {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+@container (max-width:800px) {
+  .clips .live-room .call-layout.with-notes {
+    gap: 8px;
+    grid-template-rows: minmax(116px, 1fr) clamp(118px, 26dvh, 260px) auto;
+    min-height: 0;
+    height: calc(100dvh - 202px - env(safe-area-inset-bottom));
+  }
+  .clips .live-room .with-notes .room-body {
+    display: contents;
+  }
+  .clips .live-room .with-notes .call-stage.paired {
+    grid-row: 1;
+    height: 100%;
+    min-height: 0;
+  }
+  .clips .live-room .with-notes .call-journal {
+    grid-row: 2;
+    height: auto;
+  }
+  .clips .live-room .with-notes .room-dock {
+    grid-row: 3;
+    margin: 0 auto;
+  }
+  .clips .live-room .call-journal h3 {
+    font-size: 13px;
+    padding-block: 0;
+  }
+  .clips .live-room .journal-lines {
+    padding: 10px 14px;
+  }
+  .clips .live-room .journal-lines p {
+    margin: 0 0 10px;
+    font-size: 13px;
+  }
+
+  .clips .live-room .room-dock button:has(.desktop-label):not(.cut-desk *) {
+    width: clamp(44px, 15cqw, 72px);
+  }
+  .clips .live-room .room-bar span.privacy {
+    display: none;
+  }
+  .clips .live-room .spotlight .call-feed:first-child {
+    width: 24%;
+    aspect-ratio: 1;
+  }
+  .clips .live-room .spotlight .call-feed:first-child .who {
+    display: none;
+  }
+}
+
+.clips .live-room .spotlight .call-feed:first-child[data-corner^="top"] {
+  top: var(--edge);
+  bottom: auto;
+}
+.clips .live-room .spotlight .call-feed:first-child[data-corner$="left"] {
+  left: var(--edge);
+  right: auto;
+}
+.clips .live-room .spotlight .call-feed button.move-self:not(.cut-desk *),
+.clips .live-room .spotlight .call-feed button.move-self:enabled:hover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  transform: none;
+  background: none;
+  border: none;
+}
+.clips .live-room .move-self:focus-visible {
+  outline-offset: -4px;
+}
+.clips .save-feedback {
+  position: absolute;
+  top: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  white-space: nowrap;
+  background: #17171bed;
+  color: #ffe2c7;
+  font-variant-numeric: tabular-nums;
+  border-radius: 40px;
+  font-size: 12px;
+  box-shadow: 0 2px 10px #0003;
+}
+.clips .live-room .room-bar span:first-child {
+  gap: 7px;
+}
+@container (max-width:580px) {
+  .clips
+    .live-room
+    .spotlight
+    .call-feed:first-child:not([data-corner^="bottom"]) {
+    top: var(--edge);
+    bottom: auto;
+  }
+  .clips .live-room .room-bar span {
+    gap: 0;
+  }
+  .clips .live-room .room-bar span:first-child {
+    gap: 4px;
+  }
+  .clips .live-room .room-bar span:first-child i {
+    display: none;
+  }
+  .clips .live-room .room-bar .on-air {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .clips .live-room .room-bar span button:not(.cut-desk *) {
+    width: 44px;
+  }
+  .clips .live-room .room-bar span:first-child time {
+    margin: 0;
+  }
+  .clips .save-feedback {
+    top: auto;
+    bottom: 12px;
+    left: auto;
+    right: 12px;
+    transform: none;
+  }
+  .clips .live-room .room-dock button:not(.cut-desk *) {
+    flex-shrink: 1;
+  }
+}
+
+.clips .live-room .room-bar .on-air {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.clips .live-room .on-air::before {
+  content: "";
+  background: #ff8e85;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.clips .live-room .room-bar:has(.on-air) i {
+  display: none;
+}
+.clips .live-room .room-bar .on-air time {
+  margin: 0;
+}
+.clips .hidden-hint {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  background: #17171bd9;
+  color: #fff;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.clips .live-room .who {
+  max-width: 55%;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.clips .live-room .room-body {
+  position: relative;
+}
+.clips .live-room .ask-room {
+  position: absolute;
+  z-index: 4;
+  bottom: 79px;
+  left: 50%;
+  width: min(94%, 590px);
+  transform: translateX(-50%);
+  background: #1b1a20f7;
+  border: 1px solid #ffffff24;
+  box-shadow: 0 6px 26px #1117;
+  backdrop-filter: blur(20px);
+  padding: 14px;
+}
+.clips .live-room .ask-room p {
+  line-height: 1.5;
+}
+.clips .live-room .spotlight .call-feed button.move-self:active {
+  cursor: grabbing;
+}
+.clips
+  .live-room
+  .spotlight
+  .call-feed:first-child:has(.move-self:focus-visible) {
+  outline: 2px solid var(--sun);
+}
+.clips .live-room .call-feed .cam-off {
+  width: min(45%, 90px);
+  height: auto;
+  max-height: none;
+  font-size: clamp(24px, 5cqw, 44px);
+}
+.clips .call-journal .latest {
+  align-self: center;
+  margin-bottom: 10px;
+}
+@container (max-width:580px) {
+  .clips .live-room .room-bar span.call-elapsed {
+    display: none;
+  }
+  .clips .live-room .room-bar .on-air {
+    font-size: 11px;
+    font-weight: 550;
+    gap: 4px;
+  }
+  .clips .live-room .room-bar .on-air span {
+    font-size: 11px;
+  }
+  .clips .live-room .ask-room p {
+    flex-basis: 100%;
+  }
+  .clips .live-room .ask-room button {
+    flex: 1;
+  }
+  .clips .live-room .room-bar span button:not(.cut-desk *) {
+    padding: 0;
+  }
+  .clips .live-room .room-dock button.hangup:not(.cut-desk *) {
+    margin-left: 1px;
+  }
+  .clips .live-room .room-dock button:not(.cut-desk *) {
+    min-width: 44px;
+  }
+  .clips .live-room .room-dock button:not(.cut-desk *) .mobile-label {
+    letter-spacing: -0.04em;
+  }
+  .clips .live-room .room-dock {
+    gap: 1px;
+  }
+  .clips .live-room .call-stage.spotlight .call-feed:first-child {
+    max-height: 53%;
+    width: clamp(62px, 23%, 100px);
+    aspect-ratio: 1;
+  }
+  .clips
+    .live-room
+    .call-stage.spotlight
+    .call-feed:first-child[data-corner="bottom-left"]
+    ~ .call-feed
+    .who {
+    left: auto;
+    right: 12px;
+  }
+  .clips .live-room .with-notes .spotlight .call-feed:first-child {
+    width: clamp(52px, 20%, 80px);
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .shell main.settings > .clip-root:has(.live-room:not([hidden])) {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    background: #18181c;
+    padding: 0 12px;
+  }
+  .clips .live-room .room-bar {
+    margin-bottom: 2px;
+  }
+  .clips .live-room .room-dock {
+    margin-top: 6px;
+  }
+  .clips .live-room .call-stage.paired,
+  .clips.take-screen .live-room .call-stage.paired {
+    height: calc(100dvh - 140px);
+  }
+  .clips .live-room .call-layout.with-notes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 32%;
+    grid-template-rows: 1fr auto;
+    height: calc(100dvh - 64px);
+  }
+  .clips .live-room .with-notes .room-body {
+    display: contents;
+  }
+  .clips .live-room .with-notes .call-stage.paired {
+    height: 100%;
+  }
+  .clips .live-room .with-notes .call-journal {
+    grid-column: 2;
+    grid-row: 1;
+    height: 100%;
+  }
+  .clips .live-room .with-notes .room-dock {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .clips .live-room .spotlight .call-feed:first-child {
+    width: 19%;
+    max-height: 58%;
+  }
+}
+
+.clips .live-room .journal-lines > div:last-child p {
+  margin-bottom: 0;
+}
+.clips .live-room .journal-lines {
+  overflow-anchor: none;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.clips .live-room .call-journal {
+  position: relative;
+}
+.clips .live-room .latest {
+  position: absolute;
+  bottom: 0;
+  background: var(--panel) !important;
+}
+.clips .live-room .call-feed:first-child:has(.move-self)[style*="left:"] {
+  right: auto;
+  bottom: auto;
+}

@@ -1,16 +1,41 @@
+import { lazy, Suspense } from "react";
+const Clips = lazy(() => import("../shared/clips/Clips"));
+import { parseInvite } from "../shared/invites";
+const Join = lazy(() => import("../shared/Join"));
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Avatar, Button, Input } from "../../desktop/src/components/ui";
-import type { Post } from "../../desktop/src/types";
-import "../../desktop/src/style.css";
+import { Avatar, Button, Input } from "../shared/components/ui";
+import "../shared/style.css";
 import "katex/dist/katex.min.css";
+import "@fontsource-variable/inter";
+import "../shared/theme.css";
+import { Mark } from "../shared/Mark";
 import "./web.css";
 
-import { PostContent, hasInlineMedia } from "../../desktop/src/PostContent";
-import { verify } from "./signature";
+import { PostContent, hasInlineMedia } from "../shared/PostContent";
+import { fileBytes, verify, type WebPost } from "./signature";
+import { Directory } from "./Directory";
 
 function PublicPost({ id }: { id: string }) {
-  const [post, setPost] = useState<Post>();
+  const [verified, setVerified] = useState<{ post: WebPost; suite: string }>();
+  const [downloads, setDownloads] = useState<{ json: string; file?: string }>();
+  useEffect(() => {
+    if (!verified) return;
+    const { post } = verified;
+    const json = URL.createObjectURL(
+      new Blob([JSON.stringify(post)], { type: "application/json" }),
+    );
+    const file = post.header
+      ? URL.createObjectURL(
+          new Blob([fileBytes(post)], { type: "text/markdown;charset=utf-8" }),
+        )
+      : undefined;
+    setDownloads({ json, file });
+    return () => {
+      URL.revokeObjectURL(json);
+      if (file) URL.revokeObjectURL(file);
+    };
+  }, [verified]);
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
@@ -20,11 +45,11 @@ function PublicPost({ id }: { id: string }) {
           throw new Error(
             "This post is unavailable here. It may be withdrawn or not cached.",
           );
-        const post = (await response.json()) as Post;
+        const post = (await response.json()) as WebPost;
         if (post.id !== id)
           throw new Error("The server returned a different post");
-        await verify(post);
-        if (!controller.signal.aborted) setPost(post);
+        const suite = await verify(post);
+        if (!controller.signal.aborted) setVerified({ post, suite });
       })
       .catch((error) => {
         if (!controller.signal.aborted)
@@ -33,13 +58,15 @@ function PublicPost({ id }: { id: string }) {
     return () => controller.abort();
   }, [id]);
   if (error) return <p role="alert">{error}</p>;
-  if (!post) return <p role="status">Loading and checking signature…</p>;
+  if (!verified) return <p role="status">Loading and checking signature…</p>;
+  const { post, suite } = verified;
   return (
     <article className="public-post">
       <div className="post-heading">
         <Avatar name={post.metadata.name} />
         <div>
           <strong>{post.metadata.name}</strong>
+          <p className="small signature-suite">{suite}</p>
           <p className="small muted">
             {new Date(post.metadata.created_at * 1000).toLocaleString()}
           </p>
@@ -103,10 +130,17 @@ function PublicPost({ id }: { id: string }) {
         </p>
         <code>{post.metadata.author}</code>
         <p>
-          <a href={`/v1/posts/${post.id}`} download={`${post.id}.json`}>
+          <a href={downloads?.json} download={`${post.id}.json`}>
             Download signed JSON
           </a>
         </p>
+        {downloads?.file && (
+          <p>
+            <a href={downloads.file} download={`${post.id}.mdt`}>
+              Download signed MDT file
+            </a>
+          </p>
+        )}
       </details>
     </article>
   );
@@ -146,6 +180,7 @@ function Home() {
           </Button>
         </div>
       </form>
+      <Directory />
       <section>
         <h2>Built for people and agents.</h2>
         <p>
@@ -161,16 +196,60 @@ function Home() {
   );
 }
 function App() {
+  const [url, setUrl] = useState(location.href);
+  useEffect(() => {
+    const change = () => setUrl(location.href);
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+  const invite = parseInvite(url);
+  const native = invite && url.replace("https://", "mdt://join/");
+  useEffect(() => {
+    if (native && window.top === window.self && !document.hidden) {
+      try {
+        window.location.assign(native);
+      } catch {
+        /* Browser join stays available. */
+      }
+    }
+  }, [native]);
+  if (!invite && /^#(call|compose)=/.test(location.hash))
+    return (
+      <p role="alert">Invalid invitation. Ask the host for a fresh link.</p>
+    );
+  const handoff = native && (
+    <div className="handoff">
+      <a href={native}>Open in MDT</a> or join here in your browser
+    </div>
+  );
+  if (invite?.kind === "call")
+    return (
+      <Suspense fallback="Opening call…">
+        {handoff}
+        <Clips key={url} token={invite.token} />
+      </Suspense>
+    );
   const id = location.pathname.match(/^\/p\/([0-9a-f]{64})$/)?.[1];
   return (
     <div className="public-web">
       <header>
         <a href="/" className="public-brand">
-          MDT<span>Markdown Tweet</span>
+          <Mark /> Markdown Tweet
         </a>
         <a href="/v1/info">Network info</a>
       </header>
-      <main>{id ? <PublicPost id={id} /> : <Home />}</main>
+      <main>
+        {invite?.kind === "compose" ? (
+          <Suspense fallback="Opening draft…">
+            {handoff}
+            <Join key={url} token={invite.token} />
+          </Suspense>
+        ) : id ? (
+          <PublicPost id={id} />
+        ) : (
+          <Home />
+        )}
+      </main>
       <footer>Public posts. Portable signatures. Your data.</footer>
     </div>
   );
