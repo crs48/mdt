@@ -41,10 +41,11 @@ pnpm audit
 pnpm --dir apps/landing audit
 npm --prefix deploy/pulumi audit
 npm --prefix apps/site audit
-python3 scripts/check-rust-advisories.py
+python3 scripts/check-rust-patches.py
+cargo audit
 ```
 
-The Rust policy script requires cargo-audit. Read [the exception list](../SECURITY.md)
+The Rust policy script requires cargo-audit. Read [the dependency policy](../SECURITY.md#dependency-checks)
 and the full audit output. On an isolated Docker host, run
 `scripts/check-hosting.sh` to exercise two tracker replicas and disposable
 PostgreSQL and S3-compatible storage. This removes its Compose project afterward.

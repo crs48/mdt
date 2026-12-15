@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/mdt-algo", "crates/mdt-core", "crates/mdt-net", "crates/mdt-lab", "crates/mdt-mobile", "crates/mdt-cli", "crates/mdt-social", "crates/mdt-vibe", "crates/mdt-api", "crates/mdt-tracker", "apps/desktop/src-tauri"]
-exclude = ["vendor/n0-dns-resolver"]
+exclude = ["vendor/jose-jwk", "vendor/crypto_box", "vendor/jacquard-oauth", "vendor/jacquard-common", "vendor/n0-dns-resolver"]
 default-members = ["crates/mdt-core", "crates/mdt-net", "crates/mdt-cli"]
 resolver = "2"
 
@@ -46,3 +46,10 @@ strip = false
 # Keep the small iOS dispatch patch local until upstream ships an equivalent.
 [patch.crates-io]
 n0-dns-resolver = { path = "vendor/n0-dns-resolver" }
+
+# Remove once the upstream crates support the current RustCrypto stack.
+# See vendor/README.md for the source checksums and reviewable diff.
+jacquard-common = { path = "vendor/jacquard-common" }
+jacquard-oauth = { path = "vendor/jacquard-oauth" }
+crypto_box = { path = "vendor/crypto_box" }
+jose-jwk = { path = "vendor/jose-jwk" }
