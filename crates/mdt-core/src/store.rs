@@ -136,6 +136,7 @@ impl Store {
             .open(root.join("profile.lock"))?;
         lock.try_lock_exclusive()
             .context("This MDT profile is already open")?;
+        crate::journal::check_profile_format(root)?;
         let (keys, identity) = ProfileKeys::open(root, keychain)?;
         let mut needs_rebuild = !root.join("mdt.sqlite").exists()
             && (root.join(".mdt/state/journal/ready.json").exists()

@@ -34,8 +34,7 @@ For a separate agent library, use `mdt library init /absolute/path/to/MDT --name
 
 ## Signed documents and drafts
 
-Use a fresh profile for v5 and upgrade peers and trackers together. There is no automatic conversion of older signed posts or draft versions. The new signing key format rejects legacy seeds
-without replacing them. Keep backups of existing profiles with their original reader.
+Use a fresh profile for v5 and upgrade peers and trackers together. There is no automatic conversion of older signed posts or draft versions. The journal manifest records the post format. Opening an older profile stops before key loading, index writes or journal replay. Keep backups of existing profiles with their original reader.
 
 The authoritative `.mdt` file starts with `+++` and contains exact TOML and
 Markdown bytes. Its SHA-256 is stable across changes of proof. Single exports

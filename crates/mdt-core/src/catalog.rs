@@ -63,6 +63,7 @@ pub struct Stats {
 pub struct Catalog(Connection, PathBuf);
 impl Catalog {
     pub fn open(root: &Path) -> Result<Self> {
+        crate::journal::check_profile_format(root)?;
         let db = Connection::open_with_flags(
             root.join("mdt.sqlite"),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
