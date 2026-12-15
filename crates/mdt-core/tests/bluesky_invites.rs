@@ -30,7 +30,7 @@ fn public_ticket_requires_the_invited_repository_and_only_binds_one_key() {
     assert!(forged.verify().is_err());
     assert!(sender.bind_bluesky(ticket, C, &claim).is_err());
     let mut stolen = claim.clone();
-    stolen.author = c.identity().membership_key();
+    stolen.author = c.identity().public_key();
     assert!(sender.bind_bluesky(ticket, B, &stolen).is_err());
     let grant = sender.bind_bluesky(ticket, B, &claim).unwrap();
     drop(sender);
@@ -56,12 +56,12 @@ fn offline_and_bluesky_slots_are_shared() {
     let (_a, a) = profile();
     let (_b, b) = profile();
     a.community_found().unwrap();
-    a.community_invite(&b.identity().membership_key()).unwrap();
+    a.community_invite(&b.identity().public_key()).unwrap();
     let r = a.reserve_bluesky(A, B, "b.test").unwrap();
     assert_eq!(r.ticket.slot, 1);
     assert!(a.reserve_bluesky(A, C, "c.test").is_err());
     assert!(
-        a.community_invite(&mdt_core::Identity::generate().membership_key())
+        a.community_invite(&mdt_core::Identity::generate().public_key())
             .is_err()
     );
 }
@@ -72,11 +72,9 @@ fn published_proof_omits_unrelated_members() {
     let (_c, c) = profile();
     let (_d, d) = profile();
     a.community_found().unwrap();
-    let root = a.identity().membership_key();
+    let root = a.identity().public_key();
     for guest in [&b, &c] {
-        let invite = a
-            .community_invite(&guest.identity().membership_key())
-            .unwrap();
+        let invite = a.community_invite(&guest.identity().public_key()).unwrap();
         guest.community_accept(&invite, &root).unwrap();
         a.community_merge(guest.community_graph().unwrap().unwrap())
             .unwrap();
@@ -88,7 +86,7 @@ fn published_proof_omits_unrelated_members() {
     let grant = b
         .bind_bluesky(&ticket, C, &ticket.claim(d.identity()).unwrap())
         .unwrap();
-    assert!(!grant.contains(&c.identity().membership_key()));
+    assert!(!grant.contains(&c.identity().public_key()));
     d.accept_bluesky(&ticket, C, &grant).unwrap();
     assert_eq!(d.community_status().unwrap().members.len(), 3);
 }

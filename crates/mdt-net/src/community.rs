@@ -32,7 +32,7 @@ pub(super) async fn pull(
             return Ok(None);
         }
         if delivered {
-            local.thank_post_author(&author, Reason::Seeding)?;
+            local.community_thank(&author, Reason::Seeding)?;
         }
         let Some(graph) = local.community_graph()? else {
             return Ok(None);
@@ -55,7 +55,7 @@ pub(super) async fn pull(
         spawn_blocking(move || -> Result<()> {
             store.community_merge(serde_json::from_slice(&bytes)?)?;
             if delivered {
-                store.thank_post_author(&author, Reason::Seeding)?;
+                store.community_thank(&author, Reason::Seeding)?;
             }
             Ok(())
         })

@@ -41,7 +41,7 @@ impl Ticket {
     }
     pub fn claim(&self, identity: &Identity) -> Result<Claim> {
         self.verify()?;
-        let author = identity.membership_key();
+        let author = identity.public_key();
         let signature =
             identity.sign_membership(&bytes(&self.root, "bluesky-claim", (self.id(), &author)))?;
         Ok(Claim { author, signature })
@@ -72,7 +72,7 @@ impl Store {
         handle: &str,
     ) -> Result<Reservation> {
         self.community_update(|p, id| {
-            let me = id.membership_key();
+            let me = id.public_key();
             let members = p.graph.members();
             ensure!(members.contains(&me), "Community membership required");
             if let Some(r) = p

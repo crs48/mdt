@@ -101,7 +101,7 @@ mod tests {
         let seed = rand::random::<[u8; 32]>();
         let expected = Identity::from_seed(seed).public_key();
         let legacy = root.join("author.key");
-        fs::write(&legacy, seed)?;
+        fs::write(&legacy, [b"MDK1".as_slice(), &seed].concat())?;
         assert_eq!(open_profile(root)?.identity().public_key(), expected);
 
         let marker = fs::read(root.join("author.keychain"))?;
@@ -113,7 +113,7 @@ mod tests {
         assert!(!legacy.exists());
 
         // Resume a migration interrupted just after its record became durable.
-        fs::write(&legacy, seed)?;
+        fs::write(&legacy, [b"MDK1".as_slice(), &seed].concat())?;
         assert_eq!(open_profile(root)?.identity().public_key(), expected);
         assert!(!legacy.exists());
 

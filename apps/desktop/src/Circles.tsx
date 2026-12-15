@@ -12,12 +12,14 @@ export const circleAddress = (c: Circle) =>
 
 export function Circles({
   circles,
+  mailAddress,
   identity,
   onConnect,
   author,
   refresh,
 }: {
   circles: Circle[];
+  mailAddress: string;
   identity: Snapshot["circle_identity"];
   onConnect: () => void;
   author: string;
@@ -88,6 +90,11 @@ export function Circles({
         </span>
       </summary>
       <div className="settings-stack">
+        <Field>
+          <FieldLabel>Your invitation address</FieldLabel>
+          <Input value={mailAddress} readOnly onFocus={(e) => e.currentTarget.select()} />
+          <small>Share this public address with a circle owner to receive a private invitation.</small>
+        </Field>
         <fieldset disabled={busy}>
           {!identity ? (
             <div>
@@ -294,7 +301,7 @@ export function Circles({
               {canManage && (
                 <>
                   <Field>
-                    <FieldLabel>Member’s MDT author key</FieldLabel>
+                    <FieldLabel>Member’s invitation address or known author ID</FieldLabel>
                     <Input value={recipient} onValueChange={setRecipient} />
                   </Field>
                   <Field>
@@ -302,7 +309,7 @@ export function Circles({
                     <Input value={name} onValueChange={setName} />
                   </Field>
                   <Button
-                    disabled={!/^[a-f0-9]{64}$/.test(recipient.trim())}
+                    disabled={!/^(?:[a-f0-9]{64}|mdt-mail-v1:[A-Za-z0-9_-]{86})$/.test(recipient.trim())}
                     onClick={() => member(recipient.trim(), true)}
                   >
                     Invite member

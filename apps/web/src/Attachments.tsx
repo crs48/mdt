@@ -6,7 +6,11 @@ import { verifiedMedia } from "./verified-media";
 
 type Result = { url: string; preview: boolean } | "loading" | "failed";
 
-export function Attachments({ post }: { post: Post }) {
+export function Attachments({
+  post,
+}: {
+  post: Pick<Post, "body" | "metadata">;
+}) {
   const [results, setResults] = useState<Record<string, Result>>({});
   const requests = useRef(new Map<string, AbortController>());
   const urls = useRef(new Set<string>());

@@ -45,7 +45,7 @@ impl Ask {
         intro: &str,
     ) -> Result<Self> {
         let mut ask = Self {
-            author: id.membership_key(),
+            author: id.public_key(),
             account,
             to,
             intro: intro.trim().into(),
@@ -91,7 +91,7 @@ impl Ask {
     }
     fn row(&self, handle: Option<&str>) -> Result<Value> {
         Ok(
-            json!({"id":self.id(),"author":self.author,"post_key":Identity::membership_post_key(&self.signature)?,"handle":handle,"intro":self.intro,"expires":self.issued+LIFETIME,"to":self.to,"link":self.link()?}),
+            json!({"id":self.id(),"author":self.author,"post_key":self.author,"handle":handle,"intro":self.intro,"expires":self.issued+LIFETIME,"to":self.to,"link":self.link()?}),
         )
     }
 }
@@ -169,11 +169,10 @@ impl Social {
         }
         let listing: Listing = serde_json::from_value(v["listing"].clone())?;
         let author = listing.author.clone();
-        let post_key = listing.post_key()?;
         let did = owner.did.clone();
         let root = self.membership(move |_| listing.verify(&did)).await?;
         Ok(Some(
-            json!({"did":owner.did,"handle":owner.handle,"author":author,"post_key":post_key,"root":root}),
+            json!({"did":owner.did,"handle":owner.handle,"author":author,"post_key":author,"root":root}),
         ))
     }
     pub async fn find_sponsor(&self, handle: &str) -> Result<Value> {
@@ -184,7 +183,7 @@ impl Social {
     }
     pub async fn request_inbox(&self, enabled: Option<bool>) -> Result<Value> {
         let did = self.invite_account()?;
-        let author = self.store.identity().membership_key();
+        let author = self.store.identity().public_key();
         let open = if let Some(enabled) = enabled {
             let listing = if enabled {
                 let account = did.clone();
@@ -232,7 +231,7 @@ impl Social {
         let owner = self.http.bluesky_identity(&did).await?;
         let (mut asks, cid) = self.requests_at(&owner).await?;
         let before = asks.len();
-        let author = self.store.identity().membership_key();
+        let author = self.store.identity().public_key();
         asks.retain(|a| a.author != author || id.is_some_and(|key| key != a.id()));
         if before != asks.len() {
             self.write_record(&did, NS, "self", json!({"asks":asks}), Some(cid))
@@ -248,7 +247,7 @@ impl Social {
             .await?
             .0
             .into_iter()
-            .find(|a| a.to.is_none() && a.author == self.store.identity().membership_key())
+            .find(|a| a.to.is_none() && a.author == self.store.identity().public_key())
             .context("Create a public request first")?;
         let mut url = Url::parse("https://bsky.app/intent/compose")?;
         url.query_pairs_mut().append_pair(
@@ -288,10 +287,8 @@ impl Social {
             (self.membership(move |_| private_ask(&raw)).await?, None)
         };
         ensure!(
-            ask.author != self.store.identity().membership_key()
-                && !self
-                    .store
-                    .is_blocked(&Identity::membership_post_key(&ask.signature)?)?,
+            ask.author != self.store.identity().public_key()
+                && !self.store.is_blocked(&ask.author)?,
             "Unavailable requester"
         );
         Ok((ask, handle))
@@ -329,7 +326,7 @@ impl Social {
         let me = self.http.bluesky_identity(&did).await?;
         let mut rows = Vec::new();
         for ask in self.requests_at(&me).await?.0 {
-            if ask.author != self.store.identity().membership_key()
+            if ask.author != self.store.identity().public_key()
                 || answer.is_some_and(|id| id != ask.id())
             {
                 continue;
@@ -491,7 +488,7 @@ mod tests {
             private_ask(link.strip_prefix(PREFIX).unwrap())
                 .unwrap()
                 .author,
-            id.membership_key()
+            id.public_key()
         );
         assert!(ask.verify(None, ask.issued + LIFETIME).is_err());
         assert!(ask.verify(Some(ACCOUNT), now()).is_err());

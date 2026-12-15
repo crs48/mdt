@@ -100,29 +100,41 @@ impl Store {
         let parent = destination.parent().context("Destination has no parent")?;
         fs::create_dir_all(parent)?;
         let stage = tempfile::tempdir_in(parent)?;
-        let ids = self.connection()?.prepare("SELECT p.id FROM posts p WHERE (?1 OR NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)) AND (?1 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) ORDER BY p.id")?
-            .query_map([include_private],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = self.connection()?.prepare("SELECT p.id,m.cert FROM posts p JOIN proof_members m ON p.id=m.post_id
+            WHERE (?1 OR NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id))
+            AND (?1 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id))
+            AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) ORDER BY m.cert,m.position")?
+            .query_map([include_private],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut missing_media = 0;
-        for id in &ids {
-            let post = self.get(id)?.context("Post not found during export")?;
-            let relative = if flat {
-                PathBuf::from(format!("{id}.mdt"))
-            } else {
-                library::relative_path(&post, false)
-                    .strip_prefix("library")?
-                    .to_owned()
-            };
-            missing_media += self
-                .export(id, &stage.path().join(relative))?
-                .missing_media
-                .len();
+        for members in rows.chunk_by(|a, b| a.1 == b.1) {
+            ensure!(members.len() <= 128, "Invalid collection group");
+            let posts = members
+                .iter()
+                .map(|(id, _)| self.get(id)?.context("Post not found during export"))
+                .collect::<Result<Vec<_>>>()?;
+            let pack = (posts.len() > 1)
+                .then(|| crate::archive::export_pack(stage.path(), &posts))
+                .transpose()?;
+            for post in posts {
+                let relative = if flat {
+                    PathBuf::from(format!("{}.mdt", post.id))
+                } else {
+                    library::relative_path(&post, false)
+                        .strip_prefix("library")?
+                        .to_owned()
+                };
+                missing_media += self
+                    .export_post(&post, &stage.path().join(relative), pack.as_deref())?
+                    .missing_media
+                    .len();
+            }
         }
         // Exports never use hard links; independently editable copies cannot alter the library.
         fs::rename(stage.path(), destination)?;
         library::sync_directory(parent)?;
         Ok(ExportReport {
             path: destination.into(),
-            documents: ids.len(),
+            documents: rows.len(),
             flat,
             missing_media,
         })

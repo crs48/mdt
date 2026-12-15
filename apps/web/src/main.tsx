@@ -6,7 +6,6 @@ const Join = lazy(() => import("../../desktop/src/Join"));
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Avatar, Button, Input } from "../../desktop/src/components/ui";
-import type { Post } from "../../desktop/src/types";
 import "../../desktop/src/style.css";
 import "katex/dist/katex.min.css";
 import "@fontsource-variable/inter";
@@ -16,20 +15,30 @@ import "./web.css";
 
 import { Attachments } from "./Attachments";
 import { boundedBody } from "./verified-media";
-import { fileBytes, verify } from "./signature";
+import { fileBytes, verify, type WebPost } from "./signature";
+import { Directory } from "./Directory";
 
 function PublicPost({ id }: { id: string }) {
-  const [post, setPost] = useState<Post>();
-  const [error, setError] = useState("");
-  const [download, setDownload] = useState<string>();
+  const [verified, setVerified] = useState<{ post: WebPost; suite: string }>();
+  const [downloads, setDownloads] = useState<{ json: string; file?: string }>();
   useEffect(() => {
-    if (!post) return;
-    const url = URL.createObjectURL(
-      new Blob([fileBytes(post)], { type: "text/markdown;charset=utf-8" }),
+    if (!verified) return;
+    const { post } = verified;
+    const json = URL.createObjectURL(
+      new Blob([JSON.stringify(post)], { type: "application/json" }),
     );
-    setDownload(url);
-    return () => URL.revokeObjectURL(url);
-  }, [post]);
+    const file = post.header
+      ? URL.createObjectURL(
+          new Blob([fileBytes(post)], { type: "text/markdown;charset=utf-8" }),
+        )
+      : undefined;
+    setDownloads({ json, file });
+    return () => {
+      URL.revokeObjectURL(json);
+      if (file) URL.revokeObjectURL(file);
+    };
+  }, [verified]);
+  const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     void fetch(`/v1/posts/${id}`, {
@@ -46,11 +55,11 @@ function PublicPost({ id }: { id: string }) {
           new TextDecoder("utf-8", { fatal: true }).decode(
             await boundedBody(response, 300 * 1024),
           ),
-        ) as Post;
+        ) as WebPost;
         if (post.id !== id)
           throw new Error("The server returned a different post");
-        await verify(post);
-        if (!controller.signal.aborted) setPost(post);
+        const suite = await verify(post);
+        if (!controller.signal.aborted) setVerified({ post, suite });
       })
       .catch((error) => {
         if (!controller.signal.aborted)
@@ -59,7 +68,8 @@ function PublicPost({ id }: { id: string }) {
     return () => controller.abort();
   }, [id]);
   if (error) return <p role="alert">{error}</p>;
-  if (!post) return <p role="status">Loading and checking signature…</p>;
+  if (!verified) return <p role="status">Loading and checking signature…</p>;
+  const { post, suite } = verified;
   return (
     <article className="public-post">
       <div className="post-heading">
@@ -71,6 +81,7 @@ function PublicPost({ id }: { id: string }) {
             ai={post.metadata.ai}
             feedback={post.metadata.feedback}
           />
+          <p className="small signature-suite">{suite}</p>
           <p className="small muted">
             {new Date(post.metadata.created_at * 1000).toLocaleString()}
           </p>
@@ -102,10 +113,17 @@ function PublicPost({ id }: { id: string }) {
         </p>
         <code>{post.metadata.author}</code>
         <p>
-          <a href={download} download={`${post.id}.mdt`}>
-            Download signed MDT file
+          <a href={downloads?.json} download={`${post.id}.json`}>
+            Download signed JSON
           </a>
         </p>
+        {downloads?.file && (
+          <p>
+            <a href={downloads.file} download={`${post.id}.mdt`}>
+              Download signed MDT file
+            </a>
+          </p>
+        )}
       </details>
     </article>
   );
@@ -145,6 +163,7 @@ function Home() {
           </Button>
         </div>
       </form>
+      <Directory />
       <section>
         <h2>Built for people and agents.</h2>
         <p>

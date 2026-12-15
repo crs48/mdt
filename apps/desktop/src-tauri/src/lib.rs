@@ -2,6 +2,7 @@
 mod alerts;
 mod captions;
 mod clips;
+mod communities;
 mod files;
 mod media_privacy;
 mod notes;
@@ -64,6 +65,7 @@ async fn blocking<T: Send + 'static>(
 }
 #[derive(Serialize)]
 struct Snapshot {
+    mail_address: String,
     mobile: bool,
     name: String,
     author: String,
@@ -248,6 +250,76 @@ async fn morning_status(
 }
 
 #[tauri::command]
+async fn publish_question_post(
+    state: State<'_, AppState>,
+    body: String,
+    parent: Option<String>,
+    idempotency_key: String,
+) -> CommandResult<mdt_core::Document> {
+    let store = state.store.clone();
+    blocking(move || store.publish_question_post(body, parent, &idempotency_key)).await
+}
+
+#[tauri::command]
+async fn question_page(
+    state: State<'_, AppState>,
+    query: mdt_core::questions::QuestionQuery,
+) -> CommandResult<mdt_core::questions::QuestionPage> {
+    let store = state.store.clone();
+    blocking(move || store.question_page(query)).await
+}
+
+#[tauri::command]
+async fn question_badges(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CommandResult<std::collections::BTreeMap<String, mdt_core::questions::Badge>> {
+    let store = state.store.clone();
+    blocking(move || store.question_badges(&ids)).await
+}
+
+#[tauri::command]
+async fn sign_poll_report(
+    state: State<'_, AppState>,
+    question_id: String,
+) -> CommandResult<String> {
+    let store = state.store.clone();
+    blocking(move || store.sign_poll_report(&question_id)).await
+}
+
+#[tauri::command]
+async fn publish_poll_report(
+    state: State<'_, AppState>,
+    question_id: String,
+    idempotency_key: String,
+) -> CommandResult<mdt_core::Document> {
+    let store = state.store.clone();
+    blocking(move || store.publish_poll_report(&question_id, &idempotency_key)).await
+}
+
+#[tauri::command]
+async fn verify_poll_report(
+    state: State<'_, AppState>,
+    question_id: String,
+    expected_author: String,
+    file: String,
+) -> CommandResult<mdt_core::poll_report::VerifiedReport> {
+    let store = state.store.clone();
+    blocking(move || store.verify_poll_report(&question_id, &expected_author, &file)).await
+}
+
+#[tauri::command]
+async fn read_poll_report(
+    state: State<'_, AppState>,
+    question_id: String,
+    expected_author: String,
+    report_id: String,
+) -> CommandResult<mdt_core::poll_report::VerifiedReport> {
+    let store = state.store.clone();
+    blocking(move || store.read_poll_report(&question_id, &expected_author, &report_id)).await
+}
+
+#[tauri::command]
 async fn snapshot(
     state: State<'_, AppState>,
     cursor: Option<FeedCursor>,
@@ -278,6 +350,7 @@ async fn snapshot(
         };
         let media = media_index(&store, &feed.posts)?;
         Ok(Snapshot {
+            mail_address: store.identity().mail_address(),
             mobile: cfg!(mobile),
             name: store.name()?,
             author: store.identity().public_key(),
@@ -1062,6 +1135,14 @@ pub fn run() {
                     reactions,
                     set_reaction,
                     publish_chain,
+                    publish_question_post,
+                    question_page,
+                    question_badges,
+                    sign_poll_report,
+                    files::save_poll_report,
+                    publish_poll_report,
+                    verify_poll_report,
+                    read_poll_report,
                     save_setting,
                     pair_device,
                     finish_pairing,
@@ -1069,6 +1150,13 @@ pub fn run() {
                     device_action,
                     publish,
                     network_request,
+                    communities::tracker_subscriptions,
+                    communities::tracker_discover,
+                    communities::tracker_subscribe,
+                    communities::tracker_unsubscribe,
+                    communities::tracker_refresh,
+                    communities::tracker_publish_preview,
+                    communities::tracker_publish,
                     files::mobile_export,
                     draft_exchange,
                     clips::clip_append,

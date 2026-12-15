@@ -148,12 +148,10 @@ sequenceDiagram
 
 Every v2 invitation, acceptance, Bluesky ticket and claim, request, inbox
 listing and contribution receipt requires **both Ed25519 and ML-DSA-44**.
-The membership key shown under **Use an offline invitation** is a 64-character
-commitment to the Ed25519 post key and the ML-DSA verification key. Copy this
-membership key for invitations. A profile's ordinary post key alone cannot
-receive an invitation. The community feed, block list and contribution checks
-use the Ed25519 key from verified membership proofs to identify authors.
-Post signatures on this branch remain Ed25519. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
+The 64-character membership key is the v4 author ID. It commits to both
+verification keys. Offline invitations, community feeds, block lists and
+contribution checks use that same ID. New posts require both signatures as
+well. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)
 defines ML-DSA. MDT verifies the membership
 proof locally without consulting a central membership service.
 
@@ -216,7 +214,7 @@ Avoid issuing invitations from divergent copies of the same profile.
   persists if the like is withdrawn. These are attestations by members.
   Colluding members can exaggerate activity.
 - Endorsements and thanks are public to peers who know the root. They reveal
-  the membership and post keys and the type of contribution. They omit content IDs,
+  the author IDs and the type of contribution. They omit content IDs,
   filenames and transfer sizes. Unaccepted offers stay local until shared.
 - Two accepted recipients for one slot invalidate both paths when discovered.
   Another independent endorsement can preserve membership. Clients calculate

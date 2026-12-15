@@ -269,7 +269,7 @@ impl Store {
                     ensure!(r.id == r.ticket.id(), "Invalid Bluesky reservation");
                     ensure!(
                         r.ticket.root == loaded.graph.root
-                            && r.ticket.from == self.identity().membership_key(),
+                            && r.ticket.from == self.identity().public_key(),
                         "Foreign Bluesky invitation"
                     );
                     loaded.reservations.push(r);
@@ -278,7 +278,7 @@ impl Store {
                 for offer in saved.pending {
                     offer.verify(&loaded.graph.root)?;
                     ensure!(
-                        offer.from == self.identity().membership_key(),
+                        offer.from == self.identity().public_key(),
                         "Foreign pending invitation"
                     );
                     loaded.pending.insert(offer);
@@ -303,7 +303,7 @@ impl Store {
     }
     pub fn community_status(&self) -> Result<Status> {
         self.community_update(|p, id| {
-            let author = id.membership_key();
+            let author = id.public_key();
             let members = p.graph.members();
             Ok(Status {
                 root: p.graph.root.clone(),
@@ -333,7 +333,7 @@ impl Store {
     pub fn community_found(&self) -> Result<()> {
         self.community_update(|p, id| {
             ensure!(p.graph.root.is_empty(), "Already in a community");
-            let me = id.membership_key();
+            let me = id.public_key();
             ensure!(
                 PIN.is_none_or(|key| key == me),
                 "This build has a different founding key"
@@ -350,13 +350,13 @@ impl Store {
     }
     fn issue_offer(&self, to: &str, minimal: bool) -> Result<String> {
         self.community_update(|p, id| {
-            let me = id.membership_key();
+            let me = id.public_key();
             let g = &p.graph;
             let members = g.members();
             ensure!(members.contains(&me), "An accepted invitation is required");
             ensure!(
                 valid_id(to) && to != me && !to.bytes().all(|b| b == b'0'),
-                "Paste your friend's 64-character MDT membership key"
+                "Paste your friend's 64-character MDT author key"
             );
             ensure!(
                 !g.edges
@@ -431,7 +431,7 @@ impl Store {
                 p.graph.root = proof.root.clone()
             }
             ensure!(
-                offer.to == id.membership_key(),
+                offer.to == id.public_key(),
                 "This invitation belongs to a different MDT key"
             );
             ensure!(
@@ -457,33 +457,6 @@ impl Store {
             Ok(())
         })
     }
-    // Only read post keys from admitted, verified edges. The local founder
-    // may have no edges yet, so include its own key explicitly.
-    fn community_authors(&self) -> Result<BTreeMap<String, String>> {
-        self.community_update(|p, id| {
-            let members = p.graph.members();
-            let mut authors = BTreeMap::from([(id.public_key(), id.membership_key())]);
-            for edge in &p.graph.edges {
-                for (member, proof) in [
-                    (&edge.offer.from, &edge.offer.signature),
-                    (&edge.offer.to, &edge.acceptance),
-                ] {
-                    if members.contains(member) {
-                        authors.insert(Identity::membership_post_key(proof)?, member.clone());
-                    }
-                }
-            }
-            Ok(authors)
-        })
-    }
-
-    pub fn thank_post_author(&self, author: &str, reason: Reason) -> Result<()> {
-        if let Some(member) = self.community_authors()?.get(author) {
-            self.community_thank(member, reason)?;
-        }
-        Ok(())
-    }
-
     /// Keep community pagination independent of the wider feed. Reuse the
     /// underlying query so blocks, withdrawals and revisions always win.
     pub fn community_page(
@@ -491,12 +464,14 @@ impl Store {
         mut cursor: Option<crate::FeedCursor>,
         mut page: impl FnMut(Option<crate::FeedCursor>) -> Result<crate::FeedPage>,
     ) -> Result<crate::FeedPage> {
-        let authors = self.community_authors()?;
+        let status = self.community_status()?;
         let mut posts = Vec::new();
         loop {
             let batch = page(cursor)?;
             for post in batch.posts {
-                if authors.contains_key(&post.metadata.author) {
+                if post.metadata.author == status.author
+                    || status.members.contains(&post.metadata.author)
+                {
                     if posts.len() == 50 {
                         let last: &crate::Document = posts.last().unwrap();
                         return Ok(crate::FeedPage {
@@ -558,7 +533,7 @@ impl Store {
             (end, targets)
         };
         for target in targets {
-            self.thank_post_author(&target, Reason::Reply)?;
+            self.community_thank(&target, Reason::Reply)?;
         }
         self.community_update(|p, _| {
             p.likes_cursor = p.likes_cursor.max(end);
@@ -574,7 +549,7 @@ impl Store {
     }
     pub fn community_thank(&self, to: &str, reason: Reason) -> Result<()> {
         self.community_update(|p, id| {
-            let from = id.membership_key();
+            let from = id.public_key();
             let members = p.graph.members();
             if from != to
                 && members.contains(&from)

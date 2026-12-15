@@ -1,0 +1,25 @@
+name: Read-only tracker smoke check
+on:
+  push:
+    branches: [release/mdt-tracker]
+    paths:
+      - .github/workflows/tracker-smoke.yml
+      - scripts/check-tracker-smoke.py
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test the public witness pin offline
+        run: python3 scripts/check-tracker-smoke.py
+      - name: Build the CLI from the lockfile
+        run: cargo +stable build --locked -p mdt-cli --bin mdt
+      - name: Verify public discovery and a local subscription
+        run: python3 scripts/check-tracker-smoke.py --live

@@ -4,6 +4,7 @@ function settings(body: string): Choices {
   const { layout, cards } = readDisplay(body);
   return { layout, links: cards?.map((c) => c.url) ?? [] };
 }
+import { interactionMarker, questionContent } from "./questionMarker";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Textarea } from "./components/ui";
@@ -50,6 +51,8 @@ export function Revisions({
   const [selected, setSelected] = useState<Post>(post);
   const [options, configure] = useState(() => settings(post.body));
   const [body, setBody] = useState(strip(post.body));
+  const kind = (interactionMarker(post.body) ??
+    interactionMarker(selected.body))?.[1];
   const [merges, setMerges] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -152,7 +155,8 @@ export function Revisions({
           ) : null}
           {history ? (
             <>
-              {history.heads.length > 1 || history.heads_truncated ? (
+              {!kind &&
+              (history.heads.length > 1 || history.heads_truncated) ? (
                 <p className="small">
                   This post has concurrent versions. Choose which versions to
                   combine in a new edit.
@@ -203,11 +207,11 @@ export function Revisions({
               {selected.id !== post.id ? (
                 <Suspense
                   fallback={
-                    <pre className="plain-fallback">{strip(selected.body)}</pre>
+                    <pre className="plain-fallback">{strip(questionContent(selected))}</pre>
                   }
                 >
                   <Markdown
-                    body={selected.body}
+                    body={questionContent(selected)}
                     attachments={selected.metadata.attachments}
                   />
                 </Suspense>
@@ -222,7 +226,15 @@ export function Revisions({
               !readDisplay(post.body).credits &&
               !history.withdrawn ? (
                 <>
-                  {!editing ? (
+                  {kind ? (
+                    <p className="small">
+                      {kind === "answer"
+                        ? "Open the question to edit your answer."
+                        : kind === "poll-report"
+                          ? "Open the poll to share an updated report."
+                          : "Answers belong to this exact question. Ask a new question to change it."}
+                    </p>
+                  ) : !editing ? (
                     <Button
                       disabled={
                         busy ||

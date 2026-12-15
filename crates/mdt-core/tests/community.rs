@@ -6,7 +6,7 @@ fn user() -> (TempDir, Store) {
     (dir, store)
 }
 fn key(s: &Store) -> String {
-    s.identity().membership_key()
+    s.identity().public_key()
 }
 fn join(a: &Store, b: &Store) {
     let invite = a.community_invite(&key(b)).unwrap();
@@ -132,12 +132,7 @@ fn only_likes_on_member_replies_earn_credit_and_outsiders_stay_in_explore() {
     assert_eq!(page.posts.len(), 2);
     let like = |post: &mdt_core::Document| {
         a.publish(
-            format!(
-                "[Like](mdt://post/{}/{}/{})",
-                post.id,
-                b.identity().public_key(),
-                post.id
-            ),
+            format!("[Like](mdt://post/{}/{}/{})", post.id, key(&b), post.id),
             None,
         )
         .unwrap();
@@ -148,13 +143,13 @@ fn only_likes_on_member_replies_earn_credit_and_outsiders_stay_in_explore() {
     like(&reply);
     pull(&b, &a);
     assert_eq!(b.community_status().unwrap().contributors, 1);
-    a.block(&b.identity().public_key()).unwrap();
+    a.block(&key(&b)).unwrap();
     assert!(
         a.community_page(None, |cursor| a.feed(cursor, false, None))
             .unwrap()
             .posts
             .iter()
-            .all(|p| p.metadata.author != b.identity().public_key())
+            .all(|p| p.metadata.author != key(&b))
     );
 }
 

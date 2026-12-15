@@ -6,31 +6,32 @@ implemented, including autonomous publication by delegated devices and account p
 
 ## Sealed Markdown files
 
-The current formats are `mdt.post.v3` and `mdt.withdrawal.v2`. Earlier prototype
-formats are not supported. A published file is UTF-8, with this exact envelope:
+New profiles use `mdt.post.v4` and `mdt.withdrawal.v3`. Earlier documents and
+Ed25519-only profiles are incompatible. The public viewer can separately
+verify [archived links](HOSTING.md#preserve-existing-classic-links) under
+their original format. A failed hybrid check never falls back to Ed25519.
+
+The ID is lowercase SHA-256 of the entire canonical UTF-8 Markdown file.
 
 ```text
 +++\n
-signature = "<128 lowercase hex characters>"\n
 <exact TOML metadata header, ending in LF>
 +++\n
 <exact Markdown body>
 ```
 
-The signature must occupy the second line in precisely the spelling above.
-There is no `id` inside the file. The ID is lowercase SHA-256 of **every byte of
-the completed file**, including its signature, comments, whitespace and delimiters.
-The filename and transport envelope carry that ID. A signature authenticates the
-exact unsigned file, prefixed by `MDT signed file v1` and NUL: remove only the
-fixed signature line, retaining the opening `+++` line, TOML header, closing
-`+++` line and body. Verification uses strict Ed25519.
+There is no embedded ID. A portable single-file export adds exactly
+`signature = "<unpadded base64url proof>"\n` as the second line. A collection
+can instead add `proof_pack = "<lowercase SHA-256 of the pack>"\n`. Remove
+only that transport line before computing the ID. Preserve all other bytes.
+The retained library uses detached proofs. Require a proof before trusting any file.
 
 The TOML header has one root table, `metadata`. It contains:
 
 | Field | Encoding |
 | --- | --- |
-| `format` | `mdt.post.v3` or `mdt.withdrawal.v2`; included in the signed bytes |
-| `author` | Ed25519 public key, 32 bytes as lowercase hex |
+| `format` | `mdt.post.v4` or `mdt.withdrawal.v3`; included in the signed bytes |
+| `author` | Commitment to both public keys, 32 bytes as lowercase hex |
 | `name` | Nonblank display name, at most 80 UTF-8 bytes |
 | `created_at` | Positive integer Unix seconds within JavaScript's safe integer range |
 | `nonce` | 16 random bytes as hex |
@@ -47,30 +48,49 @@ and `source` become null in the JSON projection. Missing `revision` and
 `withdrawal` stay omitted. Header parsing handles delimiter lines inside TOML
 multiline strings. Native dates and floats do not substitute for strings or integers.
 
-These optional fields are signed with the rest of the post and count toward the 16 KiB header limit. AI credit records the author's disclosure. A reported model ID comes from provider metadata. An unconfirmed ID records the requested model.
+## Hybrid proofs and compaction
 
 ```mermaid
 flowchart LR
-    Draft[Editable draft] --> Payload[Finalize metadata and exact body]
-    Payload --> Sign[Sign exact unsigned file bytes]
-    Sign --> Seal[Insert fixed signature line]
-    Seal --> Hash[SHA-256 of the entire file]
-    Hash --> Store[Retain and serve hash.mdt unchanged]
-    Store --> Revision[New signed revision references previous hashes]
+    File[Canonical Markdown] --> ID[SHA-256 ID]
+    ID --> One[Author signs a one-leaf root]
+    ID --> Many[Author signs a batch root]
+    One --> Verify[Verify both keys and membership]
+    Many --> Verify
+    Verify --> Keep[Same ID and file, replaceable evidence]
 ```
 
-Peer/API JSON carries `id`, `signature`, `header`, `body` and a parsed `metadata`
-projection. `header` preserves the exact unsigned TOML text, including its final
-LF. Receivers check that it parses to exactly the supplied metadata, reconstruct
-the file using the fixed envelope, check the full-file ID and verify the signature.
-No receiver reserializes TOML, normalizes Unicode or line endings, or re-signs a
-received object. JSON whitespace is transport framing and is not file content.
-The iroh document ALPN is `mdt/posts/2`.
+Use SHA-256 throughout the addressing and tree rules below. `||` means binary
+concatenation. Quoted literals are ASCII and `\0` is a single zero byte.
 
-Changing any header comment, whitespace, metadata value, signature or body byte
-changes the file hash. Recomputing the hash after changing signed bytes cannot
-repair the author's signature. Local edits cannot be served under the old ID.
-Attachments remain separate blobs hashed over their complete original bytes.
+- The author ID is the lowercase hex digest of
+  `"MDT author v1\0" || "MDP1" || Ed25519 public key || SHA256(ML-DSA-44 public key)`.
+- For 1–128 distinct document IDs in batch order, use the
+  [RFC 9162 tree shape](https://www.rfc-editor.org/rfc/rfc9162.html#section-2.1).
+  Hash `0x00 || raw ID` for a leaf and `0x01 || left || right` for a branch.
+  Split at the largest power of two strictly below the subtree size.
+- The 69-byte header is `"MDP1" || raw author ID || count (one byte) || root`.
+  Require strict Ed25519 and ML-DSA-44 signatures on the identical message
+  `"MDT document batch v1\0" || header`. Use pure ML-DSA with empty context.
+- A proof carries Ed25519 and ML-DSA public keys (32 and 1,312 bytes), header,
+  Ed25519 and ML-DSA signatures (64 and 2,420 bytes), a 16-byte big-endian
+  bitmap with leaf zero at the least significant bit, then one 32-byte hash per
+  maximal omitted subtree, left to right. A standalone proof selects exactly one
+  leaf. A page can select several. Reject missing or extra hashes, positions
+  outside the count, a different author, unsupported suites or either failed check.
+- A disk pack prepends the number of selected leaves (one byte) and their raw
+  file IDs in position order. A full batch of 128 uses 8,010 bytes. A public
+  subset omits hidden IDs and supplies only the necessary sibling hashes.
+
+Publication signs one leaf immediately. The author can later sign a new root for
+its verified local public posts, in publication order. Readers accept either proof
+for the same bytes. A batch carries no trusted publication time or cache permission.
+Withdrawals stay independently signed. Media hashes still cover the original bytes.
+
+Peer/API JSON carries `id`, `signature`, `header`, `body` and a parsed `metadata`
+projection. Verify the exact TOML against that projection before accepting a
+document. Do not normalize line endings or Unicode. Reserve enough wire space for
+the longest single-leaf proof (5,516 base64url characters) even at publication.
 
 ## Future format changes
 
@@ -79,12 +99,12 @@ silently downgraded, rewritten or indexed as the current schema. A future reader
 can add explicit version-specific validation while retaining the same exact-byte
 hashing rule. An author upgrading an existing post creates a new signed revision
 referencing its original and parent hashes. Metadata-only revisions are valid;
-old files, references and signatures stay unchanged. This prototype intentionally
-contains no converter or compatibility reader for its earlier formats.
+old files, references and signatures stay unchanged. The tracker viewer verifies
+archived links separately. New profiles do not ingest earlier formats.
 
 ## Public posts addressed to circles
 
-Circle posts use the same sealed `mdt.post.v3` files as other posts. The unversioned `mdt.audience` directive is part of the signed Markdown body. Readers that understand the file format can verify its bytes even if they ignore the audience hint. Changing the circle ID requires a new signature and a new file ID. Readers ignore unknown optional audience fields.
+Circle posts use the same sealed `mdt.post.v4` files as other posts. The unversioned `mdt.audience` directive is part of the signed Markdown body. Readers that understand the file format can verify its bytes even if they ignore the audience hint. Changing the circle ID requires a new signature and a new file ID. Readers ignore unknown optional audience fields.
 
 ```markdown
 <!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x"} -->
@@ -106,17 +126,17 @@ Discovery can already supply this public identity record. **Verify Bluesky for c
 
 An existing circle with only a signing key keeps its history and ID. Its creator can choose **Save verified address** to share the current handle with members and enable new invitations. The same action updates the roster after a handle change.
 
-**Membership.** In **Network → Circles**, create a group and invite people by MDT author key. Members can inspect the full roster and publish to a joined circle. New invitations appear in the app for acceptance or dismissal. The creator's primary device serializes roster edits and increments the private roster revision. A revision carries the entire current roster, including the creator, up to 64 people. Each current account receives a separate encrypted copy. A removed member receives a removal with an empty roster. Earlier copies on former members' devices remain readable. Copying members into another circle sends new invitations to the selected people. Subsequent edits affect each roster independently.
+**Membership.** In **Network → Circles**, create a group and invite people by public invitation address or a previously resolved author ID. Members can inspect the full roster and publish to a joined circle. New invitations appear in the app for acceptance or dismissal. The creator's primary device serializes roster edits and increments the private roster revision. A revision carries the entire current roster, including the creator, up to 64 people. Each current account receives a separate encrypted copy. A removed member receives a removal with an empty roster. Earlier copies on former members' devices remain readable. Copying members into another circle sends new invitations to the selected people. Subsequent edits affect each roster independently.
 
 **Delivery.** Circle sync runs against the configured MDT tracker while the app or agent server is running. Network-enabled profiles check automatically. **Sync circle inbox** enables background delivery on a profile with discovery disabled. **Pause sync** stops polling on that device. The creator must connect once to upload a change. The relay retains the latest update in each recipient slot so members can retrieve it later. Devices using direct exchange can also transfer an encrypted invitation manually.
 
-The owner signs the inner roster with Ed25519. The client seals it separately to each account's converted Curve25519 public key using libsodium-compatible sealed boxes. Subscription choices are signed and sealed to the subscriber's account. The relay accepts signed, monotonically increasing replacements per opaque slot, and requires a recent signature from the receiving account to read its inbox. It stores ciphertext in a separate database table. Public posts, archive receipts, search and peer replication omit circle names and rosters. The relay can observe inbox routing, message size and timing, and can associate an inbox with its account when that account checks for updates. Operators must retain the mailbox database for offline delivery.
+An invitation address is `mdt-mail-v1:` followed by the unpadded base64url encoding of the 32-byte Ed25519 key and 32-byte ML-DSA public-key digest. Verify the author commitment before using the key for encryption. The owner signs the inner roster with Ed25519. The client seals it separately to each account's converted Curve25519 public key using libsodium-compatible sealed boxes. Subscription choices are signed and sealed to the subscriber's account. The relay accepts signed, monotonically increasing replacements per opaque slot, and requires a recent signature from the receiving account to read its inbox. It stores ciphertext in a separate database table. Public posts, archive receipts, search and peer replication omit circle names and rosters. The relay can observe inbox routing, message size and timing, and can associate an inbox with its account when that account checks for updates. Operators must retain the mailbox database for offline delivery.
 
 **Paired devices.** The primary issues a 90-day grant to propose text posts. It signs the JCS array `[account,device,nonce,expires_at]` with the domain prefix `MDT device text proposal grant v1` followed by NUL. The two keys and random 32-byte nonce use lowercase hex. Expiry is in Unix seconds. The code carries the grant fields and signature as unpadded base64url JSON. It contains no private key.
 
 Each device signs a `device_post_v1` message within the existing encrypted inbox protocol. It binds the primary account, grant signature, increasing positive revision and exact proposed Markdown (up to 8 KiB). Each grant has one relay slot and one pending request. Only a newer signed revision for the same active grant can replace a pending request. The relay can delay or drop requests. A recipient can revoke a device without contacting the relay.
 
-The primary checks the grant, request signature and reviewed revision again in the transaction that publishes a new, ordinary `mdt.post.v3` file. Approval signs only the reviewed text using the primary account's key, display name and publication time. No attachment, crosspost, revision, withdrawal, membership or other account authority is transferred. A dismissed or approved revision stays consumed. Offline peers verify the published file normally and need no device list. See [device operation and recovery](SIGNING_KEYS.md).
+The primary checks the grant, request signature and reviewed revision again in the transaction that publishes a new, ordinary `mdt.post.v4` file. Approval signs only the reviewed text using the primary account's key, display name and publication time. No attachment, crosspost, revision, withdrawal, membership or other account authority is transferred. A dismissed or approved revision stays consumed. Offline peers verify the published file normally and need no device list. See [device operation and recovery](SIGNING_KEYS.md).
 
 
 **Feed behavior.** The home feed matches the opaque ID against locally joined rosters and checks the original poster against the current member list. The Following tab additionally applies its author filter. Signed replies and revisions inherit the thread's circle. Ancestry can arrive out of order. Direct reads and public replication remain available, and older clients may show the post in any feed. Circle posts cannot cross-post through MDT to destinations that lack this audience convention.
@@ -168,7 +188,7 @@ those records remains private.
 
 ## Withdrawal records and retention
 
-[`mdt.withdrawal.v2`](WITHDRAWALS.md) uses the same whole-file envelope and
+[`mdt.withdrawal.v3`](WITHDRAWALS.md) uses the same hybrid proof format and
 signing domain; its signed format and restricted metadata distinguish it from a post. Notices are signed by an author key and scoped to that key plus an
 original root ID. They may arrive before the content. Another key's claim cannot
 suppress the author's content. Withdrawal wins over all revisions and timestamps.
@@ -225,7 +245,7 @@ in the feed; it does not promise full media retention forever.
 
 ## Peer exchange
 
-The iroh ALPN is `mdt/posts/2`. Transport keys are distinct from author signing
+The iroh ALPN is `mdt/posts/3`. Transport keys are distinct from author signing
 keys. `mdt1:` tickets contain base64url JSON with an endpoint address, author key,
 name, and persistent database epoch; the author signs the typed JSON encoding
 prefixed by `MDT peer ticket v1` and NUL. The ticket signature binds the endpoint
@@ -234,8 +254,10 @@ to that author key, not to a verified human or platform account.
 The peer opens a bidirectional QUIC stream, writes a JSON request, and finishes
 its send half. Requests include `{"request":"pull_author","author":"…","after":0}`,
 `{"request":"get","id":"…"}` and `{"request":"blob","hash":"…"}`.
-Legacy `pull` is still served for older clients. Pull replies are JSON
-`{posts,next,more}`; blob replies are original bytes terminated by stream FIN.
+Pull replies contain `posts`, `next`, `more`, and optional `groups` and `proof_head`.
+A group carries `posts` with zero-based page indices in leaf order and a shared base64url
+proof. Group members have an empty `signature` field until expansion. Require
+exactly one source of evidence for every document. Blob replies terminate at FIN.
 Only blobs referenced by public, unblocked posts may be served.
 
 Each database has an append-only public log and stable numeric cursor. A cursor
@@ -258,7 +280,8 @@ Local imports stay out of the public log until explicitly shared.
 | Network operation timeout | 20 seconds; 90 seconds for one media stream |
 | Feed page | 50 posts, keyset pagination |
 
-Quota exhaustion stops acceptance with an error. Automatic retention/eviction,
+The post quota reserves the maximum standalone proof length per entry, even
+when physical proof storage is shared. Quota exhaustion stops acceptance with an error. Automatic retention/eviction,
 resumable byte-range media transfers, mobile background seeding services,
 abuse-resistant distributed discovery, deletion events, and delegated account identity remain
 future work. Bounded tracker discovery, provider lookup and social account adapters are implemented separately. Public iroh relay/discovery services are used in normal mode;
@@ -270,7 +293,18 @@ Signed documents are retained in metadata-derived author/root directories, with 
 
 ## Scoped replication and serving budgets
 
-The `mdt/posts/2` request set includes `{"request":"pull_author","author":"<64 hex public key>","after":0}`. Responses retain the existing `SyncPage` shape, with global sequence values filtered through an `(author, seq)` index. A receiver checks that **every** returned post has the requested author before verifying/committing the page. Cursor keys include the requested author, transport endpoint and epoch. Gaps in a global sequence are normal; an empty terminal page leaves the cursor unchanged.
+After post sync, `pull_proofs` with `author` and `after` returns at most eight
+`{seq, ids, proof}` updates. A separate cursor advances only after verified
+updates are applied. A complete fresh sync with no duplicate posts can start at
+the proof watermark sampled before page one. Each sync attempts at most 32
+update pages. Replicas serve these updates even when no post IDs have changed.
+
+Tickets and other control messages still use Ed25519. The unpadded base64url
+control signature contains the Ed25519 key, the ML-DSA public key digest and a
+64-byte Ed25519 signature over `"MDT control v1\0" || raw author ID || typed message`.
+Control signatures cannot substitute for document proofs.
+
+The `mdt/posts/3` request set includes `{"request":"pull_author","author":"<64 hex author ID>","after":0}`. Responses filter global sequence values through an `(author, seq)` index. A receiver checks that **every** returned post has the requested author before verifying/committing the page. Cursor keys include the requested author, transport endpoint and epoch. Gaps in a global sequence are normal; an empty terminal page leaves the cursor unchanged.
 
 Legacy `pull` is still served within local budgets. Current clients always send `pull_author` and require updated servers; unsupported requests fail rather than falling back to a broad replica dump. Normal sync requests the ticket owner's author key; explicit replica retrieval supplies the original author's key. Media repair during sync is limited to that author. Targeted `get`/`blob` remain available for content-addressed retrieval.
 
@@ -278,7 +312,7 @@ Uploads share node-wide request and byte token buckets, plus per-session byte li
 
 ## Optional contribution-aware retrieval
 
-`mdt/selection/1` provides a bounded availability and contribution-hint probe alongside the `mdt/posts/2` document protocol. New clients rank a randomized provider sample by measured response time and a bounded ratio preference, hedge stalled document requests, and distribute independent attachments across peers. Unknown hints fall back to ordinary retrieval; neither hints nor a positive ratio grant serving permissions or replace signature/hash checks. Local traffic counters are checkpointed to private TOML. See [wire bounds, accounting semantics, and validation](PEER_SELECTION.md).
+`mdt/selection/1` provides a bounded availability and contribution-hint probe alongside the `mdt/posts/3` document protocol. New clients rank a randomized provider sample by measured response time and a bounded ratio preference, hedge stalled document requests, and distribute independent attachments across peers. Unknown hints fall back to ordinary retrieval; neither hints nor a positive ratio grant serving permissions or replace signature/hash checks. Local traffic counters are checkpointed to private TOML. See [wire bounds, accounting semantics, and validation](PEER_SELECTION.md).
 
 ## Long-form and Substack imports
 
@@ -300,7 +334,7 @@ Mobile serving additionally requires fresh native power, Wi-Fi, cost, and foregr
 
 ## Signed social references
 
-The desktop client uses these Markdown conventions within `mdt.post.v3`.
+The desktop client uses these Markdown conventions within `mdt.post.v4`.
 The existing file signature covers the entire reference. Angle-bracket terms
 below stand for lowercase 64-digit hex values. The brackets around the link
 labels are literal Markdown.

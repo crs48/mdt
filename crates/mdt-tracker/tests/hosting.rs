@@ -281,6 +281,79 @@ async fn byte_limit_precedes_durable_acceptance_and_survives_replay() {
 }
 
 #[tokio::test]
+async fn compact_receipts_preserve_cache_authorization() -> anyhow::Result<()> {
+    use std::fs;
+    let root = tempfile::tempdir()?;
+    let archive = Archive::local(root.path())?;
+    let key = Identity::generate();
+    let first = Document::create(&key, "Test", "Original content".into(), None, None)?;
+    let second = Document::create(&key, "Test", "Another post".into(), None, None)?;
+    let mut publication = PublicPost::create(&key, first.clone())?;
+    archive.accept(publication.clone()).await?;
+    let receipt = root.path().join(format!("receipts/{}.json", first.id));
+    let original_receipt = fs::read(&receipt)?;
+    let record = root.path().join(Archive::document_key(&first));
+    assert_eq!(fs::read_to_string(&record)?, first.canonical_markdown()?);
+    assert_eq!(archive.receipt(&first.id).await?.publication.post, first);
+
+    let [a, b]: [String; 2] = mdt_core::proof::sign(&key, &[first.id.clone(), second.id.clone()])?
+        .try_into()
+        .unwrap();
+    publication.post.signature = a;
+    // The original authorization signs the stable content ID, not the evidence.
+    archive.accept(publication.clone()).await?;
+    let mut sibling = PublicPost::create(&key, second)?;
+    sibling.post.signature = b;
+    archive.accept(sibling.clone()).await?;
+    let compact = fs::read(&receipt)?;
+    assert!(compact.len() < 1024 && compact.len() * 4 < original_receipt.len());
+    assert_eq!(fs::read_to_string(&record)?, first.canonical_markdown()?);
+    let certs = root.path().join("certificates");
+    assert_eq!(fs::read_dir(&certs)?.count(), 1);
+    let restored = archive.receipt(&first.id).await?.publication;
+    assert_eq!(restored.signature, publication.signature);
+    assert_eq!(restored.post, publication.post);
+    assert_eq!(
+        archive.receipt(&sibling.post.id).await?.publication.post,
+        sibling.post
+    );
+
+    // A reader that got the old receipt before replacement still has valid content.
+    fs::write(&receipt, &original_receipt)?;
+    assert_eq!(archive.receipt(&first.id).await?.publication.post, first);
+    for (field, value) in [
+        ("accepted_at", serde_json::json!(1)),
+        ("accepted_at", serde_json::json!(u64::MAX)),
+        (
+            "published_at",
+            serde_json::json!(publication.published_at - 1),
+        ),
+        ("authorization", serde_json::json!(sibling.signature)),
+        ("root", serde_json::json!("../invalid")),
+    ] {
+        let mut bad: serde_json::Value = serde_json::from_slice(&compact)?;
+        bad[field] = value;
+        fs::write(&receipt, serde_json::to_vec(&bad)?)?;
+        assert!(
+            archive.receipt(&first.id).await.is_err(),
+            "Accepted invalid {field}"
+        );
+    }
+    let mut bad: serde_json::Value = serde_json::from_slice(&compact)?;
+    bad["evidence"]["batch"]["path"] = serde_json::json!("wrong");
+    fs::write(&receipt, serde_json::to_vec(&bad)?)?;
+    assert!(archive.receipt(&first.id).await.is_err());
+    fs::write(&receipt, compact)?;
+    let certificate = certs.join(mdt_core::proof::position(&publication.post.signature)?.0);
+    let mut bytes = fs::read(&certificate)?;
+    bytes[0] ^= 1;
+    fs::write(&certificate, bytes)?;
+    assert!(archive.receipt(&first.id).await.is_err());
+    assert!(archive.receipt(&sibling.post.id).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
 async fn archive_rebuild_verifies_publication_and_keeps_withdrawals_suppressed() {
     let root = tempfile::tempdir().unwrap();
     let profile = Store::open(&root.path().join("profile")).unwrap();
@@ -359,7 +432,7 @@ async fn unsigned_archive_records_do_not_authorize_publication() {
     assert!(!archive.has_receipts().await.unwrap());
     let orphan = root.path().join(Archive::document_key(&post));
     std::fs::create_dir_all(orphan.parent().unwrap()).unwrap();
-    std::fs::write(orphan, post.to_markdown().unwrap()).unwrap();
+    std::fs::write(orphan, post.canonical_markdown().unwrap()).unwrap();
     assert!(!archive.has_receipts().await.unwrap());
 }
 
@@ -626,10 +699,7 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
         // Presence is also shared, independently of retained content.
         let identity = Identity::generate();
         let info = mdt_net::PeerInfo {
-            address: serde_json::from_value(
-                serde_json::json!({"id":identity.public_key(),"addrs":[]}),
-            )
-            .unwrap(),
+            address: iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&[23; 32]).public()),
             author: identity.public_key(),
             name: "Hosted peer".into(),
             epoch: "0".repeat(32),
@@ -803,7 +873,9 @@ async fn encrypted_rosters_and_device_requests_have_separate_authority() {
     let c = alice
         .save_named_circle(None, "engineers", "crs.land")
         .unwrap();
-    alice.change_member(&c.id, &account, "Bob", true).unwrap();
+    alice
+        .change_member(&c.id, &bob.identity().mail_address(), "Bob", true)
+        .unwrap();
     let initial = alice
         .pending_circle_mail()
         .unwrap()
@@ -851,14 +923,14 @@ async fn encrypted_rosters_and_device_requests_have_separate_authority() {
     download(&bob, &client).await;
     assert!(bob.paired_devices().unwrap().is_empty());
     assert!(
-        bob.change_member(&c.id, &eve.identity().public_key(), "Eve", true)
+        bob.change_member(&c.id, &eve.identity().mail_address(), "Eve", true)
             .is_err()
     );
     let alice = profile("alice");
     alice.receive_public(&post).unwrap();
     assert!(alice.feed(None, false, None).unwrap().posts.contains(&post));
     alice
-        .change_member(&c.id, &eve.identity().public_key(), "Eve", true)
+        .change_member(&c.id, &eve.identity().mail_address(), "Eve", true)
         .unwrap();
     upload(&alice, &client).await;
     download(&device, &client).await;

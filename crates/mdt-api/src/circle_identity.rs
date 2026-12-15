@@ -365,7 +365,7 @@ mod tests {
             .save_named_circle(None, "engineers", "host.example")
             .unwrap();
         let ticket = sender
-            .circle_invitation(&circle.id, &app.store.identity().public_key(), true)
+            .circle_invitation(&circle.id, &app.store.identity().mail_address(), true)
             .unwrap();
         let accept = || Request::AcceptCircle {
             ticket: ticket.clone(),
@@ -399,6 +399,7 @@ mod tests {
         assert_eq!(circle["handle"], "chris.example");
         let id = circle["id"].as_str().unwrap().to_string();
         let req = |circle_id| Request::Post {
+            witness_policy: None,
             body: "Walk?".into(),
             circle_id,
             reply_to: None,

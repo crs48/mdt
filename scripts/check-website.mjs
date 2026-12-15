@@ -18,7 +18,11 @@ const dir = mkdtempSync(join(tmpdir(), "mdt-website-"));
 const profile = join(dir, "author");
 const site = join(dir, "site");
 const config = join(dir, "config.json");
-const cli = resolve(process.env.MDT_CLI || "target/debug/mdt");
+const cli = resolve(
+  process.env.MDT_CLI ||
+    process.env.MDT_BIN ||
+    join(process.env.CARGO_TARGET_DIR || "target", "debug", "mdt"),
+);
 const read = (name) => readFileSync(join(site, name), "utf8");
 const originalFetch = globalThis.fetch;
 const now = Date.now;
@@ -103,7 +107,18 @@ try {
   );
   assert.throws(build, /differs from the signed header/);
   assert.equal(read("dist/index.html"), html);
+  writeFileSync("site-data/posts.json", JSON.stringify([post]));
   const signed = JSON.parse(read("site-data/profile.json"));
+  assert.equal(post.metadata.format, "mdt.post.v4");
+  assert.equal(signed.profile.author, post.metadata.author);
+  assert.match(signed.signature, /^[A-Za-z0-9_-]{171}$/);
+  const swapped = Buffer.from(signed.signature, "base64url");
+  swapped[32] ^= 1; // The ML-DSA key commitment belongs to the signed profile.
+  writeFileSync(
+    "site-data/profile.json",
+    JSON.stringify({ ...signed, signature: swapped.toString("base64url") }),
+  );
+  assert.throws(build, /Control signature keys/);
   signed.profile.settings.bio = "forged";
   writeFileSync("site-data/profile.json", JSON.stringify(signed));
   assert.throws(build, /signature/);

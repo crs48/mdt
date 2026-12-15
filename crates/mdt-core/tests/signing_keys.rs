@@ -91,16 +91,57 @@ fn fresh_profile_never_falls_back_or_replaces_a_missing_credential() -> Result<(
 }
 
 #[test]
-fn legacy_seed_survives_failed_confirmation_and_migrates_on_retry() -> Result<()> {
+fn legacy_ed25519_seed_is_never_migrated_or_replaced() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Arc::new(TestVault::default());
+    let key = root.join("author.key");
+    fs::write(&key, [17; 32])?;
+    assert!(Store::open_with_keychain(root, vault.clone()).is_err());
+    assert!(Store::open(root).is_err());
+    assert_eq!(fs::read(key)?, [17; 32]);
+    assert!(vault.entries.lock().unwrap().is_empty());
+    assert!(!root.join("author.keychain").exists());
+    Ok(())
+}
+
+#[test]
+fn classical_keychain_reference_is_preserved_without_reusing_the_seed() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let vault = Arc::new(TestVault::default());
+    let key = "12".repeat(16);
+    let marker = root.join("author.keychain");
+    let record = serde_json::json!({
+        "version": 1, "paired": false, "bootstrap": null,
+        "active": {"author": "ab".repeat(32), "id": key}
+    });
+    let bytes = serde_json::to_vec(&record)?;
+    fs::write(&marker, &bytes)?;
+    vault
+        .entries
+        .lock()
+        .unwrap()
+        .insert(key.clone(), vec![8; 32]);
+    assert!(Store::open_with_keychain(root, vault.clone()).is_err());
+    assert_eq!(fs::read(marker)?, bytes);
+    let entries = vault.entries.lock().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[&key], [8; 32]);
+    Ok(())
+}
+
+#[test]
+fn file_master_survives_failed_confirmation_and_migrates_on_retry() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let legacy = root.join("author.key");
     let vault = Arc::new(TestVault::default());
-    fs::write(&legacy, [17; 32])?;
+    fs::write(&legacy, [b"MDK1".as_slice(), &[17; 32]].concat())?;
     let author = Identity::from_seed([17; 32]).public_key();
     vault.refuse_reads.store(true, Ordering::Relaxed);
     assert!(Store::open_with_keychain(root, vault.clone()).is_err());
-    assert_eq!(fs::read(&legacy)?, [17; 32]);
+    assert_eq!(fs::read(&legacy)?, [b"MDK1".as_slice(), &[17; 32]].concat());
     assert!(!root.join("author.keychain").exists());
 
     vault.refuse_reads.store(false, Ordering::Relaxed);
@@ -112,7 +153,7 @@ fn legacy_seed_survives_failed_confirmation_and_migrates_on_retry() -> Result<()
     );
     check_protected(root);
     // Simulate interruption after installing the marker but before unlinking.
-    fs::write(&legacy, [17; 32])?;
+    fs::write(&legacy, [b"MDK1".as_slice(), &[17; 32]].concat())?;
     assert_eq!(
         Store::open_with_keychain(root, vault.clone())?
             .identity()
@@ -120,9 +161,9 @@ fn legacy_seed_survives_failed_confirmation_and_migrates_on_retry() -> Result<()
         author
     );
     check_protected(root);
-    fs::write(&legacy, [18; 32])?;
+    fs::write(&legacy, [b"MDK1".as_slice(), &[18; 32]].concat())?;
     assert!(Store::open_with_keychain(root, vault.clone()).is_err());
-    assert_eq!(fs::read(&legacy)?, [18; 32]);
+    assert_eq!(fs::read(&legacy)?, [b"MDK1".as_slice(), &[18; 32]].concat());
     Ok(())
 }
 
@@ -130,8 +171,14 @@ fn legacy_seed_survives_failed_confirmation_and_migrates_on_retry() -> Result<()
 fn migrates_bootstrap_and_linked_seeds_without_switching_accounts() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
-    fs::write(root.join("author.key"), [21; 32])?;
-    fs::write(root.join("linked-author.key"), [22; 32])?;
+    fs::write(
+        root.join("author.key"),
+        [b"MDK1".as_slice(), &[21; 32]].concat(),
+    )?;
+    fs::write(
+        root.join("linked-author.key"),
+        [b"MDK1".as_slice(), &[22; 32]].concat(),
+    )?;
     let vault = Arc::new(TestVault::default());
     let account = Identity::from_seed([22; 32]).public_key();
     for _ in 0..2 {
@@ -262,9 +309,9 @@ fn membership_reopens_with_the_same_keychain_credential() -> Result<()> {
     let vault = Arc::new(TestVault::default());
     let founder = Store::open_with_keychain(dir.path(), vault.clone())?;
     founder.community_found()?;
-    let root = founder.identity().membership_key();
-    assert_ne!(root, founder.identity().public_key());
-    let recipient = Identity::generate().membership_key();
+    let root = founder.identity().public_key();
+    assert_eq!(root, founder.community_status()?.root);
+    let recipient = Identity::generate().public_key();
     let invitation = founder.community_invite(&recipient)?;
     drop(founder);
     let reopened = Store::open_with_keychain(dir.path(), vault.clone())?;

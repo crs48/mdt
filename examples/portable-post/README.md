@@ -1,20 +1,21 @@
 # Signed portable example
 
-`post.md` is a genuine `mdt.post.v3` sealed file with its referenced image in
-`media/`. SHA-256 of all file bytes is its ID. Changing any header comment,
-whitespace or body bytes invalidates its signature. The signing key is a public,
-disposable test identity; it does not identify a real person.
+`post.md` is a portable `mdt.post.v4` file with its referenced image in
+`media/`. Its second line carries an Ed25519 and ML-DSA-44 proof signed by
+disposable test keys. The post ID is SHA-256 of the exact file after removing
+that line and its terminating LF. This lets a later archive proof replace
+the original proof while preserving all references to the post. Changing any
+header comment, whitespace or body byte invalidates the proof.
 
-Regenerate the examples using `node scripts/generate-file-fixtures.mjs`.
-That script signs with Node crypto; Rust and browser tests independently verify
-its output, including a Unicode fixture with signed comments and mixed body line endings.
+The browser check verifies this singleton publication and a seven-leaf
+archive proof, then checks that altered signatures and content are rejected.
 
 ```sh
 mdt verify examples/portable-post/post.md
 mdt verify examples/portable-post.mdt.zip
 mdt ingest examples/portable-post.mdt.zip
-shasum -a 256 examples/portable-post/post.md
+node scripts/check-web-signatures.mjs --fixtures-only
 ```
 
-Ingestion retains the example locally. The ZIP contains the exact same sealed
+Ingestion retains the example locally. The ZIP contains the same sealed
 `post.md` and signed media. ZIP container metadata is outside the document ID.

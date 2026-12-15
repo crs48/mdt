@@ -1,9 +1,10 @@
 use crate::protocol::{
     AccountQuery, Announcement, Binding, BlueskyLink, Lookup, Match, PublicPost,
 };
+use crate::witness::{Checkpoint, KNOWN_ROOT, Receipt, Submission, WireCheckpoint};
 use anyhow::{Context, Result, ensure};
 use mdt_core::circle_mail::{Envelope, MailItem, PAGE, ReadInbox, inbox};
-use mdt_social::http::{SafeHttp, decode, public_url};
+use mdt_social::http::{SafeHttp, decode, public_url, read_limited};
 use serde_json::Value;
 use url::Url;
 
@@ -15,6 +16,14 @@ pub struct Client {
 }
 impl Client {
     pub fn new(base: &str) -> Result<Self> {
+        let mut client = Self::anonymous(base)?;
+        client.token = std::env::var("MDT_TRACKER_TOKEN")
+            .ok()
+            .filter(|s| !s.is_empty());
+        Ok(client)
+    }
+    /// A witness origin may have no relationship to the configured tracker.
+    pub fn anonymous(base: &str) -> Result<Self> {
         let base = Url::parse(base)?;
         ensure!(
             base.path() == "/"
@@ -43,9 +52,7 @@ impl Client {
         Ok(Self {
             base,
             http,
-            token: std::env::var("MDT_TRACKER_TOKEN")
-                .ok()
-                .filter(|s| !s.is_empty()),
+            token: None,
         })
     }
     fn authorize(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -90,8 +97,66 @@ impl Client {
         );
         Ok(rows)
     }
+    pub(crate) async fn community_get<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        limit: usize,
+    ) -> Result<T> {
+        let response = self
+            .http
+            .get(self.base.join(path)?)
+            .timeout(std::time::Duration::from_secs(15))
+            .send()
+            .await?;
+        ensure!(
+            response.status().is_success(),
+            "Community request returned HTTP {}",
+            response.status()
+        );
+        serde_json::from_slice(&read_limited(response, limit).await?)
+            .context("Invalid community response")
+    }
     pub async fn info(&self) -> Result<Value> {
         decode(self.http.get(self.base.join("v1/info")?).send().await?).await
+    }
+    pub(crate) async fn submit_witness(&self, submission: &Submission) -> Result<()> {
+        let request = self
+            .http
+            .post(self.base.join("v1/witness")?)
+            .json(submission);
+        // An acknowledgment is only a hint. Only a signed receipt can count.
+        #[derive(serde::Deserialize)]
+        struct Acknowledgment {
+            #[serde(rename = "observed_at")]
+            _observed_at: u64,
+        }
+        let _: Acknowledgment = witness_response(request).await?;
+        Ok(())
+    }
+    #[cfg(feature = "server")]
+    pub(crate) async fn witness_heads(&self) -> Result<Vec<crate::witness::Checkpoint>> {
+        witness_response(self.http.get(self.base.join("v1/witness/heads")?)).await
+    }
+    pub(crate) async fn witness_receipt(
+        &self,
+        id: &str,
+        known: Option<&Checkpoint>,
+    ) -> Result<Option<Receipt>> {
+        ensure!(mdt_core::document::valid_id(id), "Invalid post ID");
+        let url = self.base.join(&format!("v1/witness/receipts/{id}"))?;
+        let mut request = self.http.get(url);
+        if let Some(cp) = known {
+            request = request.header(KNOWN_ROOT, &cp.root);
+        }
+        let receipt: Option<Receipt<WireCheckpoint>> = witness_response(request).await?;
+        receipt.map(|r| r.expand(known)).transpose()
+    }
+    pub(crate) async fn witness_consistency(&self, from: u64, to: u64) -> Result<Vec<String>> {
+        ensure!(from > 0 && from < to, "Invalid checkpoint range");
+        let url = self
+            .base
+            .join(&format!("v1/witness/consistency/{from}/{to}"))?;
+        witness_response(self.http.get(url)).await
     }
     pub async fn announce(&self, announcement: &Announcement) -> Result<()> {
         announcement.verify(mdt_core::now())?;
@@ -308,6 +373,22 @@ impl Client {
         .await?;
         Ok(())
     }
+}
+
+async fn witness_response<T: serde::de::DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+) -> Result<T> {
+    let response = request
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await?;
+    ensure!(
+        response.status().is_success(),
+        "Witness returned HTTP {}",
+        response.status()
+    );
+    let bytes = read_limited(response, 32 * 1024).await?;
+    serde_json::from_slice(&bytes).context("Invalid witness response")
 }
 
 fn validate_binding(binding: &Binding) -> Result<()> {

@@ -1,0 +1,30 @@
+# Private persistent directory for one community and one independent key.
+data = ".local/garden-witness"
+host = "127.0.0.1"
+port = 8787
+content = false
+media = false
+database_jobs = 4
+uploads = 1
+
+[limits]
+writes_per_minute = 60
+
+[witness]
+only = true
+community = "garden"
+interval_secs = 60
+max_entries = 100000
+
+# An exact, whitespace-delimited hashtag in the signed post body.
+# Remove this line for a community selected solely by explicit submission.
+required_tag = "garden"
+
+# Optionally restrict admission to these author IDs. Empty admits any author
+# who signs a request for this community and meets the tag requirement.
+authors = []
+
+# Pin up to two other independent witnesses after checking their keys.
+# [[witness.peers]]
+# origin = "https://garden-2.example.org"
+# key = "<verified 64-character witness key ID>"

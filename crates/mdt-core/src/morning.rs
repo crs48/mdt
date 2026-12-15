@@ -206,7 +206,12 @@ fn head(db: &Connection, viewer: &str) -> Result<(String, String, i64)> {
 
 // Use the same eligibility predicate for cached IDs as for the chronological
 // feed. Seek by primary key so a stale session never rehydrates a hidden post.
-fn eligible(db: &Connection, viewer: &str, ids: &[String]) -> Result<HashMap<String, Document>> {
+fn eligible(
+    root: &std::path::Path,
+    db: &Connection,
+    viewer: &str,
+    ids: &[String],
+) -> Result<HashMap<String, Document>> {
     let query = FeedQuery::Hydrate.sql();
     let mut stmt = db.prepare_cached(&query)?;
     let mut rows = stmt.query(params![
@@ -221,7 +226,7 @@ fn eligible(db: &Connection, viewer: &str, ids: &[String]) -> Result<HashMap<Str
     let mut result = HashMap::new();
     while let Some(row) = rows.next()? {
         let doc: Document = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
-        result.insert(doc.id.clone(), doc);
+        result.insert(doc.id.clone(), crate::archive::hydrate(root, db, doc)?);
     }
     Ok(result)
 }
@@ -289,7 +294,7 @@ impl Store {
             .map(|entry| entry.id.clone())
             .collect();
         let db = self.connection()?;
-        let mut docs = eligible(&db, &self.identity().public_key(), &ids)?;
+        let mut docs = eligible(self.root(), &db, &self.identity().public_key(), &ids)?;
         let posts = ids.iter().filter_map(|id| docs.remove(id)).collect();
         Ok((comparison, posts))
     }
@@ -413,7 +418,7 @@ impl Store {
                 .collect();
             offset += group.len();
             let ids: Vec<_> = group.iter().map(|e| e.id.clone()).collect();
-            let mut visible = eligible(&db, &viewer, &ids)?;
+            let mut visible = eligible(self.root(), &db, &viewer, &ids)?;
             for entry in group {
                 if let Some(post) = visible.remove(&entry.id) {
                     entries.push(entry.clone());

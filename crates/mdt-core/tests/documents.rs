@@ -1,12 +1,15 @@
 use mdt_core::{Document, Identity, Store, store::SyncPage};
 
 #[test]
-fn file_id_hashes_every_byte_and_header_edits_require_a_new_signature() {
+fn file_id_hashes_canonical_markdown_and_header_edits_require_a_new_signature() {
     use sha2::{Digest, Sha256};
     let key = Identity::from_seed([7; 32]);
     let post = Document::create(&key, "Alice", "Exact body\r\n".into(), None, None).unwrap();
     let file = post.to_markdown().unwrap();
-    assert_eq!(post.id, hex::encode(Sha256::digest(file.as_bytes())));
+    let proof_line = format!("signature = \"{}\"\n", post.signature);
+    let canonical = file.replacen(&proof_line, "", 1);
+    assert_eq!(canonical, post.canonical_markdown().unwrap());
+    assert_eq!(post.id, hex::encode(Sha256::digest(canonical)));
     assert!(!file.contains(&format!("id = \"{}\"", post.id)));
     assert_eq!(Document::from_markdown(&file).unwrap(), post);
     for changed in [
@@ -15,22 +18,19 @@ fn file_id_hashes_every_byte_and_header_edits_require_a_new_signature() {
         file.replace("name =", "name  ="),
         file.replace("\r\n", "\n"),
         format!("{file} "),
-        file.replace("mdt.post.v3", "mdt.post.v99"),
+        file.replace("mdt.post.v4", "mdt.post.v99"),
         file.replace("created_at = ", "created_at = 0.0 #"),
     ] {
         assert!(Document::from_markdown(&changed).is_err());
-        assert_ne!(hex::encode(Sha256::digest(changed.as_bytes())), post.id);
+        let canonical = changed.replacen(&proof_line, "", 1);
+        assert_ne!(hex::encode(Sha256::digest(canonical)), post.id);
     }
     // Updating the hash after an edit cannot repair the author's signature.
     let mut changed = post.clone();
     changed.header = changed
         .header
         .replace("[metadata]", "# comment\n[metadata]");
-    let file = format!(
-        "+++\nsignature = \"{}\"\n{}+++\n{}",
-        changed.signature, changed.header, changed.body
-    );
-    changed.id = hex::encode(Sha256::digest(file));
+    changed.id = hex::encode(Sha256::digest(changed.canonical_markdown().unwrap()));
     assert!(changed.verify().is_err());
 }
 
@@ -79,18 +79,12 @@ fn portable_signature_preserves_exact_markdown_and_rejects_tampering() {
 }
 
 #[test]
-fn ed25519_matches_rfc8032_vector_one() {
-    let seed =
-        hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60").unwrap();
-    let identity = Identity::from_seed(seed.try_into().unwrap());
-    assert_eq!(
-        identity.public_key(),
-        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-    );
-    assert_eq!(
-        identity.sign(b""),
-        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
-    );
+fn control_signatures_cannot_substitute_for_document_proofs() {
+    let identity = Identity::from_seed([8; 32]);
+    let mut doc = Document::create(&identity, "Alice", "Post".into(), None, None).unwrap();
+    doc.signature = identity.sign(doc.id.as_bytes());
+    Identity::verify(&doc.metadata.author, doc.id.as_bytes(), &doc.signature).unwrap();
+    assert!(doc.verify().is_err());
 }
 
 #[test]
@@ -231,11 +225,27 @@ fn long_form_preserves_markdown_and_keeps_file_and_wire_limits() {
 }
 
 #[test]
+fn circle_and_ai_metadata_survive_hybrid_export() -> anyhow::Result<()> {
+    for file in [
+        include_str!("fixtures/sealed-circle-post.mdt"),
+        include_str!("fixtures/sealed-ai-circle.mdt"),
+    ] {
+        let post = Document::from_markdown(file)?;
+        assert_eq!(post.metadata.format, "mdt.post.v4");
+        assert_eq!(post.to_markdown()?, file);
+    }
+    Ok(())
+}
+
+#[test]
 fn independently_signed_file_preserves_bytes_across_json_exchange() {
     use sha2::{Digest, Sha256};
     let file = include_str!("fixtures/sealed-post.mdt");
     let post = Document::from_markdown(file).unwrap();
-    assert_eq!(post.id, hex::encode(Sha256::digest(file.as_bytes())));
+    assert_eq!(
+        post.id,
+        hex::encode(Sha256::digest(post.canonical_markdown().unwrap()))
+    );
     let wire = serde_json::to_vec(&post).unwrap();
     let received: Document = serde_json::from_slice(&wire).unwrap();
     assert_eq!(received.to_markdown().unwrap().as_bytes(), file.as_bytes());

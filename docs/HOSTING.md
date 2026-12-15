@@ -24,6 +24,24 @@ flowchart TB
 
 The tracker is a directory and optional content custodian. It is not an Iroh transport relay and does not enumerate the whole P2P network. A larger deployment does not remove protocol or configured capacity bounds. The repository's existing 10,000-peer synthetic benchmark is not a million-peer production result.
 
+## Community timestamp witnesses
+
+[Deploy a small community tracker on Railway](https://railway.com/new/template/9O4A66)
+with a single replica and a private volume. Choose a permanent community
+name at deployment and follow the [backup and verification guide](../deploy/railway/README.md).
+
+A small tracker can [witness a selected community](WITNESSES.md) without
+hosting posts or media. The [witness-only configuration](../deploy/witness/tracker.toml)
+limits admission by author and topic, signs checkpoint batches and keeps a
+separate durable log. Back up the entire private `witness/` directory.
+
+To host a public feed, enable content storage and leave `only = false` in
+`[witness]`. The [fresh community configuration](../deploy/railway/community.toml)
+accepts explicit submissions and disables media storage. The tracker advertises
+its own community at `GET /v1/communities`. Optional `[[communities]]` entries
+can advertise other operators' origins and keys. Publish your key through an
+independent channel so readers can [verify it before subscribing](TRACKER.md#browse-and-subscribe).
+
 ## 1. Personal deployment
 
 From the repository root, with Docker Compose installed:
@@ -131,8 +149,8 @@ The AWS adapter does not install a public load balancer/ingress controller, node
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Standard S3 credentials; workload/instance identity also supported by the S3 client |
 | `MDT_CONTENT`, `MDT_MEDIA` | Enable content/media custody; directory-only requires both `false` |
 | `MDT_WRITES_PER_MINUTE` | Shared PostgreSQL admission budget, or one-process SQLite budget |
-| `MDT_WRITE_TOKEN` | Optional bearer token required for announcements, bindings, content and media writes |
-| `MDT_TRACKER_TOKEN` | Corresponding environment variable for MDT CLI/client writes |
+| `MDT_WRITE_TOKEN` | Optional bearer token required for announcements, bindings, content, media and witness writes |
+| `MDT_TRACKER_TOKEN` | Client token for general tracker writes. Community subscriptions and witness requests never send it. |
 
 Default quotas remain 10,000 peers, 1,000,000 provider rows, 100,000 rows per provider, 160,000 bindings, 100,000 documents and 512 MiB serialized document data. The default write budget is 120/minute; community templates use 1,200/minute. Keep quotas identical across replicas. Change the `[limits]` TOML table to raise capacity deliberately. Native protocol limits remain separate.
 
@@ -167,10 +185,20 @@ On S3 deployments, alert when `mdt_s3_media_charged_bytes / mdt_s3_media_capacit
 archive/
   records/<author-key>/<root-id>/<record-id>.mdt
   receipts/<record-id>.json
+  certificates/<sha256>
   media/<media-hash>
 ```
 
-The `.mdt` bytes remain portable signed Markdown. A receipt contains the author's original public-cache authorization and the acceptance time. These JSON receipts are tracker custody records, not the MDT document format. Verify receipts at their recorded acceptance time during recovery; new HTTP uploads still require fresh author authorization. A bare MDT file in the archive never authorizes public publication. The archive must be private, including retained withdrawals and media. Object keys derive from signed metadata.
+The `.mdt` file contains canonical Markdown. A `mdt.tracker.receipt/2` record
+stores the author's public-cache authorization, acceptance time and either a
+standalone hybrid proof or a certificate digest with its inclusion path.
+Keep **all three** of records, receipts and certificates. Replay reassembles
+the proof, checks the file ID and verifies both signatures and the authorization
+at the recorded acceptance time. New HTTP uploads require fresh authorization.
+The archive deduplicates certificates as it receives batched posts. It does
+not request proof upgrades from authors automatically.
+
+A bare MDT file in the archive never authorizes public publication. The archive must be private, including retained withdrawals and media. Object keys derive from signed metadata.
 
 SQLite and PostgreSQL reserve capacity by record ID before any archive write. A quota rejection creates neither a record nor a receipt. The tracker stages the projection under the database writer lock, writes the record and then its receipt, and commits the projection before HTTP success. A duplicate ID already in the projection consumes no further archive space. Slow archive writes can delay other writers.
 
@@ -189,16 +217,47 @@ docker compose -f deploy/personal/compose.yaml start tracker
 
 For community/cluster deployments, back up the private object archive independently of PostgreSQL snapshots. S3 versioning helps with accidental overwrites but is not an independent backup. PostgreSQL snapshots also preserve expiring presence/bindings; archive replay only restores authorized content, revisions and withdrawals. Peer presence and externally verified bindings reannounce/reverify after cache loss.
 
-To rebuild:
+### Preserve existing classic links
+
+Fresh deployments start with an empty archive and database. A single-writer
+SQLite tracker with existing public links can instead use
+[`preserve_classic = true`](../deploy/railway/official.toml). This mode
+requires local storage and the original `tracker.sqlite` on the mounted
+volume. **Keep that database.** The tracker refuses to start without it.
+PostgreSQL and S3 deployments cannot enable this mode.
+
+| Data | Purpose with classic links enabled |
+| --- | --- |
+| `tracker.sqlite`, `archive/` and existing blobs | Serve eligible classic posts and media by their original IDs, preserving withdrawal checks |
+| `archive-v4/` | Receive new hybrid records, publication receipts, certificates and media using the layout above |
+| `witness/` | Retain the independent signing key, observations, latest signed checkpoint and peer heads |
+
+The public viewer verifies `mdt.post.v1`, `mdt.post.v2` and
+`mdt.withdrawal.v1` with their original Ed25519 rules and labels them
+**Archived · Ed25519**. Classic records stay out of hybrid search and
+community feeds. A failed hybrid proof is always rejected. Serving an old URL
+does not upgrade the signature, issue a timestamp or make the post eligible
+for hybrid import.
+
+Back up and restore the complete stopped volume for this mode. Offline
+replay reads only the active hybrid archive. It cannot rebuild classic
+links or witness history. Verify a known classic link, its media, a new
+hybrid post and a withdrawn ID on the restored copy before serving traffic.
+Follow the [witness backup procedure](WITNESSES.md#cost-and-backups) to
+avoid rolling a signed log back.
+
+### Rebuild a hybrid-only index
 
 1. Stop **all API replicas** and ingestion into this archive. Back up the old database and archive.
-2. Restore files/receipts/media to a private archive. Use a new, empty dedicated SQLite path or PostgreSQL database. Do not merge unrelated trackers by reusing a database.
+2. Restore records, receipts, certificates and media to a private archive. Use a new, empty dedicated SQLite path or PostgreSQL database. Do not merge unrelated trackers by reusing a database.
 3. Run `mdt-tracker replay` with the same archive configuration and new database. Personal Compose can run `docker compose -f deploy/personal/compose.yaml run --rm --no-deps tracker replay` after replacing only its SQLite cache. Kubernetes can use a one-off Job with the same image and Secret while the Deployment is scaled to zero.
 4. Require successful replay and verify known withdrawn records are absent from search/public reads before resuming clients. Inspect `/ready` and smoke-test a public post plus media.
 
 A nonempty archive with an empty projection refuses normal startup. Interrupted/invalid replay leaves a recovery marker and, for PostgreSQL, a shared maintenance latch. A session advisory lock prevents simultaneous PostgreSQL replays; a filesystem lock prevents two processes from using one local data directory. Fix the reported data problem and rerun replay. Do not simply remove the recovery marker to bypass verification.
 
-**Legacy tracker caches:** older versions stored documents in SQL without retained public authorization receipts. New uploads are archived; old cached rows cannot be fully reconstructed from the new archive until authors reauthorize/resubmit them. Keep a full legacy database/blob backup during migration. MDT client libraries already have their independent portable journals; do not confuse client-profile recovery with tracker recovery or invent author publication signatures for old cache rows.
+Keep older tracker backups with their original reader. Earlier documents
+and receipts cannot be replayed by this version. Never synthesize publication
+permissions during recovery.
 
 ## Upgrade and validation status
 
@@ -217,4 +276,4 @@ python3 scripts/check-hosting-packages.py
 python3 scripts/check-hosting-containers.py
 ```
 
-Railway's live plan requires a linked project; this checkout is not linked. No cloud resources were provisioned, no image was pushed, and no live AWS/Railway availability or price claim follows from local tests. Million/billion-peer routing, regional partitions, multi-tracker clients, large-volume recovery benchmarks and real cloud failover remain the next scaling work.
+Railway's live plan requires a linked project; this checkout is not linked. No cloud resources were provisioned, no image was pushed, and no live AWS/Railway availability or price claim follows from local tests. Million/billion-peer routing, regional partitions, large-volume recovery benchmarks and real cloud failover remain the next scaling work.

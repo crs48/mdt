@@ -29,6 +29,7 @@ mod files;
 pub mod invite_requests;
 pub mod onboarding;
 pub mod website;
+mod witness;
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
@@ -81,6 +82,7 @@ pub enum Request {
         include_private: bool,
     },
     OrganizeLibrary,
+    CompactProofs,
     History {
         id: String,
         #[serde(default)]
@@ -94,6 +96,8 @@ pub enum Request {
     },
     Revise {
         parents: Vec<String>,
+        /// Optionally submit the public revision to this pinned community after saving.
+        witness_policy: Option<PathBuf>,
         body: String,
         #[serde(default)]
         attachments: Vec<PathBuf>,
@@ -123,6 +127,8 @@ pub enum Request {
     },
     PublishFile {
         path: PathBuf,
+        /// Absolute path to a JSON witness policy for this publication only.
+        witness_policy: Option<PathBuf>,
         idempotency_key: Option<String>,
         #[serde(default = "yes")]
         resolve_mentions: bool,
@@ -150,6 +156,33 @@ pub enum Request {
     },
     Fetch {
         id: String,
+    },
+    /// Inspect an origin's advertised witness key without pinning it.
+    WitnessInfo {
+        origin: String,
+    },
+    /// Submit a public post to the community pinned by an absolute policy path.
+    WitnessSubmit {
+        id: String,
+        policy: PathBuf,
+    },
+    /// Check receipts and optionally export a new JSON file. Paths must be absolute.
+    WitnessCheck {
+        id: String,
+        policy: PathBuf,
+        #[serde(default)]
+        offline: bool,
+        export: Option<PathBuf>,
+        /// Inclusive observation deadline in Unix seconds.
+        by: Option<u64>,
+    },
+    /// Verify an exported proof offline against a local post and pinned policy.
+    WitnessVerify {
+        id: String,
+        policy: PathBuf,
+        proof: PathBuf,
+        /// Inclusive observation deadline in Unix seconds.
+        by: Option<u64>,
     },
     TrackerConfigure {
         url: String,
@@ -242,6 +275,8 @@ pub enum Request {
     /// Signed public post. Publishing makes it available to peers; it is not a delivery receipt.
     Post {
         body: String,
+        /// Absolute path to a JSON witness policy for this publication only.
+        witness_policy: Option<PathBuf>,
         #[serde(default)]
         circle_id: Option<String>,
         #[serde(default)]
@@ -497,6 +532,12 @@ impl Host {
                     .await??,
                 )?)
             }
+            Request::CompactProofs => {
+                let store = self.store.clone();
+                let compacted =
+                    tokio::task::spawn_blocking(move || store.compact_proofs()).await??;
+                Ok(json!({"compacted":compacted}))
+            }
             Request::OrganizeLibrary => {
                 let store = self.store.clone();
                 let report =
@@ -532,13 +573,17 @@ impl Host {
             }
             Request::Revise {
                 parents,
+                witness_policy,
                 body,
                 attachments,
                 keep_media,
                 idempotency_key,
             } => {
-                self.revise(parents, body, attachments, keep_media, idempotency_key)
-                    .await
+                let policy = witness::prepare(witness_policy).await?;
+                let saved = self
+                    .revise(parents, body, attachments, keep_media, idempotency_key)
+                    .await?;
+                Ok(witness::after_publish(&self.store, saved, policy).await)
             }
             Request::Withdraw { id, reason } => {
                 let store = self.store.clone();
@@ -548,7 +593,7 @@ impl Host {
                 }).await?
             }
             Request::LibraryInfo => Ok(
-                json!({"format":"mdt.library.v2","document_format":POST_FORMAT,"readable_formats":[POST_FORMAT,WITHDRAWAL_FORMAT],"content_id":"sha256_file_bytes","front_matter":"toml","profile":self.store.root(),"content_files":self.store.root().join("library"),"contains_private_imports":true,"placement":"signed_metadata","legacy_private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
+                json!({"format":"mdt.library.v3","document_format":POST_FORMAT,"readable_formats":[POST_FORMAT,WITHDRAWAL_FORMAT],"content_id":"sha256_canonical_markdown","proofs":"Ed25519+ML-DSA-44","front_matter":"toml","profile":self.store.root(),"content_files":self.store.root().join("library"),"contains_private_imports":true,"placement":"signed_metadata","legacy_private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"mail_address":self.store.identity().mail_address(),"watcher_requires_explicit_process":true}),
             ),
             Request::IndexRebuild => {
                 let store = self.store.clone();
@@ -607,12 +652,16 @@ impl Host {
             }
             Request::PublishFile {
                 path,
+                witness_policy,
                 idempotency_key,
                 resolve_mentions,
                 destinations,
             } => {
-                self.publish_file(path, idempotency_key, resolve_mentions, destinations)
-                    .await
+                let policy = witness::prepare(witness_policy).await?;
+                let saved = self
+                    .publish_file(path, idempotency_key, resolve_mentions, destinations)
+                    .await?;
+                Ok(witness::after_publish(&self.store, saved, policy).await)
             }
             Request::IngestFile { path } => {
                 ensure!(path.is_absolute(), "Input path must be absolute");
@@ -663,6 +712,27 @@ impl Host {
                 .await?
             }
             Request::Fetch { id } => self.fetch(&id).await,
+            Request::WitnessInfo { origin } => witness::info(&origin).await,
+            Request::WitnessSubmit { id, policy } => witness::submit(&self.store, id, policy).await,
+            Request::WitnessCheck {
+                id,
+                policy,
+                offline,
+                export,
+                by,
+            } => witness::check(&self.store, id, policy, offline, export, by).await,
+            Request::WitnessVerify {
+                id,
+                policy,
+                proof,
+                by,
+            } => {
+                let store = self.store.clone();
+                tokio::task::spawn_blocking(move || {
+                    witness::verify(&store, &id, &policy, &proof, by)
+                })
+                .await?
+            }
             Request::NetworkStatus => Ok(serde_json::to_value(self.discovery.snapshot()?)?),
             Request::TrackerConfigure {
                 url,
@@ -857,6 +927,7 @@ impl Host {
             Request::Post {
                 body,
                 circle_id,
+                witness_policy,
                 reply_to,
                 attachments,
                 idempotency_key,
@@ -875,6 +946,7 @@ impl Host {
                     attachments.iter().all(|p| p.is_absolute()),
                     "Attachment paths must be absolute"
                 );
+                let policy = witness::prepare(witness_policy).await?;
                 let store = self.store.clone();
                 let media = tokio::task::spawn_blocking(move || {
                     attachments
@@ -898,7 +970,7 @@ impl Host {
                     .await?;
                 let id = result["post"]["id"].as_str().unwrap().to_owned();
                 result["deliveries"] = self.deliver_queued(&id).await?;
-                Ok(result)
+                Ok(witness::after_publish(&self.store, result, policy).await)
             }
             Request::Share { id } => {
                 self.store.make_public(&id)?;

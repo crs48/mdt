@@ -5,9 +5,13 @@ pub mod archive;
 #[cfg(feature = "server")]
 pub mod backend;
 pub mod bluesky;
+mod circle_mail;
 pub mod client;
+pub mod communities;
 #[cfg(feature = "server")]
 pub mod config;
+#[cfg(feature = "server")]
+mod drafts;
 pub mod limits;
 pub mod local;
 #[cfg(feature = "server")]
@@ -16,6 +20,4 @@ pub mod protocol;
 pub mod registry;
 #[cfg(feature = "server")]
 pub mod server;
-
-#[cfg(feature = "server")]
-mod drafts;
+pub mod witness;

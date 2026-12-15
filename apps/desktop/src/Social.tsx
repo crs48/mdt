@@ -1,3 +1,4 @@
+import { QuestionPost, type QuestionTools } from "./QuestionPost";
 import { AiBadge } from "./AiBadge";
 import { readAudience } from "./audience";
 import { useEffect, useState, useRef, useMemo } from "react";
@@ -164,6 +165,7 @@ export function useConversation(
 }
 
 export type Tools = {
+  questionTools: QuestionTools;
   groupName: (id: string) => string;
   counts: Record<string, Counts>;
   index: Map<string, Post>;
@@ -411,7 +413,7 @@ export function RichPost({
   const multiple = count + (quoted?.count ?? 0) > 1;
   const collapsed = multiple && !full && !expanded;
   return (
-    <>
+    <QuestionPost post={post} questions={tools.questionTools} full={full}>
       <RenderContent
         key={post.id}
         tools={tools}
@@ -434,7 +436,7 @@ export function RichPost({
           {expanded ? "Show less" : "Show more"}
         </Button>
       )}
-    </>
+    </QuestionPost>
   );
 }
 export function ShareOptions({

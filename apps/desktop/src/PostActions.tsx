@@ -81,7 +81,12 @@ export function PostActions({
             This key signed the content. A signature does not verify a
             real-world identity or the truth of a post.
           </p>
+          <small>Author key</small>
           <code className="post-author-key">{post.metadata.author}</code>
+          <small>Post ID</small>
+          <code className="post-author-key" style={{ userSelect: "all" }}>
+            {post.id}
+          </code>
           <Revisions
             post={post}
             author={author}

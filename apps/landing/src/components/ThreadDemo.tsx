@@ -4,7 +4,7 @@ import { asset, cn } from '../lib/utils';
 import posts from '../data/thread.json';
 
 const short = (value: string) => `${value.slice(0, 8)}…`;
-const displayFile = (raw: string) => raw.replace(/^(id|signature|author|reply_to) = "([a-f0-9]+)"$/gm, (_, key, value: string) => `${key} = "${value.slice(0, 12)}…"`);
+const displayFile = (raw: string) => raw.replace(/^(id|signature|author|reply_to) = "([A-Za-z0-9_-]+)"$/gm, (_, key, value: string) => `${key} = "${value.slice(0, 12)}…"`);
 
 export default function ThreadDemo() {
   const [selected, setSelected] = useState(0);
@@ -58,13 +58,13 @@ export default function ThreadDemo() {
           </div>
           <Tabs defaultValue="file" className="file-viewer">
             <div className="file-viewer-bar">
-              <TabsList aria-label="View selected file"><TabsTrigger value="file">Markdown file</TabsTrigger><TabsTrigger value="read">Reading view</TabsTrigger></TabsList>
+              <TabsList aria-label="View selected file"><TabsTrigger value="file">Portable .mdt</TabsTrigger><TabsTrigger value="read">Reading view</TabsTrigger></TabsList>
               <button className="text-button" onClick={copy} aria-label="Copy complete signed Markdown file">{copied ? 'Copied ✓' : 'Copy'}</button>
             </div>
             <TabsContent value="file"><pre className="source-code" tabIndex={0} aria-label={`${post.name}’s signed MDT file`}><code>{displayFile(post.raw)}</code></pre></TabsContent>
             <TabsContent value="read"><div className="reading-view"><span className="text-xs text-muted-foreground">{post.name} · signed Markdown</span><p className="mt-5 text-xl leading-relaxed tracking-tight">{post.body}</p>{post.replyTo && <p className="mt-7 font-mono text-[11px] text-muted-foreground">reply_to = {short(post.replyTo)}</p>}</div></TabsContent>
           </Tabs>
-          <div className="file-footer"><span>IDs shortened for display.</span><a href={asset(`examples/thread/${post.filename}`)} download>Download full .mdt <span aria-hidden="true">↓</span></a></div>
+          <div className="file-footer"><span>IDs and proofs shortened for display.</span><a href={asset(`examples/thread/${post.filename}`)} download>Download full .mdt <span aria-hidden="true">↓</span></a></div>
           <a className="mt-4 inline-block text-xs underline min-[761px]:hidden" href="#sample-thread" onClick={event=>{
             event.preventDefault();
             const selectedPost=document.querySelector<HTMLElement>('#sample-thread [aria-pressed="true"]');

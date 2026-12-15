@@ -10,6 +10,23 @@ Rust core, a command-line client, and a hosted public tracker/viewer. Posts are 
 its author key and signature; images, videos, and other attachments travel between
 peers as verified, content-addressed files.
 
+## Community trackers
+
+In **Your network**, open **Community trackers** to explore
+[tracker.mdt.sh](https://tracker.mdt.sh/v1/communities) or another operator's
+directory. Check the full witness key through a trusted channel before
+subscribing. You choose which public posts to send to each community.
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/9O4A66)
+
+[Host a lightweight community on Railway](deploy/railway/README.md) ·
+[CLI and desktop subscriptions](docs/TRACKER.md#community-trackers) ·
+[How timestamp quorums work](docs/WITNESSES.md)
+
+**This preview uses a new signing format.** Use a fresh profile for v4.
+Keep earlier profiles and the matching app version for access to older posts.
+See [signing keys and recovery](docs/SIGNING_KEYS.md).
+
 ## Try it
 
 [Download MDT for macOS, Windows, or Linux](https://mdt.sh/#download). [Desktop previews](https://github.com/crs48/mdt/releases/latest) follow successful builds of `main`. The Mac app is ad-hoc signed without notarization and the Windows installer is unsigned. See [release details](apps/landing/README.md#publishing) for formats and verification.
@@ -52,8 +69,8 @@ For automatic updates, choose scheduled GitHub Pages builds or a live server on 
 
 ## What works
 
-- Ed25519 author signatures over exact metadata and Markdown bytes, with whole-file SHA-256 IDs; offline
-  verification, strict headers, and tamper rejection.
+- Hybrid Ed25519 and ML-DSA-44 signatures over canonical Markdown and metadata.
+  Compact archive proofs preserve immutable post IDs and witness receipts.
 - Bluesky verification for circle participation, public posts with opaque audience IDs, private `handle/o/slug` addresses and encrypted roster delivery to members. [Circle format and invitations](docs/PROTOCOL.md#public-posts-addressed-to-circles).
 - Offline publishing, saved text drafts, SQLite transactions, chronological feed,
   replies, profile names, follow/unfollow, and a local publication record.

@@ -10,10 +10,10 @@ async fn peers_exchange_membership_and_seeding_credit_without_tracker() {
     let reader = Arc::new(Store::open(b.path()).unwrap());
     source.community_found().unwrap();
     let invite = source
-        .community_invite(&reader.identity().membership_key())
+        .community_invite(&reader.identity().public_key())
         .unwrap();
     reader
-        .community_accept(&invite, &source.identity().membership_key())
+        .community_accept(&invite, &source.identity().public_key())
         .unwrap();
     source.publish("Public post".into(), None).unwrap();
     let first = Node::start(source.clone(), true).await.unwrap();

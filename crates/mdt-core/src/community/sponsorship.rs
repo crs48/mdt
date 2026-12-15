@@ -12,9 +12,6 @@ pub struct Listing {
     signature: String,
 }
 impl Listing {
-    pub fn post_key(&self) -> Result<String> {
-        Identity::membership_post_key(&self.signature)
-    }
     fn message(&self, account: &str) -> Result<Vec<u8>> {
         Ok(bytes(
             self.proof.root(),
@@ -41,7 +38,7 @@ impl Listing {
 impl Store {
     pub fn sponsor_listing(&self, account: &str) -> Result<Listing> {
         self.community_update(|p, id| {
-            let author = id.membership_key();
+            let author = id.public_key();
             let proof = p.graph.public_proof(&author, 0)?;
             let mut listing = Listing {
                 author,

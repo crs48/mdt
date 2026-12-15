@@ -55,6 +55,12 @@ const TABLES: &[Table] = &[
         post_column: None,
     },
     Table {
+        name: "circle_addresses",
+        columns: &["author", "address"],
+        keys: 1,
+        post_column: None,
+    },
+    Table {
         name: "circle_people",
         columns: &["owner", "id", "author", "name"],
         keys: 3,
@@ -320,7 +326,20 @@ fn retain_change(
         } else {
             let raw: String =
                 db.query_row("SELECT data FROM posts WHERE id=?", [id], |r| r.get(0))?;
-            let post: Document = serde_json::from_str(&raw)?;
+            use rusqlite::OptionalExtension;
+            let mut post: Document = serde_json::from_str(&raw)?;
+            if let Some(sig) = db
+                .query_row(
+                    "SELECT signature FROM pending_proofs WHERE post_id=?",
+                    [id],
+                    |r| r.get(0),
+                )
+                .optional()?
+            {
+                post.signature = sig;
+            } else if post.signature.is_empty() {
+                post = library::indexed_document(root, db, &post, id)?;
+            }
             let public = db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM public_log WHERE post_id=?)",
                 [id],
@@ -332,9 +351,15 @@ fn retain_change(
         };
         db.execute("INSERT INTO post_files VALUES(?,?) ON CONFLICT(post_id) DO UPDATE SET path=excluded.path",params![id,path.to_string_lossy()])?;
         if change.table == "posts" {
+            let observed: i64 = db.query_row(
+                "SELECT added FROM proof_members WHERE post_id=?",
+                [id],
+                |row| row.get(0),
+            )?;
             change
                 .values
                 .push(Value::String(path.to_string_lossy().into()));
+            change.values.push(Value::from(observed));
         }
     }
     Ok(change)
@@ -373,6 +398,7 @@ fn persist_transaction(root: &Path, tx: &Transaction<'_>) -> Result<()> {
             )
         })
         .collect::<Result<Vec<_>>>()?;
+    crate::archive::finish_pending(root, tx)?;
     if !changes.is_empty() {
         let next = append(root, cursor(tx)?, changes)?;
         set_cursor(tx, &next)?;
@@ -403,7 +429,10 @@ fn replay_change(
         .find(|t| t.name == change.table)
         .context("Unsupported journal table")?;
     if t.name == "posts" && !change.delete {
-        ensure!(change.values.len() == 2, "Invalid post journal record");
+        ensure!(
+            matches!(change.values.len(), 2 | 3),
+            "Invalid post journal record"
+        );
         let id = change.values[0].as_str().context("Invalid post ID")?;
         let relative = change.values[1].as_str().context("Invalid post path")?;
         let path = library::checked_path(root, Path::new(relative))?;
@@ -431,6 +460,16 @@ fn replay_change(
                 "Noncanonical journal post path"
             );
             Store::insert(db, &post)?;
+            if let Some(time) = change.values.get(2) {
+                let observed = time
+                    .as_i64()
+                    .filter(|t| *t > 0)
+                    .context("Invalid local observation time")?;
+                db.execute(
+                    "UPDATE proof_members SET added=min(added,?) WHERE post_id=?",
+                    params![observed, id],
+                )?;
+            }
             let source = documents.and_then(|paths| paths.get(id)).unwrap_or(&path);
             db.execute("INSERT INTO post_files VALUES(?,?) ON CONFLICT(post_id) DO UPDATE SET path=excluded.path",params![id,source.strip_prefix(root)?.to_string_lossy()])?;
         }
@@ -705,6 +744,14 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
         }
         tx.execute("DELETE FROM attachments", [])?;
         tx.execute("DELETE FROM post_files", [])?;
+        tx.execute("DELETE FROM proof_cursors", [])?;
+        for table in ["proof_members", "proof_events"] {
+            tx.execute(&format!("DELETE FROM {table}"), [])?;
+            tx.execute(
+                &format!("INSERT INTO {table} SELECT * FROM rebuilt.{table}"),
+                [],
+            )?;
+        }
         for table in [
             "revision_edges",
             "revision_dependencies",

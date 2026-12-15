@@ -15,6 +15,40 @@ fn in_feed(store: &Store, post: &Document) -> bool {
 }
 
 #[test]
+fn mail_addresses_are_bound_to_the_author_and_resolve_from_compacted_posts() -> anyhow::Result<()> {
+    let (_aroot, alice) = profile();
+    let (_broot, bob) = profile();
+    let (_croot, carol) = profile();
+    let owner = bob.identity().public_key();
+    let address = bob.identity().mail_address();
+    assert_eq!(mdt_core::Identity::mail_author(&address)?, owner);
+    assert!(mdt_core::Identity::mail_author(&owner).is_err());
+    let circle = alice.save_circle(None, "friends")?;
+    assert!(
+        alice
+            .change_member(&circle.id, &owner, "Bob", true)
+            .is_err()
+    );
+    assert!(alice.circle_members(&circle.id)?.is_empty());
+
+    let first = bob.publish("Hello".into(), None)?;
+    bob.publish("Second".into(), None)?;
+    bob.compact_proofs()?;
+    alice.receive_public(&bob.get(&first.id)?.unwrap())?;
+    let invite = alice.change_member(&circle.id, &owner, "Bob", true)?;
+    assert!(carol.accept_circle(&invite).is_err());
+    bob.accept_circle(&invite)?;
+    alice.rebuild_index()?;
+    assert_eq!(
+        alice.circle_members(&circle.id)?,
+        std::slice::from_ref(&owner)
+    );
+    let second = alice.save_circle(None, "another")?;
+    bob.accept_circle(&alice.change_member(&second.id, &owner, "Bob", true)?)?;
+    Ok(())
+}
+
+#[test]
 fn public_bytes_private_membership_and_stable_ids() {
     let (_aroot, alice) = profile();
     let (_broot, bob) = profile();
@@ -27,7 +61,7 @@ fn public_bytes_private_membership_and_stable_ids() {
     let hint = alice.owned_audience(&circle.id).unwrap();
     let post = alice.publish(hint.attach("Walk?").unwrap(), None).unwrap();
     let invite = alice
-        .circle_invitation(&circle.id, &bob.identity().public_key(), true)
+        .circle_invitation(&circle.id, &bob.identity().mail_address(), true)
         .unwrap();
     assert!(
         !post
@@ -119,7 +153,7 @@ fn signed_reply_chains_resolve_in_reverse_and_edits_keep_the_circle() {
     carol
         .accept_circle(
             &alice
-                .circle_invitation(&c.id, &carol.identity().public_key(), true)
+                .circle_invitation(&c.id, &carol.identity().mail_address(), true)
                 .unwrap(),
         )
         .unwrap();
@@ -243,7 +277,7 @@ fn private_addresses_are_unique_per_creator_and_copied_rosters_are_independent()
         chris
             .accept_circle(
                 &store
-                    .circle_invitation(id, &chris.identity().public_key(), true)
+                    .circle_invitation(id, &chris.identity().mail_address(), true)
                     .unwrap(),
             )
             .unwrap()
@@ -299,7 +333,8 @@ fn private_addresses_are_unique_per_creator_and_copied_rosters_are_independent()
 fn earlier_local_rosters_keep_their_ids_and_members_without_sending_mail() {
     let (dir, alice) = profile();
     let owner = alice.identity().public_key();
-    let bob = mdt_core::Identity::generate().public_key();
+    let member = mdt_core::Identity::generate();
+    let bob = member.public_key();
     let id = "K3yq7mV2_nP8sW4x";
     drop(alice);
     let db = rusqlite::Connection::open(dir.path().join("mdt.sqlite")).unwrap();
@@ -318,6 +353,10 @@ fn earlier_local_rosters_keep_their_ids_and_members_without_sending_mail() {
     assert_eq!(c.id, id);
     assert_eq!(alice.circle_members(id).unwrap(), vec![bob]);
     assert!(alice.pending_circle_mail().unwrap().is_empty());
+    assert!(alice.save_circle(Some(id), "east-bay-friends").is_err());
+    alice
+        .change_member(id, &member.mail_address(), "", true)
+        .unwrap();
     alice.save_circle(Some(id), "east-bay-friends").unwrap();
     assert!(
         alice
