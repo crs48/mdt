@@ -24,7 +24,11 @@ The demo abbreviates long identifiers only on screen. Clipboard and download act
 
 ## Publishing
 
-Every push to `main` runs [Desktop releases and website](../../.github/workflows/pages.yml). Manual dispatch on `main` builds a fresh preview from that commit. The version is `0.1.<workflow run number>` in the Tauri bundles and the release tag is `v0.1.<number>`. A retry keeps its original version. No source version or lockfile edits are committed. The scripts reject versions outside the 0.x.x series.
+Every push to `main` triggers [Desktop releases and website](../../.github/workflows/pages.yml). The [version planner](../../scripts/desktop-release.mjs) reads all commits since the last published desktop release, including merged branches and changes from skipped or failed runs. It picks one bump for the batch using the [commit conventions](../../CONTRIBUTING.md#desktop-versions). The version flows into each native package, the signing checks and the GitHub release tag. The workflow never edits a source version or a lockfile.
+
+Runs on main are serialized so two builds cannot claim the same version. A retry keeps the original tag. A fresh manual dispatch from an already released commit takes a patch bump, which allows a new signed build of that revision. A draft from another run reserves its tag without hiding unreleased changes. The public release notes group changes and put migration warnings first.
+
+Run `node --test scripts/desktop-release.test.mjs` and `bash scripts/check-release.sh` to check the planner and publisher offline.
 
 | Download | Build |
 | --- | --- |

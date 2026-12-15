@@ -38,3 +38,25 @@ of Git.
 
 No contribution agreement or copyright assignment is required. Dependencies keep
 their own licenses; MDT's MIT license applies to this project's original code.
+
+## Desktop versions
+
+While MDT is pre-1.0, each release gets the largest bump required by any commit since the previous desktop release. Use a Conventional Commit subject, including in the final title of a squash merge.
+
+| Commit example | Next version from `0.2.7` | Release notes |
+| --- | --- | --- |
+| `fix(sync): recover interrupted downloads` | `0.2.8` | Fixes |
+| `perf: speed up search` or other changes | `0.2.8` | Improvements |
+| `feat(calls): add live captions` | `0.3.0` | New features |
+| `refactor(files)!: change the export format` | `0.3.0` | Breaking changes with an upgrade warning |
+
+For any incompatible change, add `!` before the colon or include a `BREAKING CHANGE:` or `BREAKING-CHANGE:` footer. Use the footer to tell people who is affected, what to keep, and how to upgrade. Its text appears in the release notes.
+
+```text
+feat(files)!: change the export format
+
+BREAKING CHANGE: Export your drafts with the previous version before upgrading.
+  Keep the old files until you have checked the new imports.
+```
+
+Automatic releases stay on `0.x.x`. Moving to 1.0 requires a deliberate change to the release policy.
