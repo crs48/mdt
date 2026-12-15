@@ -136,6 +136,40 @@ struct Header {
 }
 
 impl Document {
+    /// Visible text only. MDT's display metadata, attachment labels and
+    /// internal references are rendered separately in compact previews.
+    pub fn plain_text(&self) -> String {
+        use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+        let mut text = String::new();
+        let mut skip_depth = 0;
+        for event in Parser::new(&self.body) {
+            if skip_depth > 0 {
+                match event {
+                    Event::Start(_) => skip_depth += 1,
+                    Event::End(_) => skip_depth -= 1,
+                    _ => {}
+                }
+                continue;
+            }
+            match event {
+                Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. })
+                    if dest_url.starts_with("mdt://") || dest_url.starts_with("media/") =>
+                {
+                    skip_depth = 1;
+                }
+                Event::Text(part) | Event::Code(part) => text.push_str(&part),
+                Event::SoftBreak
+                | Event::HardBreak
+                | Event::Rule
+                | Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item) => {
+                    text.push(' ')
+                }
+                _ => {}
+            }
+        }
+        text
+    }
+
     pub fn create(
         identity: &Identity,
         name: &str,

@@ -66,6 +66,69 @@ Search supports `from:mira`, `via:bluesky`, `has:link`, `has:media` and
 loaded posts in the current feed. Bookmarks stay on this device per identity.
 Escape restores the filters and reading position from before search.
 
+## Network
+
+The map and **People** list show accounts you follow and matches from discovery.
+Search by name, platform handle or public key. Search and the **Following**,
+**New** and **Waiting** filters update both views. Use the arrows on the map
+to browse more than six people.
+
+- Hover or focus a person to check their status. A green line records a past
+  sync. The person may be offline now. An amber line means a first sync is
+  pending or the account needs fresh verification.
+- Select someone to check the linked account, copy their public key, follow
+  them or view their posts. If a friend sends a peer ticket, use **Connect
+  peer** to sync directly. A successful sync updates an existing match even
+  when automatic discovery is paused.
+- **Find people** checks connected accounts. **Discovery settings** controls
+  automatic follows, public caching and Bluesky backup. The status beside
+  **Your network** describes discovery.
+- **Invite friends** shows available invitations, requests and community
+  details. Offline invitations use the recipient’s public membership key.
+- **Sharing** shows seeding status and your all-time share ratio. Choose
+  **Sharing settings** to see current limits or **View live transfers** to
+  inspect individual uploads and downloads.
+
+## Transfers and background resources
+
+Choose **Transfers** in the sidebar, or search for “ratio” with Command/Ctrl + K.
+Opening this view in local mode reads the last checkpoint without starting peer
+networking. **Network** still manages discovery and direct connections.
+
+- The graph reports bytes exchanged in each full second of the current peer
+  session. Hover, tap or use the arrow keys to inspect a sample. Switch between
+  the last minute and the last five minutes. **Freeze view** stops display
+  updates while transfers continue.
+- Choose a peer label to isolate that device’s recent traffic. The list shows
+  active transfers and up to 50 that ended. Peer labels are temporary. A peer
+  may relay another author’s work.
+- **Content** shows the signed public name, filename or post excerpt when
+  available. Hover, focus or tap it to read more or see a local image or video
+  frame in a supported format. A download must finish verification first. Previews never request a
+  file from a peer or open a link. The history stays in memory for this session.
+- The all-time share ratio divides uploads by verified downloads. It appears
+  after the first peer download. Live media counters can include partial files.
+  [Peer selection](PEER_SELECTION.md) explains the separate smoothed ratio and
+  the data excluded from the counters.
+
+On desktop, open **Network → Sharing → Background** or **Transfers → Background**.
+The default keeps the normal
+sharing policy and automatic discovery schedule. **Data saver** fills in the
+values below. Choose **Save settings** to apply them to this profile. You can
+change each option separately or use **Restore defaults** and save again.
+
+| Setting | Data saver | When it applies |
+| --- | --- | --- |
+| Automatic sync | Five minutes between checks | While the main window is unfocused. Existing checks can finish. Manual actions and imports still run. |
+| Peer upload budget | 256 KiB per minute, up to 1 MiB at once | While unfocused. Large files may have to wait. Returning to the app restores the usual limits without adding a fresh burst. |
+| Incoming connections | One | While unfocused. Excess upload connections close when the limit drops. |
+| Release offscreen feed previews | On | While hidden. MDT unloads rendered content outside the viewport and restores it on return. Media players, open embeds and drafts stay mounted. |
+
+The upload budget controls how fast available capacity replenishes. Individual
+uploads can be faster. Connection and preview settings reduce memory demand
+without imposing a process-wide RAM ceiling. Tighter sharing limits still win.
+Phones retain their existing power, network and foreground requirements.
+
 ## Threads, sharing and media
 
 Choose **Add another post** to compose up to 25 linked posts. Each part has its

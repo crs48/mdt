@@ -1,0 +1,794 @@
+main.settings > .transfers {
+  --upload: #65d6b0;
+  --download: #a1adff;
+  --inset: clamp(14px, 2vw, 22px);
+  max-width: 1040px;
+  padding: 27px clamp(14px, 3vw, 38px) 56px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.transfers .up {
+  color: var(--upload);
+}
+.transfers .down {
+  color: var(--download);
+}
+.transfer-line,
+.transfers :is(h3, dt),
+.transfer-session,
+.transfer-item,
+.transfer-budget,
+.graph-legend,
+.graph-legend span,
+.transfer-state,
+.transfer-session span,
+.transfer-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.transfer-line {
+  justify-content: space-between;
+  gap: 12px;
+}
+.transfer-line :is(h2, h3) {
+  margin: 0;
+  font-weight: 560;
+}
+.transfer-line h2 {
+  font-size: 20px;
+  letter-spacing: -0.6px;
+}
+.transfer-line h3 {
+  font-size: 15px;
+  letter-spacing: -0.2px;
+}
+.transfer-top {
+  margin-bottom: 18px;
+}
+.transfer-status {
+  margin-right: auto;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.transfer-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.transfer-status[data-live="true"]::before {
+  background: var(--upload);
+  box-shadow: 0 0 0 4px #65d6b014;
+}
+.transfer-top button {
+  font-size: 12px;
+  min-height: 30px;
+  padding-block: 4px;
+}
+.transfer-top button svg {
+  width: 14px;
+  height: 14px;
+}
+.transfers > p {
+  margin: 0 0 14px;
+}
+.transfers > [role="alert"] {
+  color: var(--destructive);
+}
+.transfer-overview,
+.transfer-limits,
+.transfer-scroll,
+.transfer-empty {
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: #ffffff02;
+}
+.transfers dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.transfer-metrics {
+  padding: 21px 0;
+  border-bottom: 1px solid var(--border);
+}
+.transfer-metrics > div {
+  padding-inline: var(--inset);
+}
+.transfer-metrics > div + div {
+  border-left: 1px solid var(--border);
+}
+.transfers dt,
+.transfer-metrics dd:last-child {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.transfers dt {
+  font-weight: 480;
+  white-space: nowrap;
+}
+.transfer-metrics dt > svg {
+  width: 15px;
+  height: 15px;
+}
+.transfers dd {
+  margin: 0;
+}
+.transfer-metrics dd:first-of-type {
+  font-size: clamp(20px, 3.15cqw, 27px);
+  font-weight: 530;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+  line-height: 1.28;
+  margin: 6px 0 3px;
+}
+.transfer-metrics dd small {
+  font-size: 0.67em;
+  color: var(--muted-foreground);
+  margin-left: 2px;
+}
+.transfer-help {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -2px 0 -2px -3px;
+  color: var(--muted-foreground);
+  border-radius: 6px;
+}
+.transfer-help svg {
+  width: 13px;
+  height: 13px;
+}
+.transfer-help:hover,
+.transfer-help:focus-visible {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.transfer-tip,
+.graph-readout {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 10px 12px;
+  background: #303137;
+  color: var(--foreground);
+  border-radius: 8px;
+  box-shadow:
+    0 4px 18px #0004,
+    inset 0 0 0 1px #ffffff16;
+}
+.transfer-tip {
+  z-index: 100;
+  white-space: normal;
+  width: min(280px, calc(100vw - 28px));
+}
+.transfer-graph {
+  padding: 13px var(--inset) 14px;
+}
+.graph-legend {
+  gap: 20px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.graph-legend i {
+  width: 18px;
+  border-top: 2px solid;
+}
+.graph-legend i.down {
+  border-top-style: dashed;
+}
+.transfers [data-slot="segmented-control"] {
+  display: inline-flex;
+  border-radius: 7px;
+  padding: 2px;
+  background: var(--rail);
+  border: 1px solid var(--border);
+}
+.transfers [data-slot="segmented-control-item"] {
+  font-size: 12px;
+  font-weight: 480;
+  color: var(--muted-foreground);
+  padding: 3px 10px;
+  border-radius: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.transfers [data-slot="segmented-control-item"]:is([data-checked], :hover) {
+  color: var(--foreground);
+  background: #ffffff10;
+}
+.transfers [data-slot="segmented-control-item"][data-checked] {
+  background: #323338;
+  box-shadow: inset 0 0 0 1px #ffffff09;
+}
+.graph-plot {
+  position: relative;
+  height: clamp(115px, 17cqw, 158px);
+  margin: 27px 0 36px 76px;
+}
+.graph-tick {
+  position: absolute;
+  width: 100%;
+  height: 0;
+  border-top: 1px dashed #ffffff18;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  text-indent: -76px;
+  line-height: 0;
+}
+.graph-plot > svg,
+.graph-plot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.graph-plot input {
+  opacity: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+  margin: 0;
+}
+.graph-plot:has(input:focus-visible) {
+  outline: 1px solid var(--ring);
+  outline-offset: 6px;
+}
+.graph-times {
+  position: absolute;
+  width: 100%;
+  top: calc(100% + 8px);
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.graph-idle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 12px;
+  text-align: center;
+  padding: 6px 10px;
+  width: max-content;
+  max-width: 100%;
+  background: #1b1c20;
+  color: var(--muted-foreground);
+}
+.graph-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid #ffffff59;
+  pointer-events: none;
+}
+.graph-marker i {
+  position: absolute;
+  left: -0.5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px var(--background);
+}
+.graph-readout {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 10px;
+  display: grid;
+  gap: 4px;
+  white-space: nowrap;
+}
+.graph-readout[data-left="true"] {
+  left: auto;
+  right: 10px;
+}
+.graph-readout span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.graph-readout strong {
+  font-weight: 550;
+}
+.graph-readout svg,
+.transfer-session svg {
+  width: 14px;
+  height: 14px;
+}
+.transfer-session {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  gap: 18px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.transfer-session span:first-child {
+  margin-right: auto;
+  color: var(--muted-foreground);
+}
+.transfer-log {
+  margin: 26px 0 22px;
+}
+.transfer-log .transfer-line {
+  margin-bottom: 12px;
+}
+.transfer-scroll {
+  overflow: auto;
+}
+.transfer-scroll:focus-visible {
+  outline: 2px solid var(--ring);
+}
+.transfer-log table {
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.transfer-log :is(th, td) {
+  padding: 0 9px;
+  height: 54px;
+}
+.transfer-log th {
+  font-weight: 490;
+  color: var(--muted-foreground);
+  background: #ffffff03;
+  height: 34px;
+}
+.transfer-log td {
+  border-top: 1px solid var(--border);
+  color: var(--ink);
+}
+.transfer-log tr:hover td {
+  background: #ffffff04;
+}
+.transfer-log :is(td, th):first-child {
+  padding-left: var(--inset);
+}
+.transfer-log :is(td, th):last-child {
+  padding-right: var(--inset);
+  color: var(--muted-foreground);
+}
+.transfer-log :is(td, th):nth-child(n + 4) {
+  text-align: right;
+}
+/* Give the content column the remaining space without allowing a long
+   filename to push the progress and speed columns off the screen. */
+@container (width > 610px) {
+  .transfer-log :is(td, th):first-child {
+    width: 100%;
+    min-width: 145px;
+    max-width: 0;
+  }
+}
+.transfer-item {
+  color: var(--foreground);
+  gap: 10px;
+  width: 100%;
+  padding-block: 5px;
+  text-align: left;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.transfer-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.transfer-item:is(:hover, :focus-visible) strong {
+  color: var(--ring);
+}
+.transfer-item > svg,
+.transfer-preview-head svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.transfer-item-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.transfer-item strong,
+.transfer-preview-head strong {
+  font-weight: 550;
+}
+.transfer-item :is(strong, bdi),
+.transfer-preview-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.transfer-item-copy > span {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+}
+.transfer-item-copy svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.transfer-tip.transfer-preview {
+  display: grid;
+  gap: 9px;
+  width: min(320px, calc(100vw - 28px));
+  background: #26272d;
+  border-radius: 11px;
+  padding: 13px;
+  box-shadow:
+    0 8px 28px #0006,
+    inset 0 0 0 1px #ffffff1c;
+  overflow-wrap: anywhere;
+}
+.transfer-preview-head {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+  font-size: 13px;
+}
+.transfer-preview-head svg {
+  color: var(--ring);
+}
+.transfer-preview small {
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+}
+.transfer-preview-head small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.transfer-preview :is(img, video) {
+  width: 100%;
+  height: auto;
+  max-height: min(195px, 24dvh);
+  object-fit: contain;
+  background: #16171a;
+  border-radius: 6px;
+}
+.transfer-preview p,
+.transfer-preview > small {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+}
+.transfer-preview p {
+  color: var(--ink);
+  font-size: 13px;
+}
+.transfer-preview > small {
+  -webkit-line-clamp: 2;
+}
+.peer-filter {
+  padding: 0 0 12px;
+  border: 0;
+}
+.peer-filter button {
+  min-height: 26px;
+  padding: 2px 7px;
+  font-size: 12px;
+}
+.peer-filter span:first-of-type {
+  margin-right: auto;
+  color: var(--muted-foreground);
+}
+.transfer-peer button {
+  color: inherit;
+  margin: -4px -5px;
+  min-height: 26px;
+  padding: 3px 4px;
+  text-decoration: underline dotted #ffffff42;
+  text-underline-offset: 4px;
+  font:
+    11.5px ui-monospace,
+    monospace;
+}
+.transfer-peer button:hover {
+  color: var(--ring);
+}
+.transfer-state {
+  color: var(--muted-foreground);
+}
+.transfer-state[data-state="active"] {
+  color: var(--foreground);
+}
+.transfer-state[data-state="interrupted"] {
+  color: #f9bd86;
+}
+.transfer-state svg {
+  width: 13px;
+  height: 13px;
+}
+.transfer-log progress {
+  display: block;
+  width: 75px;
+  height: 3px;
+  appearance: none;
+  border: none;
+  border-radius: 2px;
+  overflow: hidden;
+  margin-top: 3px;
+}
+.transfer-log progress::-webkit-progress-bar {
+  background: var(--input);
+}
+.transfer-log progress::-webkit-progress-value {
+  background: var(--ring);
+}
+.transfer-total {
+  color: var(--muted-foreground);
+}
+.transfer-more {
+  margin: 6px 0 0;
+}
+.transfer-empty,
+.transfer-offline {
+  padding: 32px 20px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+.transfer-limits {
+  padding: 17px var(--inset);
+}
+.transfer-limits .transfer-line span {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.transfer-budget {
+  justify-content: space-between;
+  margin-top: 16px;
+  font-size: 12px;
+}
+.transfer-budget strong {
+  font-weight: 550;
+}
+.transfer-limits meter {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin: 4px 0 15px;
+}
+.transfer-limits meter::-webkit-meter-bar {
+  background: var(--input);
+  border: none;
+}
+.transfer-limits meter::-webkit-meter-optimum-value {
+  background: var(--upload);
+}
+.transfer-limits dd {
+  margin-top: 3px;
+}
+.transfer-limits p,
+.transfer-guide p {
+  margin: 10px 0 0;
+}
+.transfer-guide {
+  padding: 18px 0;
+  line-height: 1.6;
+}
+.transfer-guide summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 520;
+  color: var(--ink);
+}
+.transfer-guide h4 {
+  margin: 18px 0 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+.transfer-guide p {
+  margin-top: 5px;
+  max-width: 78ch;
+}
+.transfer-settings {
+  padding: 20px;
+}
+.transfer-settings .seeding-card {
+  margin: 0;
+}
+.transfer-settings .seeding-heading:not(:first-child) {
+  margin-top: 20px;
+}
+
+@container (max-width: 805px) {
+  .transfer-log .transfer-elapsed {
+    display: none;
+  }
+}
+@container (max-width: 685px) {
+  .transfer-log .transfer-average {
+    display: none;
+  }
+  .transfer-metrics > div {
+    padding-inline: 12px;
+  }
+}
+@container (max-width: 610px) {
+  .transfers dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 18px;
+  }
+  .transfer-metrics > div {
+    padding-inline: var(--inset);
+  }
+  .transfer-metrics > div:nth-child(3) {
+    border: 0;
+  }
+  .transfer-line .secondary span {
+    display: none;
+  }
+  .transfer-log .transfer-line {
+    flex-wrap: wrap;
+  }
+  .transfer-log :is(th, td) {
+    padding-inline: 7px;
+  }
+  .transfer-limits .transfer-line {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .transfer-session {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .graph-plot {
+    margin-left: 65px;
+  }
+  .graph-tick {
+    text-indent: -65px;
+    font-size: 10px;
+  }
+  .graph-legend {
+    gap: 10px;
+  }
+  .graph-legend i {
+    width: 11px;
+  }
+  .transfer-top {
+    gap: 8px;
+  }
+  .transfer-line h2 {
+    font-size: 16px;
+  }
+  .transfer-top button {
+    padding: 6px;
+  }
+}
+@container (max-width: 610px) {
+  /* Keep each peer and its progress together on narrow screens. */
+  .transfer-log table,
+  .transfer-log tbody {
+    display: block;
+  }
+  .transfer-log thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .transfer-log tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px;
+    padding: 12px var(--inset);
+  }
+  .transfer-log tbody tr + tr {
+    border-top: 1px solid var(--border);
+  }
+  .transfer-log tbody tr td:nth-child(n) {
+    padding: 0;
+    height: auto;
+    border: none;
+    text-align: left;
+  }
+  .transfer-log tbody tr td:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+    color: var(--muted-foreground);
+  }
+  .transfer-log tbody tr td:nth-child(3) {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .transfer-log tbody tr td:nth-child(4) {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .transfer-log tbody tr td:nth-child(5) {
+    display: block;
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: end;
+    color: var(--muted-foreground);
+  }
+  .transfer-log tbody tr td:nth-child(7) {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .transfer-log progress {
+    margin-left: auto;
+  }
+}
+@container (max-width: 505px) {
+  .transfer-log .transfer-line {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .transfer-log [data-slot="segmented-control-item"] {
+    flex: 1;
+    padding: 5px 7px;
+  }
+  .transfer-session span:first-child {
+    flex-basis: 100%;
+  }
+  .graph-times span:nth-child(even) {
+    display: none;
+  }
+  .graph-readout {
+    padding: 7px;
+    font-size: 11px;
+  }
+  .transfer-top {
+    flex-wrap: wrap;
+  }
+  .transfer-status {
+    font-size: 11px;
+  }
+  .transfer-top .transfer-freeze {
+    gap: 4px;
+  }
+  .transfer-limits dt {
+    white-space: normal;
+  }
+  .transfer-metrics dd:last-child {
+    font-size: 11px;
+  }
+}
+@container (max-width: 360px) {
+  .graph-legend {
+    flex-direction: column;
+    align-items: start;
+    gap: 1px;
+  }
+  .transfer-metrics > div {
+    padding-inline: 10px;
+  }
+  .transfer-top .transfer-freeze {
+    padding-inline: 2px;
+  }
+  .transfer-metrics dt {
+    gap: 3px;
+  }
+  .transfer-session span {
+    gap: 3px;
+  }
+  .transfer-metrics dd:first-of-type {
+    font-size: 18px;
+  }
+}
+@media (max-width: 700px) {
+  main.settings > .transfers {
+    padding-top: 17px;
+  }
+  .sidebar nav .nav-item {
+    min-width: 0;
+    padding-inline: 4px;
+  }
+}

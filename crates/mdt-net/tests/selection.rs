@@ -33,6 +33,25 @@ async fn one_light_provider_can_supply_parallel_attachments() {
         .await
         .unwrap();
     assert_eq!(result.media_received, 4);
+    for activity in [reader.transfer_activity(), serving.transfer_activity()] {
+        assert_eq!(activity.active_peers, 0);
+        assert_eq!(activity.transfers.len(), 5);
+        assert_eq!(activity.transfers[4].kind, mdt_net::activity::Kind::Posts);
+        for transfer in &activity.transfers[..4] {
+            assert_eq!(transfer.kind, mdt_net::activity::Kind::Media);
+            assert_eq!(transfer.total_bytes, Some(128 * 1024));
+            assert_eq!(transfer.bytes, 128 * 1024);
+            assert_eq!(transfer.state, mdt_net::activity::State::Complete);
+            let content = transfer.content.as_ref().unwrap();
+            assert_eq!(content.author.as_ref(), Some(&post.metadata.name));
+            assert_eq!(
+                content.excerpt.as_deref(),
+                Some("One source, several files")
+            );
+            assert_eq!(content.mime.as_deref(), Some("text/plain"));
+            assert!(content.filename.as_deref().unwrap().starts_with("file-"));
+        }
+    }
     assert!(
         attachments
             .iter()
@@ -117,6 +136,8 @@ async fn selected_fetch_repairs_complementary_media_and_retains_accounting() {
     assert!(downloaded >= 3 * 65536);
     destination.close().await;
     let restarted = Node::start(reader, true).await.unwrap();
+    assert!(restarted.transfer_activity().transfers.is_empty());
+    assert_eq!(restarted.transfer_activity().downloaded_bytes, 0);
     assert_eq!(
         restarted.transfer_status().traffic.downloaded_bytes,
         downloaded

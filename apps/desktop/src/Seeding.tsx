@@ -1,22 +1,8 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Button } from "./components/ui";
+import { ratio, size, type SeedingStatus, type Traffic } from "./transferStats";
 
-type Status = {
-  config: {
-    mode: "auto" | "off" | "light" | "full";
-    network: "unknown" | "metered" | "unmetered";
-  };
-  mobile: boolean;
-  paused_reason: string | null;
-  limits: { connections: number };
-  traffic?: {
-    uploaded_bytes: number;
-    downloaded_bytes: number;
-    ratio: number | null;
-    checkpoint_error: string | null;
-  };
-};
+type Status = SeedingStatus & { traffic?: Traffic };
 const request = (
   mode?: Status["config"]["mode"],
   network?: Status["config"]["network"],
@@ -28,15 +14,8 @@ const request = (
       network: network ?? null,
     },
   });
-const size = (bytes: number) => {
-  const unit = Math.min(
-    4,
-    Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024)),
-  );
-  return `${(bytes / 1024 ** unit).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${["B", "KB", "MB", "GB", "TB"][unit]}`;
-};
 
-export function Seeding() {
+export function useSeeding() {
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -86,20 +65,39 @@ export function Seeding() {
       setBusy(false);
     }
   };
+  return {
+    status,
+    busy,
+    error,
+    change,
+    enabled: !!status && enabled,
+    serving,
+    dedicated,
+  };
+}
+
+export function Seeding() {
+  return <SharingOptions controls={useSeeding()} />;
+}
+
+export function SharingOptions({
+  controls,
+}: {
+  controls: ReturnType<typeof useSeeding>;
+}) {
+  const { status, busy, error, change, enabled, serving, dedicated } = controls;
   return (
     <section className="seeding-card" aria-labelledby="seeding-heading">
       <div className="seeding-heading">
         <h3 id="seeding-heading">Share with the network</h3>
-        <Button
-          variant="secondary"
+        <button
+          className="net-toggle"
           role="switch"
           aria-checked={enabled && !!status}
           aria-label="Allow seeding"
           disabled={!status || busy}
           onClick={() => void change(enabled ? "off" : "auto")}
-        >
-          {enabled && status ? "On" : "Off"}
-        </Button>
+        />
       </div>
       <p role="status">
         {!status
@@ -113,22 +111,38 @@ export function Seeding() {
           ? "Your phone shares only while plugged in, on unmetered Wi-Fi, and with MDT open. Low Power Mode pauses sharing too. You can read, post, import, and download while sharing is paused."
           : "Help others download public posts and media stored here. Turning this off leaves reading, posting, and downloading available."}
       </p>
+      {status && serving && (
+        <div className="seeding-limits">
+          <span>
+            Upload budget
+            <strong>{size(status.limits.bytes_per_minute)}/min</strong>
+          </span>
+          <span>
+            Burst limit<strong>{size(status.limits.burst_bytes)}</strong>
+          </span>
+          <span>
+            Peer limit<strong>{status.limits.connections}</strong>
+          </span>
+        </div>
+      )}
       {status?.traffic ? (
         <p className="small">
-          Shared with peers {size(status.traffic.uploaded_bytes)} · Downloaded{" "}
+          Uploaded {size(status.traffic.uploaded_bytes)} · Downloaded{" "}
           {size(status.traffic.downloaded_bytes)}
           {status.traffic.ratio !== null
-            ? ` · Ratio ${status.traffic.ratio.toFixed(2)}`
+            ? ` · Ratio ${ratio(status.traffic.ratio)}`
             : ""}
-          <br />A sharing preference, never a requirement to download.
+          <br />
+          Your ratio helps MDT decide how much to share. You can download at any
+          ratio.
         </p>
       ) : null}
       {status && !status.mobile ? (
         <>
           <div className="seeding-heading">
             <span>Dedicated seeder</span>
-            <Button
-              variant="secondary"
+            <button
+              className="net-toggle"
               role="switch"
               aria-checked={dedicated}
               aria-label="Dedicated seeder on unmetered internet"
@@ -139,13 +153,11 @@ export function Seeding() {
                   dedicated ? undefined : "unmetered",
                 )
               }
-            >
-              {dedicated ? "On" : "Off"}
-            </Button>
+            />
           </div>
           <p className="small">
             Offer extra bandwidth even when your ratio is above one. Turn on
-            only with unmetered internet; this allows larger uploads, including
+            only with unmetered internet. This allows larger uploads, including
             on battery.
           </p>
         </>

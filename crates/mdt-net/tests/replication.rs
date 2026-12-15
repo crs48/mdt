@@ -3,6 +3,48 @@ use mdt_net::{Node, decode_ticket};
 use std::sync::Arc;
 
 #[tokio::test]
+async fn transfer_activity_tracks_sync_and_direct_fetch_without_idle_rows() -> anyhow::Result<()> {
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    let source = Arc::new(Store::open(a.path())?);
+    let post = source.publish("A public post".into(), None)?;
+    let writer = Node::start(source, true).await?;
+    let reader = Node::start(Arc::new(Store::open(b.path())?), true).await?;
+    let ticket = writer.ticket()?;
+    assert_eq!(reader.sync(&ticket).await?.received, 1);
+    assert_eq!(reader.transfer_activity().transfers.len(), 1);
+    assert_eq!(reader.sync(&ticket).await?.received, 0);
+    assert_eq!(reader.transfer_activity().transfers.len(), 1);
+    assert_eq!(reader.fetch(&ticket, &post.id).await?.0, post);
+    let received = reader.transfer_activity();
+    let sent = writer.transfer_activity();
+    assert_eq!(received.transfers.len(), 2);
+    assert_eq!(sent.transfers.len(), 2);
+    for transfer in received.transfers.iter().chain(&sent.transfers) {
+        let content = transfer.content.as_ref().unwrap();
+        assert_eq!(content.author.as_ref(), Some(&post.metadata.name));
+        assert_eq!(content.count, 1);
+    }
+    assert_eq!(received.downloaded_bytes, sent.uploaded_bytes);
+    assert_eq!(
+        received.downloaded_bytes,
+        reader.transfer_status().traffic.downloaded_bytes
+    );
+    assert_eq!(
+        sent.uploaded_bytes,
+        writer.transfer_status().traffic.uploaded_bytes
+    );
+    assert_eq!(received.transfers[0].peer, received.transfers[1].peer);
+    let json = serde_json::to_string(&received)?;
+    for private in [&ticket, &post.id, &post.metadata.author] {
+        assert!(!json.contains(private));
+    }
+    reader.close().await;
+    writer.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn mobile_downloads_on_battery_and_only_seeds_on_powered_wifi() {
     use mdt_net::{
         device::{Conditions, Connection, DeviceMonitor},
@@ -223,6 +265,22 @@ async fn unavailable_media_does_not_starve_other_files_on_the_same_peer() {
     assert_eq!(result.media_received, 1);
     assert_eq!(result.media_pending, 1);
     assert_eq!(reader.missing_media().unwrap(), vec![first]);
+    let transfers = reader_node.transfer_activity();
+    let interrupted = transfers
+        .transfers
+        .iter()
+        .find(|t| t.state == mdt_net::activity::State::Interrupted)
+        .unwrap();
+    assert!(reader_node.transfer_media_hash(interrupted.id).is_none());
+    let complete = transfers
+        .transfers
+        .iter()
+        .find(|t| {
+            t.kind == mdt_net::activity::Kind::Media
+                && t.state == mdt_net::activity::State::Complete
+        })
+        .unwrap();
+    assert!(reader_node.transfer_media_hash(complete.id).is_some());
     source_node.close().await;
     reader_node.close().await;
 }
@@ -563,6 +621,10 @@ async fn compaction_reaches_idle_and_new_replicas_without_republishing() -> anyh
     let ticket = serving.ticket()?;
     assert_eq!(reader.sync(&ticket).await?.received, posts.len());
     let initial = reader.transfer_status().traffic.downloaded_bytes;
+    let page = reader.transfer_activity();
+    let preview = page.transfers[0].content.as_ref().unwrap();
+    assert_eq!(preview.count, posts.len());
+    assert_eq!(preview.excerpt.as_deref(), Some("Page member 0"));
 
     assert_eq!(author.compact_proofs()?, posts.len());
     let update = reader.sync(&ticket).await?;
@@ -570,6 +632,11 @@ async fn compaction_reaches_idle_and_new_replicas_without_republishing() -> anyh
     assert_eq!(update.received, 0);
     let updated = reader.transfer_status().traffic.downloaded_bytes;
     assert!(updated > initial && updated - initial < initial / 2);
+    let proofs = reader.transfer_activity();
+    assert_eq!(proofs.transfers[0].kind, mdt_net::activity::Kind::Proofs);
+    assert!(proofs.transfers[0].content.is_none());
+    assert_eq!(proofs.transfers[0].bytes, updated - initial);
+    assert_eq!(proofs.downloaded_bytes, updated);
     for original in &posts {
         let archived = replica.get(&original.id)?.unwrap();
         archived.verify()?;

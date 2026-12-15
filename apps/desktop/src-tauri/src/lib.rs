@@ -11,7 +11,7 @@ use mdt_core::{
     Attachment, FeedCursor, FeedPage, Store,
     store::{Contact, Delivery},
 };
-use mdt_net::{Node, SyncResult};
+use mdt_net::{Node, SyncResult, device::BackgroundConfig};
 use mdt_social::{Progress, Social, SocialSnapshot};
 use mdt_vibe::{
     preview::Preview,
@@ -25,6 +25,7 @@ struct AppState {
     store: Arc<Store>,
     agent: Arc<mdt_api::Host>,
     _agent_server: mdt_api::Server,
+    background_writer: tokio::sync::Mutex<()>,
     vibe: Arc<Vibe>,
     preview: Arc<Preview>,
     social: Arc<Social>,
@@ -796,6 +797,95 @@ async fn block(state: State<'_, AppState>, author: String) -> CommandResult<()> 
 async fn node(state: &AppState) -> CommandResult<Arc<Node>> {
     state.agent.node().await.map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+fn background_config(state: State<'_, AppState>) -> Option<BackgroundConfig> {
+    (!state.agent.device.mobile).then(|| state.agent.device.background_config())
+}
+
+#[tauri::command]
+async fn save_background_config(
+    state: State<'_, AppState>,
+    config: BackgroundConfig,
+) -> CommandResult<()> {
+    if state.agent.device.mobile {
+        return Err("Background controls are only available on desktop".into());
+    }
+    let _writer = state.background_writer.lock().await;
+    let store = state.store.clone();
+    blocking(move || mdt_core::settings::save(store.root(), "background", &config)).await?;
+    state.agent.device.configure_background(config);
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct TransferSnapshot {
+    traffic: mdt_net::selection::Status,
+    seeding: Option<mdt_net::seeding::Status>,
+    activity: Option<mdt_net::activity::Activity>,
+}
+
+#[tauri::command]
+async fn transfer_snapshot(
+    state: State<'_, AppState>,
+    include_saved: bool,
+) -> CommandResult<Option<TransferSnapshot>> {
+    // Observing local mode must not bind a socket or start serving. Only read
+    // the checkpoint once while waiting for the first peer session.
+    let running = state.agent.node.lock().await.clone();
+    if let Some(node) = running {
+        // Resolving public bylines checks the local catalog for withdrawals.
+        return blocking(move || {
+            Ok(Some(TransferSnapshot {
+                traffic: node.transfer_status(),
+                seeding: Some(node.seeding_status()),
+                activity: Some(node.transfer_activity()),
+            }))
+        })
+        .await;
+    }
+    if !include_saved {
+        return Ok(None);
+    }
+    let store = state.store.clone();
+    let traffic = blocking(move || mdt_net::selection::saved_status(store.root())).await?;
+    Ok(Some(TransferSnapshot {
+        traffic,
+        seeding: None,
+        activity: None,
+    }))
+}
+
+#[tauri::command]
+async fn transfer_preview(
+    state: State<'_, AppState>,
+    id: u64,
+) -> CommandResult<tauri::ipc::Response> {
+    // A session row can outlive its public post. Resolve it again and return
+    // only checked preview bytes, never a permanent asset path or a ticket.
+    let Some(node) = state.agent.node.lock().await.clone() else {
+        return Ok(tauri::ipc::Response::new(Vec::<u8>::new()));
+    };
+    let store = state.store.clone();
+    blocking(move || {
+        let unavailable = || tauri::ipc::Response::new(Vec::<u8>::new());
+        let Some(hash) = node.transfer_media_hash(id) else {
+            return Ok(unavailable());
+        };
+        let Some(attachment) = store.public_attachment(&hash)? else {
+            return Ok(unavailable());
+        };
+        // Requires a public receipt and an active public post. A local draft
+        // with the same hash cannot authorize a network preview.
+        let bytes = store.blobs().verified_bytes(&attachment)?;
+        if mdt_core::preview_mime(&bytes) != Some(attachment.mime.as_str()) {
+            return Ok(unavailable());
+        }
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn peer_ticket(state: State<'_, AppState>) -> CommandResult<String> {
     node(&state)
@@ -806,11 +896,18 @@ async fn peer_ticket(state: State<'_, AppState>) -> CommandResult<String> {
 }
 #[tauri::command]
 async fn sync_peer(state: State<'_, AppState>, ticket: String) -> CommandResult<SyncResult> {
-    node(&state)
+    let result = node(&state)
         .await?
         .sync(&ticket)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // The download already succeeded even if its status cannot be saved.
+    let discovery = state.agent.discovery.clone();
+    let author = result.author.clone();
+    if let Err(error) = blocking(move || discovery.record_sync(&author)).await {
+        eprintln!("Could not save the peer sync timestamp: {error}");
+    }
+    Ok(result)
 }
 #[tauri::command]
 fn vibe_snapshot(state: State<'_, AppState>) -> CommandResult<mdt_vibe::runtime::Snapshot> {
@@ -1099,6 +1196,21 @@ pub fn run() {
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?);
             let store = Arc::new(mdt_social::credentials::open_profile(&root)?);
+            #[cfg(desktop)]
+            {
+                let preferences =
+                    mdt_core::settings::load(&root, "background", BackgroundConfig::default)?;
+                device.configure_background(preferences);
+                if let Some(main) = app.get_webview_window("main") {
+                    let monitor = device.clone();
+                    monitor.set_backgrounded(!main.is_focused()?);
+                    main.on_window_event(move |event| {
+                        if let tauri::WindowEvent::Focused(focused) = event {
+                            monitor.set_backgrounded(!focused);
+                        }
+                    });
+                }
+            }
             let handle = app.handle().clone();
             let social = Arc::new(Social::open(
                 store.clone(),
@@ -1120,6 +1232,7 @@ pub fn run() {
                 social,
                 agent,
                 _agent_server: server,
+                background_writer: tokio::sync::Mutex::new(()),
                 vibe: Arc::new(Vibe::open(&root)?),
                 preview: Arc::new(Preview::default()),
             });
@@ -1221,6 +1334,10 @@ pub fn run() {
                     import_post,
                     follow,
                     block,
+                    background_config,
+                    save_background_config,
+                    transfer_snapshot,
+                    transfer_preview,
                     peer_ticket,
                     sync_peer,
                     social_snapshot,

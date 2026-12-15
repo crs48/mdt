@@ -218,6 +218,16 @@ impl Discovery {
             Ok(())
         })
     }
+    /// A successful sync can refresh an existing match but never creates one.
+    pub fn record_sync(&self, author: &str) -> Result<()> {
+        self.db()?.write(|db| {
+            db.execute(
+                "UPDATE matches SET last_sync=? WHERE author=?",
+                params![now() as i64, author],
+            )?;
+            Ok(())
+        })
+    }
     pub fn client(&self) -> Result<Client> {
         let config = self.config()?;
         ensure!(config.enabled, "Enable tracker discovery in Your network");
@@ -432,13 +442,7 @@ impl Discovery {
                         Ok(Ok(result)) => {
                             progress.received += result.received;
                             progress.media_received += result.media_received;
-                            self.db()?.write(|db| {
-                                db.execute(
-                                    "UPDATE matches SET last_sync=? WHERE author=?",
-                                    params![now() as i64, contact.author],
-                                )?;
-                                Ok(())
-                            })?;
+                            self.record_sync(&result.author)?;
                         }
                         _ => continue,
                     }
@@ -568,12 +572,54 @@ impl Discovery {
     }
 }
 
-#[cfg(all(test, feature = "server"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
+    #[test]
+    fn direct_sync_only_timestamps_an_existing_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let discovery = Discovery::open(store.root()).unwrap();
+        let author = "a".repeat(64);
+        let binding = Binding {
+            platform: "bluesky".into(),
+            account: "did:plc:abcdefghijklmnopqrstuvwx".into(),
+            handle: "friend.test".into(),
+            author: author.clone(),
+            verified_at: now(),
+            expires_at: now() + 86400,
+            alias: None,
+            proof: None,
+        };
+        discovery
+            .accept_match(
+                &store,
+                Match {
+                    binding,
+                    presence: None,
+                },
+                false,
+                &mut Progress::default(),
+            )
+            .unwrap();
+        discovery.record_sync(&"b".repeat(64)).unwrap();
+        assert_eq!(discovery.snapshot().unwrap().matches[0].last_sync, 0);
+        let start = now();
+        discovery.record_sync(&author).unwrap();
+        drop(discovery);
+        let reopened = Discovery::open(store.root()).unwrap();
+        let matches = reopened.snapshot().unwrap().matches;
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].binding.author, author);
+        assert!((start..=now()).contains(&matches[0].last_sync));
+        assert!(matches[0].new);
+        assert!(store.follows().unwrap().is_empty());
+    }
+
+    #[cfg(feature = "server")]
     #[tokio::test]
     async fn verified_imported_connections_auto_follow_sync_media_and_notify_once() {
+        use std::sync::Arc;
         let server_dir = tempfile::tempdir().unwrap();
         let a = tempfile::tempdir().unwrap();
         let b = tempfile::tempdir().unwrap();

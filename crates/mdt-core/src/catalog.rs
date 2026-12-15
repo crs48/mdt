@@ -178,6 +178,37 @@ impl Catalog {
         })
         .transpose()
     }
+    /// Recheck public visibility of an already verified immutable document
+    /// without reading its body or re-verifying its signature on every poll.
+    pub fn is_public(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .0
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM public_log l JOIN posts p ON p.id=l.post_id
+             WHERE l.post_id=?1
+             AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
+             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author))",
+            )?
+            .query_row([id], |row| row.get(0))?)
+    }
+
+    /// One currently public post referencing this blob and whether there are
+    /// other possible sources. A hash alone cannot identify a unique author.
+    pub fn public_media_source(&self, hash: &str) -> Result<Option<(String, bool)>> {
+        let mut lookup = self.0.prepare_cached(
+            "SELECT p.id FROM attachments a JOIN public_log l ON l.post_id=a.post_id
+             JOIN posts p ON p.id=a.post_id WHERE a.hash=?1
+             AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
+             AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 2",
+        )?;
+        let mut rows = lookup.query([hash])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let first = row.get(0)?;
+        Ok(Some((first, rows.next()?.is_some())))
+    }
+
     /// Model-facing counts use exactly the same visible heads as search.
     pub fn agent_stats(&self, include_private: bool) -> Result<Stats> {
         self.count(&format!("WITH {VISIBLE}"), include_private)
