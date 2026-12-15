@@ -417,7 +417,7 @@ impl Social {
                 } else {
                     "Following"
                 };
-                (did.clone(), relation)
+                (did, relation)
             })
             .filter(|(_, relation)| inbox || *relation != "Follower")
             .collect();
@@ -427,7 +427,8 @@ impl Social {
         let end = offset.saturating_add(16).min(candidates.len());
         for chunk in candidates.get(offset..end).unwrap_or_default().chunks(4) {
             let mut jobs = tokio::task::JoinSet::new();
-            for (did, relation) in chunk.iter().cloned() {
+            for &(did, relation) in chunk {
+                let did = did.clone();
                 let social = self.clone();
                 let me = me.clone();
                 jobs.spawn(async move {
