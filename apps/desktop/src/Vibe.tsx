@@ -279,15 +279,7 @@ export default function Vibe({
   const active = useRef(focus);
   active.current = focus;
   const config = snapshot?.config;
-  const catalog =
-    config?.provider === "codex" ? (snapshot?.codex_models ?? []) : [];
-  const selectedModel = catalog.find((m) => m.slug === config?.model);
-  const efforts =
-    selectedModel?.efforts ??
-    (config?.provider === "claude"
-      ? ["low", "medium", "high", "max"]
-      : ["low", "medium", "high", "xhigh"]);
-  const effort = config?.reasoning_effort ?? "";
+  const [savingModel, setSavingModel] = useState(false);
   const allowed = (post: Post) =>
     !post.metadata.source || config?.include_private;
 
@@ -690,7 +682,14 @@ export default function Vibe({
   // can propose text, never invoke a privileged action or supply its payload.
   async function send(t: Session, suggestion?: string) {
     const q = (suggestion ?? t.prompt).trim();
-    if (!snapshot || !q || t.busy || controllers.current.has(t.id)) return;
+    if (
+      !snapshot ||
+      !q ||
+      t.busy ||
+      savingModel ||
+      controllers.current.has(t.id)
+    )
+      return;
     follow.current = true;
     input.current?.focus({ preventScroll: true });
     const started = Date.now();
@@ -1322,7 +1321,7 @@ export default function Vibe({
     }
   }
   const code = current?.code || "";
-  async function connect() {
+  async function connect(fromPicker = false) {
     if (!snapshot) return;
     setConnecting(true);
     setError("");
@@ -1334,7 +1333,11 @@ export default function Vibe({
         throw new Error(
           "No models found. Download a chat model in your local server first.",
         );
-      if (!snapshot.config.model) {
+      if (
+        !fromPicker &&
+        snapshot.config.provider === "local" &&
+        !snapshot.config.model
+      ) {
         const model = found.find((name) => !/embed/i.test(name));
         if (model) configure({ model });
       }
@@ -1377,13 +1380,6 @@ export default function Vibe({
       : config?.provider === "claude"
         ? "Claude"
         : "Codex";
-  const modelLabel = [
-    provider,
-    config?.provider !== "local" && config?.model,
-    effort,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   const disabled = !config || (config.provider === "local" && !config.model);
   const modelName =
     config?.provider === "local" ? "your local model" : provider;
@@ -1431,7 +1427,14 @@ export default function Vibe({
       onMouseLeave={() => setHover("")}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.defaultPrevented || (e.key === "Escape" && (e.target as HTMLElement).closest('[role="combobox"][aria-expanded="true"]'))) return;
+        if (
+          e.defaultPrevented ||
+          (e.key === "Escape" &&
+            (e.target as HTMLElement).closest(
+              '[role="combobox"][aria-expanded="true"]',
+            ))
+        )
+          return;
         if (peek) {
           setHover("");
           if (e.key === "Escape") {
@@ -1481,7 +1484,7 @@ export default function Vibe({
                   : mode === "view"
                     ? "HTML view"
                     : mode === "settings"
-                      ? "Model settings"
+                      ? "Connections & data"
                       : mode === "rename"
                         ? "Rename chat"
                         : "Delete chat"}
@@ -1493,7 +1496,7 @@ export default function Vibe({
                 show("history");
               })}
             {icon("New chat", <Plus />, () => start())}
-            {icon("Model settings", <Settings2 />, () => {
+            {icon("Connections & data", <Settings2 />, () => {
               setMenu(false);
               show("settings");
             })}
@@ -1576,7 +1579,7 @@ export default function Vibe({
             <div className="vd-scroll">
               <details className="vibe-settings" open>
                 <summary>
-                  Model & data{" "}
+                  Connections & data{" "}
                   <span className="muted">
                     {config.provider === "local"
                       ? config.model || "Connect a local model"
@@ -1585,59 +1588,6 @@ export default function Vibe({
                         : "Claude Code"}
                   </span>
                 </summary>
-                <SegmentedControl
-                  aria-label="Model provider"
-                  value={config.provider}
-                  onValueChange={(value) => {
-                    if (busy || value === config.provider) return;
-                    configure({
-                      reasoning_effort: "",
-                      provider: value as Config["provider"],
-                      model: "",
-                      cli_path: "",
-                    });
-                  }}
-                >
-                  <SegmentedControlItem value="local">
-                    Local model
-                  </SegmentedControlItem>
-                  <SegmentedControlItem value="codex" disabled={mobile}>
-                    Codex
-                  </SegmentedControlItem>
-                  <SegmentedControlItem value="claude" disabled={mobile}>
-                    Claude
-                  </SegmentedControlItem>
-                </SegmentedControl>
-                <ModelPicker
-                  key={config.provider}
-                  label="Model"
-                  custom
-                  local={config.provider === "local"}
-                  value={config.model}
-                  disabled={busy || connecting}
-                  options={
-                    config.provider === "local"
-                      ? models
-                      : catalog.map((m) => m.slug)
-                  }
-                  onChange={(model) => {
-                    if (model !== config.model)
-                      configure({ model, reasoning_effort: "" });
-                  }}
-                />
-                {config.provider !== "local" &&
-                  (efforts.length > 0 || effort) && (
-                    <ModelPicker
-                      key={config.provider + ":" + config.model}
-                      label="Reasoning effort"
-                      value={effort}
-                      disabled={busy}
-                      options={efforts}
-                      onChange={(reasoning_effort) =>
-                        configure({ reasoning_effort })
-                      }
-                    />
-                  )}
                 {mobile ? (
                   <p className="small">
                     Use a model server on your phone or another device you
@@ -1646,42 +1596,44 @@ export default function Vibe({
                     adapters require desktop.
                   </p>
                 ) : null}
-                {config.provider === "local" ? (
-                  <>
-                    <Field>
-                      <FieldLabel>Model API address</FieldLabel>
-                      <Input
-                        value={config.endpoint}
-                        onValueChange={(endpoint) => {
-                          setModels([]);
-                          configure({ endpoint });
-                        }}
-                        disabled={busy}
-                      />
-                    </Field>
-                    <label className="onboarding-check">
-                      <input
-                        type="checkbox"
-                        checked={config.allow_lan ?? false}
-                        disabled={busy}
-                        onChange={(event) =>
-                          configure({ allow_lan: event.target.checked })
-                        }
-                      />
-                      Allow a model on my local network
-                    </label>
-                    {config.allow_lan ? (
-                      <p className="small">
-                        Enter the private IP of a device you trust. Chat and
-                        selected MDT data go to that device; HTTP is
-                        unencrypted.
-                      </p>
-                    ) : null}
-                    <Button disabled={busy || connecting} onClick={connect}>
-                      {connecting ? "Connecting…" : "Find models"}
-                    </Button>
-                  </>
-                ) : (
+                <details open={config.provider === "local"}>
+                  <summary>Local server</summary>
+                  <Field>
+                    <FieldLabel>Model API address</FieldLabel>
+                    <Input
+                      value={config.endpoint}
+                      onValueChange={(endpoint) => {
+                        setModels([]);
+                        configure({ endpoint });
+                      }}
+                      disabled={busy}
+                    />
+                  </Field>
+                  <label className="onboarding-check">
+                    <input
+                      type="checkbox"
+                      checked={config.allow_lan ?? false}
+                      disabled={busy}
+                      onChange={(event) =>
+                        configure({ allow_lan: event.target.checked })
+                      }
+                    />
+                    Allow a model on my local network
+                  </label>
+                  {config.allow_lan ? (
+                    <p className="small">
+                      Enter the private IP of a device you trust. Chat and
+                      selected MDT data go to that device; HTTP is unencrypted.
+                    </p>
+                  ) : null}
+                  <Button
+                    disabled={busy || connecting}
+                    onClick={() => void connect()}
+                  >
+                    {connecting ? "Connecting…" : "Find models"}
+                  </Button>
+                </details>
+                {config.provider !== "local" && (
                   <>
                     <p className="small">
                       Uses your installed{" "}
@@ -1915,7 +1867,7 @@ export default function Vibe({
                     }
                     description={
                       disabled
-                        ? "Choose a model to get started."
+                        ? "Choose a model below to get started."
                         : t.context.length
                           ? "Your message and the context above go to " +
                             provider +
@@ -1924,13 +1876,7 @@ export default function Vibe({
                             provider +
                             "."
                     }
-                  >
-                    {disabled && (
-                      <button onClick={() => show("settings")}>
-                        Choose a model
-                      </button>
-                    )}
-                  </ConversationEmptyState>
+                  ></ConversationEmptyState>
                 ) : (
                   t.messages.map((m, i) => (
                     <ChatMessage key={i} from={m.role}>
@@ -2049,19 +1995,36 @@ export default function Vibe({
                   onChange={(e) => patch(t.id, { prompt: e.target.value })}
                 />
                 <PromptInputFooter>
-                  <button
-                    type="button"
-                    className="vd-provider"
-                    title={modelLabel}
-                    onClick={() => show("settings")}
-                  >
-                    <span>
-                      {(config.provider !== "local" && config.model) ||
-                        provider}
-                    </span>
-                    {effort && <strong>{effort}</strong>}
-                    <ChevronDown />
-                  </button>
+                  <ModelPicker
+                    snapshot={snapshot}
+                    mobile={mobile}
+                    models={models}
+                    disabled={busy || savingModel}
+                    connecting={connecting}
+                    discover={() => void connect(true)}
+                    onChoose={async (choice) => {
+                      const next = {
+                        ...config,
+                        ...choice,
+                        cli_path:
+                          choice.provider === config.provider
+                            ? config.cli_path
+                            : "",
+                      };
+                      setSavingModel(true);
+                      setError("");
+                      try {
+                        await invoke("vibe_configure", { config: next });
+                        configure(next);
+                        setActivity("");
+                        input.current?.focus({ preventScroll: true });
+                      } catch (e) {
+                        setError(String(e));
+                      } finally {
+                        setSavingModel(false);
+                      }
+                    }}
+                  />
                   {!t.report && (
                     <>
                       {icon(

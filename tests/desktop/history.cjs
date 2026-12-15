@@ -42,6 +42,7 @@ workspace(async (_, p) => {
             ],
           },
         };
+      if (cmd === "vibe_models") return ["local-llama"];
       if (cmd === "vibe_configure") {
         localStorage.settings = JSON.stringify(args.config);
         return;
@@ -56,33 +57,53 @@ workspace(async (_, p) => {
   const btn = (name) => p.getByRole("button", { name, exact: true });
   await p.goto("https://mdt.test/");
   await btn("Open Feed changes").click();
-  await btn("Model settings").click();
-  const model = p.getByRole("combobox", { name: "Model", exact: true }),
-    effort = p.getByRole("combobox", { name: "Reasoning effort", exact: true });
+  const picker = p.locator(".vd-provider");
+  const search = p.getByRole("combobox", {
+    name: "Search models and reasoning",
+  });
   const option = (name) => p.getByRole("option", { name, exact: true });
-  await model.click();
-  await model.fill("astra");
-  await option("gpt-6.3-astra").waitFor();
-  assert.equal(await option("other").count(), 0);
-  await model.press("Enter");
-  assert.equal(await model.inputValue(), "gpt-6.3-astra");
-  await effort.click();
-  await option("High").click();
-  await model.fill("other");
-  await option("other").click();
-  assert.equal(await effort.inputValue(), "");
-  await effort.click();
-  await option("Low").waitFor();
-  assert.equal(await option("High").count(), 0);
-  await effort.press("Escape");
-  await model.fill("custom-model-v1");
-  await model.press("Enter");
-  assert.equal(await model.inputValue(), "custom-model-v1");
-  await model.fill("astra");
-  await option("gpt-6.3-astra").click();
-  await effort.click();
-  await option("Medium").click();
-  await btn("Save settings").click();
+  const draft = p.getByLabel("Message to AI");
+  await draft.fill("My unsent message");
+  await picker.click();
+  await search.waitFor();
+  if (process.env.MDT_SHOTS)
+    await p.screenshot({ path: process.env.MDT_SHOTS + "/one.png" });
+  await search.fill("astra");
+  assert.equal(await option("Codex · other · Low").count(), 0);
+  await option("Codex · gpt-6.3-astra · High").click();
+  await p.waitForFunction(
+    () => JSON.parse(localStorage.settings || "{}").reasoning_effort === "high",
+  );
+  await picker.click();
+  await search.fill("other");
+  assert.equal(await option("Codex · other · High").count(), 0);
+  await search.press("Escape");
+  await search.waitFor({ state: "hidden" });
+  await picker.click();
+  await search.fill("claude custom-model-v1");
+  await option("Claude · custom-model-v1 · Medium").click();
+  await p.waitForFunction(
+    () => JSON.parse(localStorage.settings).provider === "claude",
+  );
+  await picker.click();
+  await btn("Find local models").click();
+  await option("Local · local-llama").click();
+  await p.waitForFunction(
+    () => JSON.parse(localStorage.settings).provider === "local",
+  );
+  assert.equal(
+    await p.evaluate(() => JSON.parse(localStorage.settings).reasoning_effort),
+    "",
+  );
+  await picker.click();
+  await search.fill("astra codex medium");
+  await option("Codex · gpt-6.3-astra · Medium").waitFor();
+  await search.press("Enter");
+  await p.waitForFunction(
+    () => JSON.parse(localStorage.settings).provider === "codex",
+  );
+  assert.equal(await draft.inputValue(), "My unsent message");
+  assert.equal(await p.locator(".vibe-settings").count(), 0);
   assert.match(
     await p.locator(".vd-provider").innerText(),
     /gpt-6.3-astra.*medium/is,

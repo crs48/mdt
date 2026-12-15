@@ -56,7 +56,9 @@ Click a chat avatar to resume its feed. Hovering only previews the conversation.
 
 ## Model settings
 
-Open the selector beneath the prompt. Codex reads visible model IDs and their supported reasoning efforts from the installed CLI’s local catalog. Type part of the ID to filter the model list, then select a match or enter a custom ID. Search the reasoning levels and choose **Save settings**. If the catalog is unavailable, enter the exact ID manually. Claude Code accepts a typed ID and an optional effort. Provider defaults omit the override. Settings apply across chats and switching providers resets the model and effort.
+Open the model menu beneath the prompt. Search for a provider, model ID and reasoning level together (for example, `astra 6.3 medium`). Choose a level under the model or press Enter on the highlighted result. The selection saves immediately across chats. Escape closes the menu without changing the selection. Use the gear for connections and data settings.
+
+Codex reads model IDs and supported reasoning levels from the installed CLI’s local catalog. If the catalog is unavailable, enter the exact ID manually. Claude Code accepts a typed ID and an optional effort. Default leaves the corresponding override unset.
 
 Choose an OpenAI-compatible local endpoint, discover installed models, and select a chat model. Ollama commonly uses `http://127.0.0.1:11434/v1`; LM Studio commonly uses port 1234. Loopback HTTP(S) is the default; an explicit local-network setting also permits private IPs. Redirects and proxies are disabled, and response/context sizes are bounded. Model servers with required API keys are not supported yet. Tool support varies by model; select Chat only for models without function calling.
 

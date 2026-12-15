@@ -356,12 +356,12 @@
   font-size: 12px;
   color: var(--dim);
 }
-.vd .vd-compose button:last-child {
+.vd .vd-compose [data-slot="input-group-addon"] > button:last-child {
   border-radius: 50%;
   background: #655bd7;
   color: white;
 }
-.vd .vd-compose button:last-child:hover {
+.vd .vd-compose [data-slot="input-group-addon"] > button:last-child:hover {
   background: #796deb;
 }
 .vd-scroll .vibe-settings,
@@ -957,69 +957,119 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
 .vd-history-row button > span:last-child {
   grid-template-columns: minmax(0, 1fr);
 }
-.vd-picker-field {
-  position: relative;
-}
-.vd-scroll .vd-picker-field input[role="combobox"] {
-  padding-right: 36px;
-  font: inherit;
-}
-.vd .vd-picker-field button {
-  position: absolute;
-  right: 1px;
-  bottom: 1px;
-  height: 36px;
-  width: 34px;
-  display: grid;
-  place-items: center;
-  color: var(--dim);
-  cursor: pointer;
+.vd .vd-compose .vd-provider {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
   border: 0;
+  border-radius: 7px;
   background: none;
+  cursor: pointer;
+}
+.vd .vd-compose .vd-provider:hover,
+.vd .vd-compose .vd-provider[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--foreground);
 }
 .vd-picker-popup {
-  width: var(--anchor-width);
-  max-height: min(238px, var(--available-height));
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 4px;
+  width: min(342px, calc(100vw - 44px));
+  max-height: min(335px, var(--available-height));
   box-sizing: border-box;
   background: var(--card);
-  border: 1px solid var(--input);
   color: var(--foreground);
-  border-radius: 11px;
-  box-shadow: 0 10px 28px #0005;
-  z-index: 1000;
+  border: 1px solid var(--input);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px #0006;
   font:
-    13px/1.45 "Inter Variable",
+    13px/1.4 "Inter Variable",
     system-ui,
     sans-serif;
+  overflow: hidden;
+  z-index: 1000;
 }
-.vd-picker-popup [role="option"],
-.vd-picker-empty {
-  padding: 7px 9px;
-  border-radius: 7px;
+.vd-picker-popup:popover-open {
+  display: flex;
+  flex-direction: column;
 }
-.vd-picker-popup [role="option"] {
+.vd-picker-search {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 9px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.vd-picker-search input[role="combobox"] {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  color: var(--foreground);
+  font: inherit;
+  outline: none;
+  padding: 0;
+}
+.vd-picker-popup [role="listbox"] {
+  max-height: 236px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px;
+}
+.vd-picker-popup [role="group"] {
+  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.vd-picker-popup [role="group"] + [role="group"] {
+  border-top: 1px solid var(--border);
+}
+.vd-picker-popup [data-slot="combobox-group-label"] {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  cursor: pointer;
+  width: 100%;
+  font-weight: 550;
+  margin-bottom: 3px;
   overflow-wrap: anywhere;
 }
-.vd-picker-popup [data-highlighted] {
+.vd-picker-popup [data-slot="combobox-group-label"] span {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 450;
+}
+.vd-picker-popup [role="option"] {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid var(--input);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.vd-picker-popup [role="option"][data-highlighted] {
   background: var(--accent);
+  border-color: var(--ring);
 }
-.vd-picker-popup mark {
-  color: inherit;
-  background: #9575ff40;
-  border-radius: 3px;
-}
-.vd-picker-popup svg {
-  color: #a794ff;
-  display: block;
+.vd-picker-popup [role="option"][aria-selected="true"] {
+  color: #d8d1ff;
+  background: #8570ff33;
+  border-color: #9575ff66;
 }
 .vd-picker-empty {
+  padding: 14px;
   color: var(--muted-foreground);
+}
+.vd .vd-picker-popup button.vd-discover {
+  background: none;
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: 0;
+  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  color: var(--muted-foreground);
+  font-size: 12px;
 }

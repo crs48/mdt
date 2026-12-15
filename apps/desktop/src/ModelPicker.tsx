@@ -1,91 +1,248 @@
+import { useState } from "react";
 import {
   Combobox,
-  ComboboxLabel,
-  ComboboxInput,
-  ComboboxTrigger,
   ComboboxContent,
-  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxGroupLabel,
+  ComboboxInput,
   ComboboxItem,
-  ComboboxItemIndicator,
-  ComboboxItemText,
   ComboboxList,
+  ComboboxTrigger,
 } from "@ui-sdk/react/combobox";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
+import type { Config, Snapshot } from "./vibe-client";
+
+type Provider = Config["provider"];
+type Choice = Pick<Config, "provider" | "model" | "reasoning_effort">;
+const providers = { codex: "Codex", claude: "Claude", local: "Local" };
+const levels: Record<Provider, string[]> = {
+  codex: ["low", "medium", "high", "xhigh"],
+  claude: ["low", "medium", "high", "max"],
+  local: [],
+};
+const title = (level: string) =>
+  !level
+    ? "Default"
+    : level === "xhigh"
+      ? "Extra high"
+      : level[0].toUpperCase() + level.slice(1);
+const key = ({ provider, model, reasoning_effort }: Choice) =>
+  JSON.stringify([provider, model, reasoning_effort || ""]);
+
+function choices(
+  snapshot: Snapshot,
+  local: string[],
+  mobile: boolean,
+  query: string,
+) {
+  const current = snapshot.config;
+  const groups = new Map<
+    string,
+    { provider: Provider; model: string; efforts: string[] }
+  >();
+  function add(provider: Provider, model: string, efforts = levels[provider]) {
+    if (mobile && provider !== "local") return;
+    const id = provider + ":" + model;
+    if (!groups.has(id))
+      groups.set(id, { provider, model, efforts: ["", ...efforts] });
+  }
+  const catalog = snapshot.codex_models ?? [];
+  if (current.model)
+    add(
+      current.provider,
+      current.model,
+      current.provider === "codex"
+        ? catalog.find((m) => m.slug === current.model)?.efforts
+        : undefined,
+    );
+  for (const m of catalog) add("codex", m.slug, m.efforts);
+  add("codex", "");
+  add("claude", "");
+  for (const id of local) add("local", id);
+  const words = query.trim().toLowerCase().split(/\s+/);
+  const matches = Array.from(groups.values())
+    .map((group) => ({
+      ...group,
+      efforts: group.efforts.filter((level) => {
+        const tokens = [
+          group.provider,
+          group.model || "default",
+          level,
+          title(level),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return words.every((word) => tokens.includes(word));
+      }),
+    }))
+    .filter((g) => g.efforts.length);
+  // A pasted ID works even when the CLI has no local catalog.
+  if (
+    !matches.length &&
+    !["codex", "claude", "local"].includes(query.trim().toLowerCase())
+  ) {
+    const custom =
+      /^(?:(codex|claude|local)\s+)?([a-z0-9][a-z0-9._:+/-]{0,255})(?:\s+(low|medium|high|xhigh|max))?$/i.exec(
+        query.trim(),
+      );
+    if (custom) {
+      const [, prefix, id, level] = custom;
+      for (const provider of Object.keys(providers) as Provider[]) {
+        if (
+          (mobile && provider !== "local") ||
+          (prefix && prefix.toLowerCase() !== provider)
+        )
+          continue;
+        if (provider === "codex" && catalog.some((m) => m.slug === id))
+          continue;
+        const efforts = level
+          ? [level.toLowerCase()].filter((l) => levels[provider].includes(l))
+          : ["", ...levels[provider]];
+        if (efforts.length) matches.push({ provider, model: id, efforts });
+      }
+    }
+  }
+  return matches;
+}
 
 export function ModelPicker({
-  label,
-  value,
-  options,
+  snapshot,
+  models,
+  mobile,
   disabled,
-  onChange,
-  custom = false,
-  local = false,
+  connecting,
+  discover,
+  onChoose,
 }: {
-  label: string;
-  value: string;
-  options: string[];
+  snapshot: Snapshot;
+  models: string[];
+  mobile: boolean;
   disabled: boolean;
-  onChange: (value: string) => void;
-  custom?: boolean;
-  local?: boolean;
+  connecting: boolean;
+  discover: () => void;
+  onChoose: (choice: Choice) => void;
 }) {
-  const format = (id: string) =>
-    !id
-      ? "Provider default"
-      : custom
-        ? id
-        : id === "xhigh"
-          ? "Extra high"
-          : id[0].toUpperCase() + id.slice(1);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const config = snapshot.config;
+  const selected = key(config);
+  const groups = open ? choices(snapshot, models, mobile, query) : [];
+  const label = [
+    providers[config.provider],
+    config.model,
+    config.reasoning_effort,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Combobox<string>
-      value={value || null}
-      disabled={disabled}
-      allowCustomValue={custom}
+      value={selected}
+      query={query}
+      onQueryChange={setQuery}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setQuery("");
+      }}
+      filter={false}
       autoHighlight
-      itemToLabel={format}
-      onValueChange={(next) => onChange(next?.trim() ?? "")}
+      disabled={disabled}
+      onValueChange={(id) => {
+        if (!id || id === selected) return;
+        const [provider, model, reasoning_effort] = JSON.parse(id);
+        onChoose({ provider, model, reasoning_effort });
+      }}
     >
-      <div className="vd-picker">
-        <ComboboxLabel>{label}</ComboboxLabel>
-        <div className="vd-picker-field">
+      <ComboboxTrigger
+        type="button"
+        className="vd-provider"
+        ref={setAnchor}
+        aria-label={"Choose model · " + label}
+        title={label}
+      >
+        <span>
+          {config.model ||
+            (config.provider === "local"
+              ? "Choose model"
+              : providers[config.provider])}
+        </span>
+        {config.reasoning_effort && <strong>{config.reasoning_effort}</strong>}
+        <ChevronDown />
+      </ComboboxTrigger>
+      <ComboboxContent
+        anchor={anchor}
+        side="top"
+        align="start"
+        sideOffset={8}
+        className="vd-picker-popup"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDownCapture={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            e.preventDefault();
+            setOpen(false);
+            anchor?.focus();
+          }
+        }}
+      >
+        <div className="vd-picker-search">
+          <Search size={16} />
           <ComboboxInput
-            autoComplete="off"
+            autoFocus
+            aria-label="Search models and reasoning"
             spellCheck={false}
-            placeholder={
-              local ? "Search or enter a model ID" : "Provider default"
-            }
-            onFocus={(e) => e.currentTarget.select()}
+            autoComplete="off"
+            placeholder="Search provider, model or effort…"
           />
-          <ComboboxTrigger
-            aria-label={"Show " + label.toLowerCase() + " options"}
-          >
-            <ChevronDown />
-          </ComboboxTrigger>
         </div>
-      </div>
-      <ComboboxContent className="vd-picker-popup" sideOffset={5}>
-        <ComboboxList>
-          {[
-            ...new Set([
-              ...(local ? [] : [""]),
-              ...options,
-              ...(value ? [value] : []),
-            ]),
-          ].map((id) => (
-            <ComboboxItem key={id} value={id} label={format(id)}>
-              <ComboboxItemText>{format(id)}</ComboboxItemText>
-              <ComboboxItemIndicator>
-                <Check size={15} />
-              </ComboboxItemIndicator>
-            </ComboboxItem>
+        <ComboboxList aria-label="Model and reasoning">
+          {groups.map(({ provider, model, efforts }) => (
+            <ComboboxGroup key={provider + ":" + model}>
+              <ComboboxGroupLabel>
+                <span>{providers[provider]}</span>
+                {model || "Provider default"}
+              </ComboboxGroupLabel>
+              {efforts.map((level) => {
+                const id = key({ provider, model, reasoning_effort: level });
+                const name = [
+                  providers[provider],
+                  model,
+                  provider === "local" ? "" : title(level),
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <ComboboxItem
+                    key={id}
+                    value={id}
+                    label={name}
+                    aria-label={name}
+                  >
+                    {id === selected && <Check size={12} />}
+                    {provider === "local" ? "Use model" : title(level)}
+                  </ComboboxItem>
+                );
+              })}
+            </ComboboxGroup>
           ))}
         </ComboboxList>
-        <ComboboxEmpty className="vd-picker-empty">
-          {custom
-            ? "Press Enter to use this exact model ID."
-            : "No matching reasoning level."}
-        </ComboboxEmpty>
+        {!groups.length && (
+          <div className="vd-picker-empty">
+            No match. Try a model ID or fewer words.
+          </div>
+        )}
+        <button
+          type="button"
+          className="vd-discover"
+          disabled={connecting}
+          onClick={() => {
+            setQuery("local");
+            discover();
+          }}
+        >
+          {connecting ? "Finding models…" : "Find local models"}
+        </button>
       </ComboboxContent>
     </Combobox>
   );
