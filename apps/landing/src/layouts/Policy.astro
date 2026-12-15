@@ -1,0 +1,92 @@
+---
+import Site from './Site.astro';
+import { asset } from '../lib/utils';
+import '../styles/policy.css';
+
+interface Props {
+  page: 'privacy' | 'terms';
+  summary: string;
+  contents: Record<string, string>;
+}
+
+const { page, summary, contents } = Astro.props;
+const privacy = page === 'privacy';
+const nextPage = privacy ? 'terms/' : 'privacy/';
+const picture = privacy ? 'twilight' : 'manzanita';
+---
+<Site title={privacy ? 'Privacy at MDT' : 'Terms of use — MDT'} description={summary}>
+  <main id="main" class="policy" data-page={page}>
+    <header class="policy-hero">
+      <img src={asset(`images/${picture}.webp`)} width="1983" height="793" alt="" fetchpriority="high" />
+      <p class="policy-date"><span>Draft</span> <time datetime="2026-12-15">December 15, 2026</time></p>
+      <h1>{privacy ? <>Privacy <em>at MDT</em></> : <>Terms <em>of use</em></>}</h1>
+      <p class="policy-summary">{summary}</p>
+    </header>
+    <nav class="policy-tabs" aria-label="Terms and privacy">
+      <a href={asset('privacy/')} aria-current={privacy ? 'page' : undefined}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2.5c3 2 6 3 8 3.5v5c0 5.3-3.3 8.2-8 10.5C7.3 19.2 4 16.3 4 11V6c2-.5 5-1.5 8-3.5Z"/>
+          <path d="m8.8 11.8 2.2 2.3 4.5-4.6"/>
+        </svg>
+        Privacy
+      </a>
+      <a href={asset('terms/')} aria-current={!privacy ? 'page' : undefined}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8Z"/>
+          <path d="M14 2.5V8h5.5M8.5 12.5h7m-7 4h5"/>
+        </svg>
+        Terms
+      </a>
+    </nav>
+    <div class="policy-body">
+      <nav aria-label="On this page" class="policy-index">
+        <details open>
+          <summary>
+            On this page
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <ol>
+            {Object.entries(contents).map(([id, label], i) => (
+              <li><a href={`#${id}`}><span aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>{label}</a></li>
+            ))}
+          </ol>
+        </details>
+      </nav>
+      <article class="policy-copy">
+        <slot />
+        <div class="policy-end">
+          <a href={asset(nextPage)}>Read {privacy ? 'the terms of use' : 'about privacy'} <span aria-hidden="true">→</span></a>
+          <a href="#main">Back to top <span aria-hidden="true">↑</span></a>
+        </div>
+      </article>
+    </div>
+  </main>
+</Site>
+<script>
+  const menu = document.querySelector<HTMLDetailsElement>('.policy-index details')!;
+  const links = [...menu.querySelectorAll('a')];
+  const sections = links.map(link => document.querySelector<HTMLElement>(link.hash)!);
+  const narrow = window.matchMedia('(max-width: 800px)');
+  const setLayout = () => { menu.open = !narrow.matches; };
+  setLayout();
+  narrow.addEventListener('change', setLayout);
+  menu.addEventListener('click', event => {
+    if (narrow.matches && (event.target as Element).closest('a')) menu.open = false;
+  });
+
+  let current = -1;
+  function markSection() {
+    const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+    let i = sections.length - 1;
+    if (!atEnd) {
+      while (i > 0 && sections[i].getBoundingClientRect().top > window.innerHeight * 0.28) i--;
+    }
+    if (i === current) return;
+    links[current]?.removeAttribute('aria-current');
+    links[i].setAttribute('aria-current', 'location');
+    current = i;
+  }
+  markSection();
+  window.addEventListener('scroll', markSection, { passive: true });
+  window.addEventListener('resize', markSection);
+</script>

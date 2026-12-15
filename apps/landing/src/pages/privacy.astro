@@ -1,0 +1,80 @@
+---
+import Policy from '../layouts/Policy.astro';
+import { asset } from '../lib/utils';
+
+const contents = {
+  posts: 'Public posts',
+  device: 'On your device',
+  discovery: 'Finding people',
+  sharing: 'Sharing files',
+  collaboration: 'Drafts and calls',
+  tools: 'AI and connected apps',
+  withdrawal: 'Edits and withdrawals',
+  website: 'Website and logs',
+  contact: 'Questions and requests',
+};
+---
+<Policy
+  page="privacy"
+  summary="Your library lives on your device. When you publish a post, anyone can keep a copy."
+  contents={contents}
+>
+  <section id="posts">
+    <h2>Who can read my posts?</h2>
+    <p><strong>Posts are public, even in a circle.</strong> Say you share a sunrise photo with your circle. Only members get the group’s roster, but someone outside the group can still open the post, save the photo and pass it along.</p>
+    <p>Each post is a <a href={asset('format/')}>Markdown file</a> that people can read without MDT. It includes your display name, author ID and date. A signature lets readers verify which key signed it. Posts to the same circle share a visible circle ID.</p>
+    <p>People can also see your replies, likes, reposts and public bookmarks. For a private reading list, use <strong>Saved</strong>.</p>
+    <aside><strong>Before sharing a photo</strong>, check the filename and location data. An original can reveal exactly where you took it. In the desktop composer, choose <strong>Remove common metadata</strong> when attaching a supported file.</aside>
+  </section>
+  <section id="device">
+    <h2>What stays on my device?</h2>
+    <p>MDT stores your library, solo drafts, imported history and saved chats in your local profile. It doesn’t publish them just because you imported or saved them. You can search your library offline.</p>
+    <p><strong>A link can leave your device while you write.</strong> To make a preview, MDT can automatically request the first link in a draft and fetch images from other sites. Those sites can see your IP address and the address you request. Be careful with private links that grant access.</p>
+    <p>Keep your profile and <a href="https://github.com/crs48/mdt/blob/main/docs/SIGNING_KEYS.md">key backups</a> private. A social sign-in can’t recover a lost signing key. To share one post, export the post instead of sending your profile folder.</p>
+  </section>
+  <section id="discovery">
+    <h2>How do people find me?</h2>
+    <p>We run a directory called the <strong>tracker</strong> at tracker.mdt.sh, also available at mdtweet.com. With discovery on, your app tells the tracker your public key, which posts you can share and how other devices can reach yours. Your device drops out of live results after 15 minutes without an update. The tracker can keep the record longer.</p>
+    <p>To find people you know, the app looks up public social account IDs and handles from your connections and contacts. The tracker sees those lookups. Email addresses and phone numbers from your address book stay on your device.</p>
+    <p>Connecting Bluesky for discovery or circle verification can publicly link your account to your MDT key. Backup discovery can also publish a temporary connection record on Bluesky. Public invitation requests can reveal your introduction and who you asked.</p>
+    <aside>Discovery starts off. Choosing <strong>Join MDT</strong> during account setup turns it on. Public web copies, automatic follows and downloads, and Bluesky backup are preselected. Change them or pick another tracker in <strong>Network → Discovery settings</strong>.</aside>
+  </section>
+  <section id="sharing">
+    <h2>What does my device share?</h2>
+    <p><strong>With other devices.</strong> Your app can upload public posts and files you’ve downloaded to help others get a copy. This is called seeding. It uses your bandwidth. Other devices can see what you request from them, your sharing ratio and, on direct connections, your IP address. MDT also uses Number 0’s relay and discovery services, which can see network addresses and timing.</p>
+    <p><strong>With the tracker.</strong> Public web copies let anyone read your signed posts and download attachments while your computer is off. The tracker can see the terms you send to network search and which files you request.</p>
+    <p><strong>With a community.</strong> If you submit a post for a verified timestamp, the <a href="https://github.com/crs48/mdt/blob/main/docs/WITNESSES.md">witness</a> receives the text and attachment list. It permanently records your author ID, the post ID and the time it saw them. A community feed can also host the post publicly.</p>
+    <p>Pausing discovery leaves existing copies in place. Control seeding separately under <strong>Network → Share with the network</strong>. Circle sync has its own pause control. The tracker keeps the latest encrypted roster update for delivery and can see the recipient, size and timing.</p>
+  </section>
+  <section id="collaboration">
+    <h2>Who can join a draft or call?</h2>
+    <p><strong>Treat the invitation link like a key.</strong> Anyone with a live writing link can read and edit the shared draft until it locks. The host can publish it with names and line credits. The tracker passes along encrypted edits and call setup messages. It can see room IDs and timing. Draft rooms expire after four hours.</p>
+    <p>Calls send audio and video directly between participants. The other person and Google’s connection setup service can see your IP address.</p>
+    <p>In Clips, both people approve recording. The host’s device stores the recording and runs optional captions. Each request for AI notes needs separate approval. A cloud provider can receive the entire transcript. Both people review the cut before export. Anyone with an exported copy can keep it.</p>
+  </section>
+  <section id="tools">
+    <h2>What goes to other services?</h2>
+    <p><strong>Vibe.</strong> When you send a message, your chosen model can receive recent chat history, draft text and excerpts from the page you’re viewing. Codex and Claude can send these to the cloud. Check the attachments before sending. Wider library access starts off, and including private imports is a separate choice.</p>
+    <p>A Vibe draft carries an AI badge when published. You can hide the model name. Any chat excerpt you include becomes public. Anyone who obtains a public post could copy it for AI training.</p>
+    <p><strong>Other platforms.</strong> MDT contacts the provider when you sign in or import history online. If you cross-post, Bluesky or X receives the selected content. When you open an embedded player, that site receives a request too. Each service has its own privacy rules.</p>
+    <p><strong>Feedback.</strong> Publishing feedback creates a signed public post with app version, platform and screen details. Check any diagnostics you attach for personal information.</p>
+  </section>
+  <section id="withdrawal">
+    <h2>Can I take a post back?</h2>
+    <p>An edit creates another signed version. Earlier versions can still be read. Choose <strong>History → Withdraw post</strong> to withdraw the entire post and all its versions. The notice is permanent, and any reason you give is public.</p>
+    <p>Once they receive the notice, participating apps and our tracker stop listing and serving the post. They can keep the files indefinitely. An attachment may still be available through another post.</p>
+    <p><strong>We can’t recall every copy.</strong> Other devices, archives and websites may still have it. Handle cross-posts on each service separately. <a href="https://github.com/crs48/mdt/blob/main/docs/WITHDRAWALS.md">How withdrawal works</a></p>
+  </section>
+  <section id="website">
+    <h2>What happens when I visit the site?</h2>
+    <p>On mdt.sh we don’t add analytics, advertising pixels or tracking cookies. Your browser picks the suggested download on your device. The site works the same with Do Not Track on or off.</p>
+    <p><a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">GitHub Pages</a> logs visitor IP addresses for security. GitHub also hosts our downloads.</p>
+    <p>Railway hosts the tracker and public viewer. To help diagnose problems, we can see <a href="https://docs.railway.com/observability/logs#log-retention">30 days of request logs</a> on our current plan. These can include your IP address, browser, request time and the path you opened, which can identify a particular post.</p>
+  </section>
+  <section id="contact">
+    <h2>How can I ask about my data?</h2>
+    <p>We’re the people running mdt.sh and the default tracker. We can look into data held by those services. If you use another tracker, contact its operator about copies there.</p>
+    <p>For general questions, reach <a href="https://bsky.app/profile/mdt.sh">@mdt.sh on Bluesky</a>. Keep personal details out of public posts and issues. Use <a href="https://github.com/crs48/mdt/security/advisories/new">private vulnerability reporting</a> for security flaws.</p>
+    <aside><strong>Draft note.</strong> We still need to name the operator and confirm a private address for access, correction and deletion requests. We’ll describe material changes here and date each update.</aside>
+  </section>
+</Policy>
