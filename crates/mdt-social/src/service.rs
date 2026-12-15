@@ -91,6 +91,13 @@ impl Social {
         *current = next;
         Ok(())
     }
+    pub fn bluesky_account(&self) -> Result<Option<Account>> {
+        let settings = self
+            .settings
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Social settings lock poisoned"))?;
+        Ok(settings.accounts.get("bluesky").cloned())
+    }
     pub fn snapshot(&self) -> Result<SocialSnapshot> {
         let busy = self
             .active

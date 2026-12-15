@@ -842,6 +842,7 @@ Live provider consent/refresh and real account history remain unverified; see
 [SOCIAL.md](../SOCIAL.md). Gate 0 is not yet a completed release gate.
 
 - [x] Implement MDT Bluesky OAuth using a maintained library and native callbacks; verify stable account IDs.
+- [x] Require a verified Bluesky account and a signed [MDT identity proof for circles](../PROTOCOL.md#public-posts-addressed-to-circles) in the desktop app and local API.
 - [ ] Register/configure the X native OAuth client and select a budgeted history-access path.
 - [x] Implement automatic resumable Bluesky post backfill from the resolved PDS.
 - [x] Implement automatic X timeline import and full-archive backfill where access permits.

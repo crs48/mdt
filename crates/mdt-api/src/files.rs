@@ -43,6 +43,7 @@ impl Host {
             "Choose one to eight parent IDs"
         );
         parents.sort();
+        self.check_circle_post(&body, Some(&parents[0])).await?;
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || {
             use sha2::{Digest,Sha256};

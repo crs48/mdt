@@ -3,6 +3,7 @@ use anyhow::{Context, Result, ensure};
 use mdt_core::{
     Store,
     catalog::{Catalog, Query},
+    document::{POST_FORMAT, WITHDRAWAL_FORMAT},
 };
 use mdt_net::Node;
 use mdt_social::Social;
@@ -22,6 +23,8 @@ use tokio::{
     sync::{Mutex, Semaphore},
     task::{JoinHandle, JoinSet},
 };
+mod circle_identity;
+pub use circle_identity::CircleIdentity;
 mod files;
 pub mod onboarding;
 
@@ -169,6 +172,11 @@ pub enum Request {
         restart: bool,
     },
     Circles,
+    /// Verify the signed-in account. Only publish=true may create a public identity record.
+    VerifyCircleIdentity {
+        #[serde(default)]
+        publish: bool,
+    },
     SyncCircles,
     ChooseCircle {
         owner: String,
@@ -276,6 +284,7 @@ pub struct Host {
     pub device: Arc<mdt_net::device::DeviceMonitor>,
     local_only: bool,
     circle_sync: Mutex<()>,
+    circle_bindings: circle_identity::Bindings,
     onboarding: Mutex<()>,
     circle_wake: Arc<tokio::sync::Notify>,
     network_wake: Arc<tokio::sync::Notify>,
@@ -316,6 +325,7 @@ impl Host {
             discovery,
             device,
             circle_sync: Mutex::new(()),
+            circle_bindings: Default::default(),
             onboarding: Mutex::new(()),
             circle_wake: Arc::new(tokio::sync::Notify::new()),
             network_wake: Arc::new(tokio::sync::Notify::new()),
@@ -464,7 +474,7 @@ impl Host {
                 }).await?
             }
             Request::LibraryInfo => Ok(
-                json!({"format":"mdt.library.v2","document_format":"mdt.post.v2","readable_formats":["mdt.post.v1","mdt.post.v2","mdt.withdrawal.v1"],"front_matter":"toml","profile":self.store.root(),"content_files":self.store.root().join("library"),"contains_private_imports":true,"placement":"signed_metadata","legacy_private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
+                json!({"format":"mdt.library.v2","document_format":POST_FORMAT,"readable_formats":[POST_FORMAT,WITHDRAWAL_FORMAT],"content_id":"sha256_file_bytes","front_matter":"toml","profile":self.store.root(),"content_files":self.store.root().join("library"),"contains_private_imports":true,"placement":"signed_metadata","legacy_private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
             ),
             Request::IndexRebuild => {
                 let store = self.store.clone();
@@ -704,12 +714,24 @@ impl Host {
                 json!({"author":self.store.identity().public_key(),"name":self.store.name()?,"profile":self.store.root(),"library":Catalog::open(self.store.root())?.stats(false)?,"scope":"public posts stored on this device","local_only":self.local_only}),
             ),
             Request::Circles => Ok(serde_json::to_value(self.store.circles()?)?),
+            Request::VerifyCircleIdentity { publish } => {
+                let handle = self.verify_circle_account(publish).await?;
+                Ok(json!({"handle":handle,"verified":true}))
+            }
             Request::SyncCircles => {
                 self.store.set_setting("circle-sync", "on")?;
                 self.sync_circles().await?;
                 Ok(Value::Null)
             }
             Request::ChooseCircle { owner, id, active } => {
+                if active {
+                    let handle = self.store.circle_handle(&owner, &id)?;
+                    self.check_invitation(&owner, &handle).await?;
+                    ensure!(
+                        self.store.circle_handle(&owner, &id)? == handle,
+                        "The invitation changed. Review it again."
+                    );
+                }
                 self.store.choose_circle(&owner, &id, active)?;
                 self.circle_wake.notify_one();
                 Ok(Value::Null)
@@ -719,22 +741,17 @@ impl Host {
                 source_owner,
                 source_id,
             } => {
+                self.check_circle_admin(&id).await?;
                 self.store
                     .copy_circle_members(&id, &source_owner, &source_id)?;
                 self.circle_wake.notify_one();
                 Ok(Value::Null)
             }
             Request::SaveCircle { id, label } => {
-                let social = self.social.snapshot()?;
-                let handle = social
-                    .settings
-                    .accounts
-                    .get("bluesky")
-                    .map(|a| a.handle.trim_start_matches('@'))
-                    .unwrap_or("");
+                let handle = self.verify_circle_account(false).await?;
                 let circle = self
                     .store
-                    .save_named_circle(id.as_deref(), &label, handle)?;
+                    .save_named_circle(id.as_deref(), &label, &handle)?;
                 self.circle_wake.notify_one();
                 Ok(serde_json::to_value(circle)?)
             }
@@ -745,11 +762,15 @@ impl Host {
                 active,
                 name,
             } => {
+                self.check_circle_admin(&id).await?;
                 let mail = self.store.change_member(&id, &recipient, &name, active)?;
                 self.circle_wake.notify_one();
                 Ok(json!(mail))
             }
             Request::AcceptCircle { ticket } => {
+                if let Some((owner, handle)) = self.store.invitation_host(&ticket)? {
+                    self.check_invitation(&owner, &handle).await?;
+                }
                 self.store.accept_circle(&ticket)?;
                 self.circle_wake.notify_one();
                 Ok(Value::Null)
@@ -972,6 +993,7 @@ impl Host {
         } else {
             body
         };
+        self.check_circle_post(&body, reply_to.as_deref()).await?;
         let store = self.store.clone();
         let post = tokio::task::spawn_blocking(move || {
             store.publish_with_metadata(

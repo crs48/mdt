@@ -1063,10 +1063,10 @@ export default function Vibe({
       const { result, ai } = postText(p, messages, feedback.names, writing);
       if (
         new TextEncoder().encode(ai.map((c) => c.chat_history ?? "").join(""))
-          .length > 24576
+          .length > 12288
       ) {
         local(
-          "Shared history exceeds 24 KB. Edit the excerpt or remove history before continuing.",
+          "Shared history exceeds 12 KiB. Edit the excerpt or remove history before continuing.",
           { transfer: p },
         );
         return;

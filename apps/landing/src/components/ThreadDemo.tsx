@@ -52,7 +52,7 @@ export default function ThreadDemo() {
           <div className="file-tree" role="group" aria-label="Choose a local post file">
             {posts.map((item, index) => (
               <button key={item.id} onClick={() => choose(index)} aria-pressed={selected === index} className={cn('file-row', selected === index && 'selected')}>
-                <FileIcon /><span className="truncate"><span className="text-muted-foreground">accounts/{short(item.author)}/posts/</span>{short(item.id)}/post.mdt</span>
+                <FileIcon /><span className="truncate"><span className="text-muted-foreground">accounts/{short(item.author)}/posts/{short(item.id)}/</span>{short(item.id)}.mdt</span>
               </button>
             ))}
           </div>

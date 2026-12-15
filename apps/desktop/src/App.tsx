@@ -805,7 +805,7 @@ export function App({
   const canPublish =
     !busy &&
     !!data &&
-    (targeted || crosspostValid) &&
+    (targeted ? !!data.circle_identity : crosspostValid) &&
     !(targeted && (live || parts.length || quoteId)) &&
     (!!body.trim() || !!attachments.length) &&
     bytes <= 262144 &&
@@ -1842,6 +1842,8 @@ export function App({
         {targeted ? (
           <p className="mdt-only">
             Public · For {audienceName(targetCircle || replyAudience || "")}
+            {!data?.circle_identity &&
+              " · Connect Bluesky in Profile to post to this circle."}
           </p>
         ) : live ? (
           <p className="mdt-only">
@@ -2920,6 +2922,8 @@ export function App({
               <Circles
                 author={data.author}
                 circles={data.circles}
+                identity={data.circle_identity}
+                onConnect={() => navigate("profile")}
                 refresh={refresh}
               />
             )}

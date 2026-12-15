@@ -30,7 +30,7 @@ The suggestion row sits directly above the message box. Tap a prompt to send its
 
 When you use a Vibe draft, the **AI** badge travels with the post as signed metadata. Hover or focus to see the model ID. Vibe labels requested models separately when the provider cannot confirm the ID. **Hide model** keeps the badge and omits the model and provider for that draft. **Credit the model** restores them. The credit stays out of Markdown and cross-post text. AI-drafted feedback also carries the badge.
 
-**Include chat history** attaches up to 30 preceding messages as signed metadata. Click the badge to read the shared excerpt in the preview or on a post. Shared excerpts have a combined 24 KiB limit per post. Anyone who receives the post can read its metadata. **Edit chat history** lets you replace it. Hidden instructions, attached context, tool results, local confirmations and later messages stay out. Review the text before sharing. Redaction is approximate.
+**Include chat history** attaches up to 30 preceding messages as signed metadata. Click the badge to read the shared excerpt in the preview or on a post. Shared excerpts have a combined 12 KiB limit per post within the 16 KiB signed header. Anyone who receives the post can read its metadata. **Edit chat history** lets you replace it. Hidden instructions, attached context, tool results, local confirmations and later messages stay out. Review the text before sharing. Redaction is approximate.
 
 ## Public feedback
 
