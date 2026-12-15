@@ -1,0 +1,43 @@
+name: Dependency security
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '27 13 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  javascript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm audit
+      - run: pnpm --dir apps/landing audit
+      - run: npm --prefix deploy/pulumi audit
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and install cargo-audit
+        working-directory: ${{ runner.temp }}
+        run: |
+          name=cargo-audit-x86_64-unknown-linux-gnu-v0.23.0
+          curl --fail --location --retry 3 "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/$name.tgz" -o audit.tgz
+          echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz" | sha256sum --check
+          tar -xzf audit.tgz "$name/cargo-audit"
+          echo "$PWD/$name" >> "$GITHUB_PATH"
+      - run: python3 scripts/check-rust-advisories.py
