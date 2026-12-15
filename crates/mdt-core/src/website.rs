@@ -34,6 +34,7 @@ pub enum Hosting {
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     #[default]
+    Mdt,
     Paper,
     Night,
     Studio,

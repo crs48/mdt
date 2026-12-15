@@ -102,7 +102,7 @@ Use `mdt --profile /path/to/profile site /path/to/website --config /path/to/site
 {
   "bio": "Notes on growing food and software.",
   "about": "My longer **Markdown** introduction.",
-  "theme": "paper",
+  "theme": "mdt",
   "hosting": "pages",
   "links": [{ "label": "Projects", "url": "https://example.com/projects/" }],
   "recommendations": [
@@ -116,7 +116,7 @@ Use `mdt --profile /path/to/profile site /path/to/website --config /path/to/site
 }
 ```
 
-Choose a `theme` of `paper`, `night` or `studio` and `hosting` of `pages` (default), `scheduled` or `live`. Optional fields include the canonical HTTPS `url`, an `avatar` JPEG data URL and a `pin` containing the original post's ID. A recommendation needs a name, note and either a website URL or an `author` key. Include both to offer a website link and a follow action. Only explicitly entered recommendations are exported.
+Choose a `theme` of `mdt` (default), `paper`, `night` or `studio` and `hosting` of `pages` (default), `scheduled` or `live`. Optional fields include the canonical HTTPS `url`, an `avatar` JPEG data URL and a `pin` containing the original post's ID. A recommendation needs a name, note and either a website URL or an `author` key. Include both to offer a website link and a follow action. Only explicitly entered recommendations are exported.
 
 See the [deployment and customization guide](../apps/site/README.md). The generated repository contains a GitHub Pages workflow. Review public files before committing. Never commit your MDT library or signing keys.
 

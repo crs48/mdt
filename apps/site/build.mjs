@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   mkdir,
   writeFile,
@@ -13,7 +14,7 @@ import {
   mediaPath,
   siteURL,
 } from "./content.mjs";
-import { render, routes, feed } from "./render.mjs";
+import { render, routes, feed, assets } from "./render.mjs";
 import { dirname, join } from "node:path";
 
 const signed = await readProfile();
@@ -26,8 +27,13 @@ async function put(name, value) {
 }
 
 async function build() {
-  for (const file of ["style.css", "browser.js"])
-    await put(file, await readFile(file));
+  const hash = createHash("sha256");
+  for (const [file, asset] of assets) {
+    const bytes = await readFile(asset.path);
+    hash.update(bytes);
+    await put(file, bytes);
+  }
+  const version = hash.digest("hex").slice(0, 12);
   // The live deployment routes requests through the Node handler.
   if (profile.settings.hosting === "live") return;
   const posts = await loadPosts(profile);
@@ -40,7 +46,7 @@ async function build() {
     );
   for (const path of routes(profile, posts)) {
     if (!path || path.endsWith("/"))
-      await put(path + "index.html", render(profile, posts, path));
+      await put(path + "index.html", render(profile, posts, path, { version }));
   }
   await put("feed.xml", feed(profile, posts));
   const copied = new Set();

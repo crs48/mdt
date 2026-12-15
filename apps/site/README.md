@@ -27,4 +27,4 @@ The live homepage checks for updates every 15 seconds while visible. A process s
 
 ## Personalize
 
-Edit `style.css` or `render.mjs` in your site repository. The signed profile and recommendations come from MDT. A recommendation is an introduction by this author. Verify the destination before following a key. Your public site includes up to 200 recent standalone posts and their signed attachments. Snapshots stop at 16 MiB of post data and allow 512 MiB of media. Circle posts, replies, import records, reactions and withdrawals are excluded.
+The default MDT theme uses the desktop app’s dark palette and self-hosted Inter font. Paper, Night and Studio are also available. Edit `style.css` or `render.mjs` in your site repository. The signed profile and recommendations come from MDT. A recommendation is an introduction by this author. Verify the destination before following a key. Your public site includes up to 200 recent standalone posts and their signed attachments. Snapshots stop at 16 MiB of post data and allow 512 MiB of media. Circle posts, replies, import records, reactions and withdrawals are excluded.

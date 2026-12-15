@@ -6,7 +6,7 @@ import {
   mediaPath,
   siteURL,
 } from "../content.mjs";
-import { render, feed, routes } from "../render.mjs";
+import { render, feed, routes, assets } from "../render.mjs";
 
 // Each process shares one bounded tracker read across visitors and feed polls.
 let pending;
@@ -84,11 +84,8 @@ export default async function site(req, res) {
         "image/jpeg",
         Buffer.from(p.settings.avatar.split(",")[1], "base64"),
       );
-    if (route === "style.css" || route === "browser.js")
-      return send(
-        route === "style.css" ? "text/css" : "text/javascript",
-        await readFile(route),
-      );
+    const asset = assets.get(route);
+    if (asset) return send(asset.type, await readFile(asset.path));
     if (route === "feed.xml")
       return send("application/rss+xml; charset=utf-8", feed(p, posts));
     if (route.endsWith("/post.json"))
@@ -98,7 +95,7 @@ export default async function site(req, res) {
       );
     send(
       "text/html; charset=utf-8",
-      render(p, posts, route, p.settings.hosting === "live"),
+      render(p, posts, route, { live: p.settings.hosting === "live" }),
     );
   } catch (error) {
     console.error("Site unavailable:", error.message);

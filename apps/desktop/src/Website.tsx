@@ -19,7 +19,7 @@ type Site = {
   about: string;
   avatar: string;
   hosting: "pages" | "scheduled" | "live";
-  theme: "paper" | "night" | "studio";
+  theme: "mdt" | "paper" | "night" | "studio";
   pin: string;
   links: { label: string; url: string }[];
   recommendations: Person[];
@@ -171,7 +171,7 @@ export function Website({ data }: { data: Snapshot }) {
               </div>
             </div>
             <div className="site-choices">
-              {(["paper", "night", "studio"] as const).map((theme) => (
+              {(["mdt", "paper", "night", "studio"] as const).map((theme) => (
                 <button
                   type="button"
                   key={theme}
@@ -179,7 +179,7 @@ export function Website({ data }: { data: Snapshot }) {
                   aria-pressed={site.theme === theme}
                   onClick={() => patch({ theme })}
                 >
-                  Aa <span>{theme}</span>
+                  Aa <span>{theme === "mdt" ? "MDT" : theme}</span>
                 </button>
               ))}
             </div>

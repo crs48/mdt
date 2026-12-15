@@ -1,3 +1,11 @@
+const toggle = document.querySelector(".panel");
+if (toggle) {
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => {
+    const hide = document.querySelector(".frame").classList.toggle("collapsed");
+    toggle.setAttribute("aria-expanded", String(!hide));
+  });
+}
 const dialog = document.querySelector("dialog");
 document.querySelector("[data-follow]").addEventListener("click", (event) => {
   event.preventDefault();
@@ -8,17 +16,31 @@ function showPeople() {
   if (more) more.hidden = false;
 }
 document.querySelector("[data-handoff]").addEventListener("click", showPeople);
+const status = document.querySelector(".status");
+let clearStatus;
 for (const button of document.querySelectorAll("[data-copy]")) {
+  button.hidden = false;
+  let reset;
   button.addEventListener("click", async () => {
-    const text = button.textContent;
     const url = new URL(button.dataset.copy, location.href).href;
     try {
       await navigator.clipboard.writeText(url);
-      button.textContent = "Copied";
-      if (dialog.contains(button)) showPeople();
-      setTimeout(() => {
-        button.textContent = text;
-      }, 1800);
+      clearTimeout(reset);
+      if (dialog.contains(button)) {
+        button.textContent = "Copied";
+        showPeople();
+        reset = setTimeout(() => {
+          button.textContent = "Copy RSS link";
+        }, 1800);
+      } else {
+        button.classList.add("copied");
+        reset = setTimeout(() => button.classList.remove("copied"), 1800);
+        clearTimeout(clearStatus);
+        status.textContent = "Link copied";
+        clearStatus = setTimeout(() => {
+          status.textContent = "";
+        }, 1800);
+      }
     } catch {
       window.prompt("Copy this address", url);
     }
@@ -40,7 +62,7 @@ if (updates) {
       else {
         const link = document.createElement("a");
         link.href = "./";
-        link.textContent = "Notes updated · Refresh ↑";
+        link.textContent = "Posts updated · Refresh ↑";
         updates.replaceChildren(link);
       }
     } catch {

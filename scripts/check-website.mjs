@@ -74,6 +74,9 @@ try {
     execFileSync(process.execPath, ["build.mjs"], { stdio: "pipe" });
   build();
   const html = read("dist/index.html");
+  assert.match(html, /data-theme="mdt"/);
+  assert.match(html, /style\.css\?v=[0-9a-f]{12}/);
+  assert.equal(read("dist/inter.woff2").slice(0, 4), "wOF2");
   assert.match(html, /First 🌱/);
   assert.doesNotMatch(html, /Circle only|<script>oops|href="javascript:/);
   assert.match(html, /mdt:\/\/follow\//);
@@ -127,7 +130,12 @@ try {
     return res.body;
   }
   const home = await get("/notes/");
+  assert.match(home, /id="updates"/);
   assert.match(home, /Current version/);
+  assert.equal(
+    (await get("/notes/inter.woff2")).toString("ascii", 0, 4),
+    "wOF2",
+  );
   assert.doesNotMatch(home, /Circle only/);
   assert.match(await get("/api/site?route=people"), /Start here/);
   await get("/site-data/posts.json", 404);

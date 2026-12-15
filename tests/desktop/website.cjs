@@ -9,7 +9,7 @@ workspace(async (_browser, page) => {
       bio: "",
       avatar: "",
       about: "",
-      theme: "paper",
+      theme: "mdt",
       url: "",
       hosting: "pages",
       pin: "",
@@ -49,6 +49,10 @@ workspace(async (_browser, page) => {
   await editor
     .getByLabel("Bio", { exact: true })
     .fill("Experiments in social software");
+  assert.equal(
+    await editor.locator("button.mdt").getAttribute("aria-pressed"),
+    "true",
+  );
   await editor.locator("button.night").click();
   await editor.getByLabel("Pinned post").selectOption({ label: "An idea" });
   await editor.getByRole("button", { name: "People", exact: true }).click();
