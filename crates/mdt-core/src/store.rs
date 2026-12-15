@@ -65,6 +65,17 @@ impl FeedQuery {
     }
 }
 
+/// Logical usage of the two storage budgets, excluding indexes and other profile files.
+#[derive(Serialize)]
+pub struct StorageUsage {
+    pub posts: i64,
+    pub post_limit: i64,
+    pub post_bytes: i64,
+    pub post_byte_limit: i64,
+    pub media_bytes: u64,
+    pub media_byte_limit: u64,
+}
+
 pub struct Store {
     db: Mutex<Connection>,
     identity: Identity,
@@ -290,6 +301,22 @@ impl Store {
     pub fn blobs(&self) -> &crate::BlobStore {
         &self.blobs
     }
+    /// Reads the post counters and enumerates cached blobs. Only call on demand.
+    pub fn storage_usage(&self) -> Result<StorageUsage> {
+        let (posts, post_bytes) = self.connection()?.query_row(
+            "SELECT posts, bytes FROM usage WHERE singleton=1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Ok(StorageUsage {
+            posts,
+            post_limit: MAX_POSTS,
+            post_bytes,
+            post_byte_limit: MAX_STORED_BYTES,
+            media_bytes: self.blobs.used_bytes(None)?,
+            media_byte_limit: crate::media::MAX_BLOB_STORE,
+        })
+    }
     pub fn name(&self) -> Result<String> {
         Ok(self.setting("name")?.unwrap_or_else(|| "Anonymous".into()))
     }
@@ -315,7 +342,7 @@ impl Store {
                 config.as_object().is_some_and(|v| v.len() == 2)
                     && matches!(
                         config["mode"].as_str(),
-                        Some("auto" | "off" | "light" | "full")
+                        Some("auto" | "off" | "light" | "plugged" | "full")
                     )
                     && matches!(
                         config["network"].as_str(),
@@ -767,6 +794,29 @@ impl Store {
             None
         };
         Ok(FeedPage { posts, next })
+    }
+
+    /// Check both ends of up to 50 local recommendation links. A signed file
+    /// imported privately can have the same metadata as a public post.
+    pub fn suggestion_posts(&self, ids: &[String]) -> Result<Vec<Document>> {
+        ensure!(
+            ids.len() <= 100 && ids.iter().all(|id| valid_id(id)),
+            "Invalid suggestion references"
+        );
+        let db = self.connection()?;
+        let sql = format!(
+            "SELECT p.data FROM posts p
+             JOIN public_log l ON l.post_id=p.id
+             JOIN post_audiences a ON a.post_id=p.id
+             JOIN post_audiences root ON root.post_id=a.root_id
+             WHERE p.id IN (SELECT value FROM json_each(?1))
+               AND a.circle_id IS NULL AND root.circle_id IS NULL AND {VISIBLE}"
+        );
+        let mut query = db.prepare_cached(&sql)?;
+        let arg = serde_json::to_string(ids)?;
+        let rows = query.query_map([arg], |row| row.get::<_, String>(0))?;
+        rows.map(|r| crate::archive::hydrate(self.root(), &db, serde_json::from_str(&r?)?))
+            .collect()
     }
 
     pub fn follow(&self, author: &str, name: &str, enabled: bool) -> Result<()> {

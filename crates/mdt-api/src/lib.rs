@@ -314,7 +314,7 @@ pub enum Request {
         name: String,
         enabled: bool,
     },
-    /// Inspect or configure serving budgets. Mode: auto/off/light/full.
+    /// Inspect or configure serving budgets. Mode: auto/off/light/plugged/full.
     Seeding {
         mode: Option<String>,
         network: Option<String>,
@@ -1030,7 +1030,7 @@ impl Host {
             Request::Seeding { mode, network } => {
                 self.seeding(
                     serde_json::from_value(json!(mode))
-                        .context("Expected seeding mode auto, off, light, or full")?,
+                        .context("Expected seeding mode auto, off, light, plugged, or full")?,
                     serde_json::from_value(json!(network))
                         .context("Expected network unknown, metered, or unmetered")?,
                 )

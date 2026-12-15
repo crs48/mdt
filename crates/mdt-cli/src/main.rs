@@ -362,7 +362,7 @@ enum Command {
     },
     /// Inspect or configure bounded peer uploads; full is for provisioned seeders.
     Seeding {
-        #[arg(long, value_parser = ["auto", "off", "light", "full"])]
+        #[arg(long, value_parser = ["auto", "off", "light", "plugged", "full"])]
         mode: Option<String>,
         /// Declare this connection's data policy; unknown defaults to light serving.
         #[arg(long, value_parser = ["unknown", "metered", "unmetered"])]

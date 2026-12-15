@@ -12,7 +12,7 @@ use std::{
 
 pub const MAX_BLOB: u64 = 50 * 1024 * 1024;
 pub const MAX_MEDIA_PER_POST: u64 = 100 * 1024 * 1024;
-const MAX_BLOB_STORE: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_BLOB_STORE: u64 = 512 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -124,6 +124,16 @@ impl BlobStore {
         Ok(attachment)
     }
 
+    pub(crate) fn used_bytes(&self, skip: Option<&str>) -> Result<u64> {
+        Ok(std::fs::read_dir(&self.root)?.try_fold(0u64, |n, entry| {
+            let entry = entry?;
+            if skip.is_some_and(|hash| entry.file_name() == hash) {
+                return Ok::<_, std::io::Error>(n);
+            }
+            Ok(n + entry.metadata()?.len())
+        })?)
+    }
+
     /// Save local bytes. Importing a file never authorizes public redistribution.
     pub fn commit(&self, tmp: tempfile::NamedTempFile, attachment: &Attachment) -> Result<()> {
         self.persist(tmp, attachment)?;
@@ -148,13 +158,7 @@ impl BlobStore {
             return Ok(());
         }
         // A replacement of a damaged cache entry also fits at the quota limit.
-        let used = std::fs::read_dir(&self.root)?.try_fold(0u64, |n, entry| {
-            let entry = entry?;
-            if entry.file_name() == attachment.hash.as_str() {
-                return Ok::<_, std::io::Error>(n);
-            }
-            Ok(n + entry.metadata()?.len())
-        })?;
+        let used = self.used_bytes(Some(&attachment.hash))?;
         ensure!(
             used + attachment.size <= MAX_BLOB_STORE,
             "Local media storage limit reached"

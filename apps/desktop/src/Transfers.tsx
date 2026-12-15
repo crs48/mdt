@@ -325,9 +325,13 @@ function TransferLog({ transfers }: { transfers: Transfer[] }) {
 
 function Limits({ seeding }: { seeding: SeedingStatus }) {
   const { limits, config, remaining_burst_bytes: remaining } = seeding;
-  const mode = { off: "Off", auto: "Automatic", full: "Full", light: "Light" }[
-    config.mode
-  ];
+  const mode = {
+    off: "Off",
+    auto: "Automatic",
+    full: "Full",
+    light: "Light",
+    plugged: "Light when plugged in",
+  }[config.mode];
   const power = {
     external: "Plugged in",
     battery: "On battery",

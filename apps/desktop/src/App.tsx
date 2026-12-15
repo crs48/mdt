@@ -2267,7 +2267,7 @@ export function App({
                     ? "Network needs attention"
                     : "Network connecting"
               : ticket
-                ? "Peer sharing on"
+                ? "Peer ticket ready"
                 : "Local mode"}
           </div>
         </div>
@@ -3072,18 +3072,31 @@ export function App({
                   </Button>
                 </section>
               ) : (
-                <section className="empty">
-                  <h2>A small beginning.</h2>
+                <section className="empty first-steps" aria-label="Get started">
+                  <h2>Start with one friend</h2>
                   <p>
-                    Write your first post, or connect with a friend.
-                    <br />
-                    Your feed lives here, on your device.
+                    Invite someone to a call or a draft. They can join in a
+                    browser without installing MDT.
                   </p>
-                  <Button
-                    variant="secondary"
-                    onClick={() => navigate("network")}
-                  >
-                    Connect a peer <Icon name="arrow" />
+                  <div>
+                    <Button variant="primary" onClick={() => navigate("clips")}>
+                      <Icon name="clips" />
+                      {inCall ? "Return to call" : "Open Clips"}
+                    </Button>
+                    <Button variant="secondary" onClick={() => compose()}>
+                      <Icon name="edit" />
+                      {body || attachments.length
+                        ? "Resume draft"
+                        : "Start a draft"}
+                    </Button>
+                  </div>
+                  <p>
+                    Choose <strong>Write together</strong> in a new draft to
+                    invite a coauthor. Published posts are public.
+                  </p>
+                  <Button variant="ghost" onClick={() => navigate("network")}>
+                    <Icon name="network" /> Find people and manage sharing
+                    <Icon name="arrow" />
                   </Button>
                 </section>
               )}

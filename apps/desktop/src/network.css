@@ -549,6 +549,21 @@ main.settings > .network-view {
 .net-more {
   margin-top: 8px;
 }
+.net-suggestions {
+  margin-top: 22px;
+}
+.net-suggestions .net-line {
+  flex-wrap: wrap;
+}
+.net-suggestions .text-button {
+  color: var(--ring);
+  font-size: 12px;
+}
+.net-suggestions > p:not(.net-error) {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  margin: 6px 0;
+}
 .net-empty {
   display: grid;
   justify-items: center;

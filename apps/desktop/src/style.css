@@ -437,6 +437,31 @@
   .empty p {
     font-size: 13px;
   }
+  .first-steps {
+    max-width: 390px;
+    margin-inline: auto;
+    text-wrap: balance;
+  }
+  .first-steps h2 {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .first-steps > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin: 20px 0 12px;
+  }
+  .first-steps > p:last-of-type {
+    font-size: 12px;
+    margin-bottom: 20px;
+  }
+  .first-steps > .ui-button {
+    max-width: 100%;
+    white-space: normal;
+  }
   .panel {
     border: 1px solid var(--border);
     border-radius: 8px;

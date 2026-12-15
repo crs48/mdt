@@ -31,6 +31,47 @@ struct AppState {
     social: Arc<Social>,
 }
 type CommandResult<T> = Result<T, String>;
+
+#[tauri::command]
+async fn suggestion_posts(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CommandResult<Vec<mdt_core::Document>> {
+    let store = state.store.clone();
+    blocking(move || store.suggestion_posts(&ids)).await
+}
+
+#[tauri::command]
+async fn sharing_snapshot(
+    state: State<'_, AppState>,
+    after: u64,
+) -> CommandResult<serde_json::Value> {
+    let store = state.store.clone();
+    blocking(move || {
+        // Use the same visibility and cursor rules as a peer, including older
+        // versions and withdrawal notices. Never include private post content.
+        let page = store.public_page(after)?;
+        let mut entries = Vec::new();
+        for post in page.posts {
+            let mut files = Vec::new();
+            for file in &post.metadata.attachments {
+                if store.media_available_for(&post.id, file)? {
+                    files.push(file);
+                }
+            }
+            entries.push(serde_json::json!({
+                "id": post.id, "name": post.metadata.name, "author": post.metadata.author,
+                "body": post.body.chars().take(200).collect::<String>(),
+                "withdrawal": post.is_withdrawal(), "files": files
+            }));
+        }
+        // Disk enumeration is only requested on initial open or manual refresh.
+        let usage = (after == 0).then(|| store.storage_usage()).transpose()?;
+        Ok(serde_json::json!({"usage":usage,"entries":entries,"next":page.more.then_some(page.next)}))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn network_request(
     app: AppHandle,
@@ -1302,6 +1343,8 @@ pub fn run() {
                     paired_devices,
                     device_action,
                     publish,
+                    sharing_snapshot,
+                    suggestion_posts,
                     network_request,
                     communities::tracker_subscriptions,
                     communities::tracker_discover,

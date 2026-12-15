@@ -91,7 +91,7 @@ pub fn tools() -> Vec<Value> {
         proposal(
             "seeding",
             "Configure peer upload budgets. Supply a mode, network classification or both.",
-            json!({"mode":{"type":"string","enum":["auto","off","light","full"]},"network":{"type":"string","enum":["unknown","metered","unmetered"]}}),
+            json!({"mode":{"type":"string","enum":["auto","off","light","plugged","full"]},"network":{"type":"string","enum":["unknown","metered","unmetered"]}}),
             &[],
         ),
         proposal(

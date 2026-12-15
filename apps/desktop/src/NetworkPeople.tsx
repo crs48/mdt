@@ -17,7 +17,9 @@ import {
 import { Seal, timeLabel } from "./FeedTools";
 import { Button } from "./components/ui";
 import { ConnectionMap } from "./ConnectionMap";
-import type { Snapshot } from "./types";
+import { plain, relation } from "./relations";
+import { suggestedPeople, type Suggestion } from "./suggestedPeople";
+import type { Post, Snapshot } from "./types";
 import type { DiscoveryState, Match } from "./Discovery";
 
 export type Person = {
@@ -25,7 +27,9 @@ export type Person = {
   name: string;
   match?: Match;
   following: boolean;
-  state: "synced" | "waiting" | "matched" | "following" | "expired";
+  state:
+    "synced" | "waiting" | "matched" | "following" | "expired" | "suggested";
+  suggestion?: { reason: string; excerpt: string };
 };
 
 function peopleFor(
@@ -126,6 +130,108 @@ function PersonStatus({ person: p }: { person: Person }) {
       <BadgeCheck />
       Matched
     </span>
+  );
+}
+
+function LocalSuggestions({
+  people,
+  select,
+}: {
+  people: Person[];
+  select: (person: Person) => void;
+}) {
+  const [items, setItems] = useState<Suggestion[]>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function find() {
+    setBusy(true);
+    setItems(undefined);
+    setError("");
+    try {
+      const feed = await invoke<Snapshot>("snapshot", { following: true });
+      const rows = await suggestedPeople(
+        feed,
+        (ids) => invoke<Post[]>("suggestion_posts", { ids }),
+        relation,
+      );
+      setItems(rows);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // A match or a new follow can arrive while exploring the suggestions.
+  const connected = new Set(people.map((p) => p.id));
+  const following = new Set(people.filter((p) => p.following).map((p) => p.id));
+  const rows = items
+    ?.filter(
+      (r) =>
+        !connected.has(r.post.metadata.author) &&
+        [...r.sources].every((source) => following.has(source)),
+    )
+    .slice(0, 5);
+  return (
+    <section className="net-suggestions" aria-label="Through people you follow">
+      <div className="net-line">
+        <h3>Through people you follow</h3>
+        <Button variant="ghost" disabled={busy} onClick={find}>
+          {busy
+            ? "Looking…"
+            : items
+              ? "Refresh suggestions"
+              : "Show suggestions"}
+        </Button>
+      </div>
+      <p>
+        Uses recent public replies, quotes and reposts on this device. Works
+        while discovery is paused.
+      </p>
+      {error && (
+        <p className="net-error" role="alert">
+          {error}
+        </p>
+      )}
+      {rows && !rows.length && (
+        <p role="status">
+          No new authors found. Check again after syncing more posts.
+        </p>
+      )}
+      {rows?.map(({ post, via, action, sources }) => {
+        const { author: id, name } = post.metadata;
+        const reason = `${via} ${action} this post`;
+        const text = plain(post);
+        const excerpt = text.length > 140 ? text.slice(0, 140) + "…" : text;
+        return (
+          <button
+            key={id}
+            className="network-person"
+            onClick={() =>
+              select({
+                id,
+                name,
+                following: false,
+                state: "suggested",
+                suggestion: { reason, excerpt },
+              })
+            }
+          >
+            <Seal id={id} />
+            <span className="net-byline">
+              <strong>
+                <bdi>{name}</bdi>
+              </strong>
+              <small>
+                <bdi>{reason}</bdi>
+                {sources.size > 1 && ` · Seen through ${sources.size - 1} more`}
+              </small>
+            </span>
+            <ChevronRight className="net-chevron" />
+          </button>
+        );
+      })}
+    </section>
   );
 }
 
@@ -300,6 +406,9 @@ export function NetworkPeople({
             )}
           </div>
         )}
+        {!filtered && contacts.length > 0 && (
+          <LocalSuggestions people={people} select={select} />
+        )}
       </section>
     </>
   );
@@ -355,6 +464,12 @@ export function PersonDetails({
           <p>{match ? byline(p) : "MDT"}</p>
         </div>
       </div>
+      {p.suggestion && (
+        <div>
+          <strong dir="auto">{p.suggestion.reason}</strong>
+          <p dir="auto">{p.suggestion.excerpt}</p>
+        </div>
+      )}
       {match && (
         <dl>
           <div>

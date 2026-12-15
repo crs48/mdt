@@ -1,0 +1,62 @@
+.seeding-card .seeding-heading,
+.seed-policy,
+.seed-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.seed-policy {
+  justify-content: space-between;
+  margin-top: 16px;
+  font-size: 14px;
+}
+.seed-policy select {
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  max-width: 100%;
+}
+.seed-inspect {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  margin-top: 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.seed-inspect summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.seed-inspect dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.seed-inspect dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+}
+.seed-inspect h4 {
+  margin-top: 20px;
+  font-weight: 600;
+}
+.seed-inspect ul {
+  max-height: 300px;
+  overflow: auto;
+  margin: 10px 0;
+}
+.seed-inspect li {
+  border-bottom: 1px solid var(--border);
+  padding: 10px 0;
+}
+.seed-inspect code {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.seed-pages {
+  margin-top: 10px;
+}

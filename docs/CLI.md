@@ -282,11 +282,14 @@ See [withdrawal and retention](WITHDRAWALS.md) for the protocol and limits.
 mdt seeding                                    # JSON: configuration, power, limits, remaining budget, peer traffic
 mdt seeding --mode auto --network unmetered      # larger budget while externally powered
 mdt seeding --mode light                        # small transfers and two inbound sessions
+mdt seeding --mode plugged                      # light uploads only on confirmed external power
 mdt seeding --mode off                          # stop serving; explicit downloads remain possible
 mdt seeding --mode full --network unmetered      # explicit provisioning of a dedicated seeder
 ```
 
 The RPC method is `{"method":"seeding","mode":"auto","network":"unmetered"}`; omitted fields retain their existing values. Defaults are `auto` and `unknown`. On desktop, network classification is a user declaration; `full` overrides desktop power detection but still requires `unmetered` for the larger budget. On mobile, fresh native observations of external power, unmetered Wi-Fi, foreground activity, and power saver being off are required regardless of saved settings. Neither `full` nor `unmetered` can bypass those conditions. See [mobile policy](MOBILE.md).
+
+Desktop `plugged` checks for external power about every 30 seconds on macOS and Linux. Unknown power pauses uploads, including on unsupported systems such as Windows. Choose `light` for a small upload budget on any power source. Seeding controls peer uploads. Discovery, public tracker copies, circle sync and manual downloads have separate controls.
 
 | Serving limit | Light / unknown / battery | Powered auto / explicit full |
 | --- | ---: | ---: |
@@ -327,7 +330,7 @@ See [Substack details](SUBSTACK.md) for feed completeness and attribution.
 
 ### Contribution-aware retrieval
 
-`fetch` ranks a bounded provider sample by measured response time and an advisory upload/download ratio. Below-one peers get more opportunities; above-one peers remain eligible. It uses hedged document requests and concurrent independent media transfers, then the existing tracker cache. `peer_selection` reports the candidates and chosen endpoints. `seeding.traffic` reports local peer payload counters and checkpoint errors; ratios are preferences, not download requirements. The desktop Dedicated seeder switch uses `full` plus `unmetered` to volunteer extra capacity. See [policy, storage, tests, and tradeoffs](PEER_SELECTION.md).
+`fetch` ranks a bounded provider sample by measured response time and an advisory upload/download ratio. Below-one peers get more opportunities; above-one peers remain eligible. It uses hedged document requests and concurrent independent media transfers, then the existing tracker cache. `peer_selection` reports the candidates and chosen endpoints. `seeding.traffic` reports local peer payload counters and checkpoint errors; ratios are preferences, not download requirements. The desktop Dedicated seeder option uses `full` plus `unmetered` to volunteer extra capacity. See [policy, storage, tests, and tradeoffs](PEER_SELECTION.md).
 
 
 ## Circle posts

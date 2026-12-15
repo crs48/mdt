@@ -18,6 +18,8 @@ pub enum Mode {
     Auto,
     Off,
     Light,
+    /// Only serve with confirmed external power, at the light budget.
+    Plugged,
     Full,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,7 +76,7 @@ impl Limits {
 
 impl Config {
     pub fn limits(self, power: Power) -> Limits {
-        if self.mode == Mode::Off {
+        if self.mode == Mode::Off || (self.mode == Mode::Plugged && power != Power::External) {
             return Limits::default();
         }
         // Full explicitly asserts a provisioned seeder. Auto never guesses that an
@@ -136,6 +138,12 @@ impl State {
             Some("Seeding is turned off")
         } else if self.background.upload == BackgroundUpload::Paused {
             Some("Sharing is paused while MDT is in the background")
+        } else if !self.device.mobile && self.config.mode == Mode::Plugged {
+            match self.power {
+                Power::Battery => Some("Waiting for external power"),
+                Power::Unknown => Some("Cannot confirm external power on this device"),
+                Power::External => None,
+            }
         } else {
             self.device.pause_reason()
         }
@@ -157,7 +165,14 @@ impl State {
                 requests_per_minute: 120,
             };
         }
-        self.config.limits(self.power).capped(self.background)
+        // A power pause freezes the light bucket. Start with its normal
+        // allowance, even when launched on battery, and respect background caps.
+        let power = if self.config.mode == Mode::Plugged {
+            Power::External
+        } else {
+            self.power
+        };
+        self.config.limits(power).capped(self.background)
     }
 }
 impl Controller {
@@ -187,7 +202,12 @@ impl Controller {
         state.background = background;
         // An explicit pause freezes remaining credit. It neither destroys the
         // balance nor accrues credit while off; toggling cannot refill a bucket.
-        if state.config.mode == Mode::Off || background.upload == BackgroundUpload::Paused {
+        if state.config.mode == Mode::Off
+            || background.upload == BackgroundUpload::Paused
+            || (!state.device.mobile
+                && state.config.mode == Mode::Plugged
+                && state.power != Power::External)
+        {
             state.updated = now;
             return;
         }
@@ -533,7 +553,7 @@ mod tests {
                 ..good
             },
         ];
-        for mode in [Mode::Auto, Mode::Light, Mode::Full] {
+        for mode in [Mode::Auto, Mode::Light, Mode::Plugged, Mode::Full] {
             for network in [Network::Unknown, Network::Metered, Network::Unmetered] {
                 let device = Arc::new(DeviceMonitor::new(true));
                 let controller = Controller::with_device(
@@ -567,6 +587,67 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn plugged_requires_confirmed_external_power_and_keeps_the_light_budget() {
+        let config = Config {
+            mode: Mode::Plugged,
+            network: Network::Unmetered,
+        };
+        let controller = Controller::new(config, Power::Unknown);
+        assert!(controller.status().paused_reason.is_some());
+        assert!(controller.request().is_err());
+        assert!(controller.reserve(1, &mut 0).is_err());
+        controller.power(Power::External);
+        assert_eq!(controller.status().limits.connections, 2);
+        assert!(controller.status().paused_reason.is_none());
+        controller.request().unwrap();
+        controller.reserve(8 * MIB, &mut 0).unwrap();
+        controller.power(Power::Battery);
+        assert!(!controller.allows(8 * MIB));
+        assert_eq!(controller.status().limits.connections, 0);
+        controller.power(Power::External);
+        assert!(controller.reserve(MIB, &mut 0).is_err());
+        controller.configure(Config::default());
+        assert!(controller.allows(0));
+    }
+
+    #[test]
+    fn plugged_respects_background_caps_and_freezes_credit_on_battery() {
+        let device = Arc::new(DeviceMonitor::new(false));
+        let controller = Controller::with_device(
+            Config {
+                mode: Mode::Plugged,
+                network: Network::Unmetered,
+            },
+            Power::External,
+            device.clone(),
+        );
+        device.configure_background(BackgroundConfig {
+            upload: BackgroundUpload::Minimal,
+            connections: BackgroundConnections::One,
+            ..BackgroundConfig::default()
+        });
+        device.set_backgrounded(true);
+        assert_eq!(controller.status().limits.connections, 1);
+        assert_eq!(controller.status().limits.bytes_per_minute, MIB / 4);
+        controller.reserve(MIB, &mut 0).unwrap();
+        controller.power(Power::Battery);
+        assert_eq!(controller.status().limits.connections, 0);
+        {
+            let mut state = controller.0.lock().unwrap();
+            let balance = state.bytes;
+            let later = state.updated + std::time::Duration::from_secs(600);
+            Controller::update(&mut state, later);
+            assert_eq!(state.bytes, balance);
+            state.updated = Instant::now();
+        }
+        device.set_backgrounded(false);
+        assert!(!controller.allows(0));
+        controller.power(Power::External);
+        assert!(controller.reserve(MIB, &mut 0).is_err());
+        assert_eq!(controller.status().limits.connections, 2);
+    }
+
     #[test]
     fn auto_requires_external_power_and_explicit_unmetered_network() {
         let auto = Config::default();

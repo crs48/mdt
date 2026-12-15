@@ -10,7 +10,7 @@ export type Traffic = Bytes & {
 
 export type SeedingStatus = {
   config: {
-    mode: "auto" | "off" | "light" | "full";
+    mode: "auto" | "off" | "light" | "plugged" | "full";
     network: "unknown" | "metered" | "unmetered";
   };
   power: "external" | "battery" | "unknown";

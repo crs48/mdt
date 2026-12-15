@@ -24,6 +24,28 @@ flowchart TD
   Import --> Library[Private library]
 ```
 
+## Try MDT with one friend
+
+Choose **Start locally for now** to skip provider sign-in, history import
+and discovery. Calls and shared drafts still need internet access. On an
+empty home feed, choose one of these paths.
+
+- **Open Clips** opens the call screen. Select **Host a call**, check your
+  microphone and camera, then choose **Create invite**. Send the link
+  privately to one person. They can join from their browser. Recording
+  requires both people to agree.
+- **Start a draft** opens the composer. Type a line, then select
+  **Write together** to invite a friend. Share the link privately. Review
+  the text and attribution together before publishing. Published posts
+  are public, including posts addressed to circles.
+- **Find people and manage sharing** opens Network. Community invitations
+  and [community trackers](TRACKER.md#community-trackers) are separate
+  from a call link. Pausing peer uploads leaves discovery and downloads
+  available.
+
+Vibe is optional. Check the attached context before sending a message.
+Cloud models receive that context. See [library access and approvals](VIBE.md#library-tools-and-approvals).
+
 ## Provider capabilities
 
 | Provider | Connection | History | Publishing |
