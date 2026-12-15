@@ -13,6 +13,7 @@ app=${1:?Expected path to MDT.app}
 [[ "$APPLE_SIGNING_IDENTITY" == "Developer ID Application: "* ]]
 [[ -d "$app" && ! -L "$app" && "$app" == */MDT.app ]]
 [[ "$(uname -s)" == Darwin ]]
+entitlements="$(dirname "$0")/../apps/desktop/src-tauri/Entitlements.plist"
 work=$(mktemp -d)
 keychain="$work/signing.keychain-db"
 cleanup() {
@@ -34,9 +35,17 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password
 unset password
 security list-keychains -d user -s "$keychain"
 
-codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY" "$app"
+codesign --force --options runtime --timestamp --entitlements "$entitlements" \
+  --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 codesign -dv --verbose=4 "$app" 2>&1 | grep -F -x "Authority=$APPLE_SIGNING_IDENTITY"
+# Verify the exact camera and audio permissions on every architecture before submission.
+plutil -convert xml1 -o "$work/expected.plist" "$entitlements"
+architectures=$(lipo -archs "$app/Contents/MacOS/mdt-app")
+for arch in $architectures; do
+  codesign --display --arch "$arch" --xml --entitlements - "$app" | plutil -convert xml1 -o "$work/signed.plist" -
+  diff -u "$work/expected.plist" "$work/signed.plist"
+done
 ditto -c -k --keepParent "$app" "$work/submit.zip"
 xcrun notarytool submit "$work/submit.zip" --wait --timeout 30m \
   --key "$work/AuthKey.p8" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" \
