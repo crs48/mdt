@@ -1,22 +1,31 @@
 ---
 const posts = [
-  { name: 'Jo', time: '2m', body: 'Just walked through the square. The whole place smells like jasmine.' },
-  { name: 'Sam', time: '18m', body: 'We need two more hands to get the piano down to the square by six. Anyone close?' },
-  { name: 'Inez', time: '1h', body: 'I wanted the concerts to stop. Then I met the band. We tried an acoustic set at sunset and my kid slept right through it.' },
-];
-const feeds = [
-  { label: 'Latest', rule: 'Newest first, with every post in time order.' },
-  { label: 'Lend a hand', rule: 'Bring nearby requests for help to the top.' },
-  { label: 'Common ground', rule: 'Start with someone who changed their mind and explained why.' },
+  { name: 'Mira Chen', time: '2m', body: 'Found a little house in Manzanita with a porch big enough for all of us.', chat: 'Latest', rule: 'Show the newest posts first.', color: '#94ebd2', bg:'#1d4b4b' },
+  { name: 'Noa Rivera', time: '15m', body: 'I can catch the train from Vancouver. Room for one more in the car from Portland?', chat: 'Lend a hand', rule: 'Put requests for help first.', color:'#a6c5ff', bg:'#253a65' },
+  { name: 'Rae Morgan', time: '1h', body: 'Anyone up for recording the tide at first light? I’m packing an extra mic.', chat: 'Field recording', rule: 'Start with posts about recording sound.', color:'#ffe1a8', bg:'#564925' },
 ];
 ---
 <div class="experiment">
-  <div class="choices" role="group" aria-label="Choose an example feed">
-    {feeds.map((feed, i) => <button type="button" aria-pressed={i === 0} data-rule={feed.rule}>{feed.label}</button>)}
+  <div class="heading">
+    <span>Example feed</span>
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.6" aria-hidden="true">
+      <path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/>
+    </svg>
   </div>
-  <p class="rule" aria-live="polite">{feeds[0].rule}</p>
+  <div class="choices" role="group" aria-label="Choose an example feed">
+    {posts.map((post, i) => <button type="button" aria-pressed={i === 0} data-rule={post.rule}>{post.chat}</button>)}
+  </div>
+  <p class="rule" aria-live="polite">{posts[0].rule}</p>
   <ol>
-    {posts.map(post => <li><b>{post.name}</b> <small>{post.time}</small><p>{post.body}</p></li>)}
+    {posts.map(post =>
+      <li>
+        <svg viewBox="0 0 36 36" width="32" height="32" aria-hidden="true">
+          <circle fill={post.bg} cx="18" cy="18" r="17.5" stroke={post.color} stroke-opacity=".35"/>
+          {Array.from({length:5}, (_, i) => <ellipse fill={post.color} cx="18" cy="11" rx="3.8" ry="6.6" transform={`rotate(${i * 72} 18 18)`}/>)}
+        </svg>
+        <div><b>{post.name}</b> <small>{post.time}</small><p>{post.body}</p></div>
+      </li>
+    )}
   </ol>
 </div>
 <script>
@@ -24,21 +33,35 @@ const feeds = [
   const options = demo.querySelectorAll('button');
   const posts = Array.from(demo.querySelectorAll('li'));
   options.forEach((option, i) => option.addEventListener('click', () => {
+    const offsets = posts.map(post => post.offsetTop);
     options.forEach(button => button.setAttribute('aria-pressed', String(button === option)));
     demo.querySelector('.rule')!.textContent = option.dataset.rule!;
     demo.querySelector('ol')!.replaceChildren(posts[i], ...posts.filter(post => post !== posts[i]));
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    posts.forEach((post,index) => {
+      const y = offsets[index] - post.offsetTop;
+      post.animate([{ transform: `translateY(${y}px)`, opacity:.5 }, { transform:'translateY(0)', opacity:1 }],
+        {duration:320, easing:'cubic-bezier(.2,.75,.25,1)'});
+    });
   }));
 </script>
 <style>
-  .experiment { background:var(--muted); border:1px solid var(--border); border-radius:14px; padding:clamp(16px,3vw,32px); }
-  .choices { display:flex; flex-wrap:wrap; gap:6px; }
-  button { border:1px solid var(--border); border-radius:6px; padding:8px 13px; font-size:13px; }
-  button:hover { border-color:currentColor; }
-  button[aria-pressed=true] { background:#595ed1; color:white; }
-  .rule { font-size:14px; padding-block:18px; min-height:78px; color:#b3b7fa; }
-  li { border-top:1px solid var(--border); padding-block:16px; font-size:15px; line-height:1.55; }
+  .experiment { background:#17181d; border:1px solid #303139; border-radius:18px; padding:clamp(16px,2.2vw,28px); box-shadow:0 18px 60px #0002; }
+  .heading { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; font-weight:545; }
+  .heading svg { color:#a6a9bb; }
+  .choices { display:flex; flex-wrap:wrap; gap:3px; }
+  button { color:var(--muted-foreground); border-radius:7px; padding:9px 13px; font-size:13px; font-weight:515; transition:background .15s,color .15s; }
+  button:hover { color:white; }
+  button[aria-pressed=true] { background:#303146; color:#ceceff; }
+  .rule { font-size:13px; padding-block:12px 20px; color:var(--muted-foreground); }
+  li { display:flex; gap:12px; border-top:1px solid var(--border); padding-block:18px; font-size:15px; line-height:1.55; }
+  li svg { flex-shrink:0; margin-top:2px; }
   li:last-child { padding-bottom:0; }
-  b { font-size:14px; }
+  b { font-size:14px; font-weight:560; }
   small { margin-left:6px; color:var(--muted-foreground); }
-  li p { margin-top:4px; }
+  li p { margin-top:4px; color:#d3d5df; }
+  @media(max-width:520px) {
+    button { padding:9px 7px; font-size:12px; }
+    li { font-size:14px; }
+  }
 </style>
