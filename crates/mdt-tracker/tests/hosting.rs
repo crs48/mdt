@@ -695,7 +695,7 @@ fn a_local_tracker_directory_has_one_writer() {
 }
 
 #[tokio::test]
-async fn encrypted_rosters_reach_offline_members_and_paired_devices() {
+async fn encrypted_rosters_and_device_requests_have_separate_authority() {
     use mdt_core::circle_mail::{ReadInbox, inbox};
     use mdt_tracker::client::Client;
 
@@ -724,10 +724,8 @@ async fn encrypted_rosters_reach_offline_members_and_paired_devices() {
     let eve = profile("eve");
     let device = profile("device");
     let account = bob.identity().public_key();
-    let capsule = bob
-        .identity()
-        .pair_capsule(&device.identity().public_key())
-        .unwrap();
+    let device_key = device.identity().public_key();
+    let capsule = bob.authorize_device(&device_key).unwrap();
     assert!(
         device
             .finish_pairing(&capsule, &alice.identity().public_key())
@@ -736,7 +734,7 @@ async fn encrypted_rosters_reach_offline_members_and_paired_devices() {
     device.finish_pairing(&capsule, &account).unwrap();
     drop(device);
     let device = profile("device");
-    assert_eq!(device.identity().public_key(), account);
+    assert_eq!(device.identity().public_key(), device_key);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let client = Client::new(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
     let state = Server::open(&tmp.path().join("tracker")).unwrap();
@@ -769,8 +767,29 @@ async fn encrypted_rosters_reach_offline_members_and_paired_devices() {
     );
     upload(&bob, &client).await;
     download(&device, &client).await;
-    assert!(!device.circles().unwrap()[0].pending);
-    assert_eq!(device.circles().unwrap()[0].members.len(), 2);
+    assert!(device.circles().unwrap().is_empty());
+    assert!(initial.open(device.identity()).is_err());
+    device
+        .request_device_post(&account, "From my device")
+        .unwrap();
+    upload(&device, &client).await;
+    download(&bob, &client).await;
+    let links = bob.paired_devices().unwrap();
+    let pending = links[0].pending.as_ref().unwrap();
+    assert_eq!(pending.body, "From my device");
+    let approved = bob
+        .approve_device_post(&device_key, &pending.signature)
+        .unwrap();
+    assert_eq!(approved.metadata.author, account);
+    assert_eq!(approved.body, pending.body);
+    approved.verify().unwrap();
+    bob.revoke_device(&device_key).unwrap();
+    device
+        .request_device_post(&account, "After revocation")
+        .unwrap();
+    upload(&device, &client).await;
+    download(&bob, &client).await;
+    assert!(bob.paired_devices().unwrap().is_empty());
     assert!(
         bob.change_member(&c.id, &eve.identity().public_key(), "Eve", true)
             .is_err()
@@ -783,7 +802,9 @@ async fn encrypted_rosters_reach_offline_members_and_paired_devices() {
         .unwrap();
     upload(&alice, &client).await;
     download(&device, &client).await;
-    assert_eq!(device.circles().unwrap()[0].members.len(), 3);
+    assert!(device.circles().unwrap().is_empty());
+    download(&bob, &client).await;
+    assert_eq!(bob.circles().unwrap()[0].members.len(), 3);
     alice.change_member(&c.id, &account, "", false).unwrap();
     upload(&alice, &client).await;
     client.put_mail(&initial).await.unwrap(); // Older snapshots cannot undo removal.
