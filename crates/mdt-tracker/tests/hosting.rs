@@ -373,6 +373,9 @@ fn configuration_rejects_unknown_options_and_unbounded_queues() {
     assert!(config.validate().is_err());
     config.media = false;
     config.validate().unwrap();
+    config.limits.s3_media_bytes = 0;
+    assert!(config.validate().is_err());
+    config.limits.s3_media_bytes = 1;
     config.database_pool = 0;
     assert!(config.validate().is_err());
 }
@@ -415,6 +418,7 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     for name in ["a", "b"] {
         let mut config = Config::at(&root.path().join(name));
         config.limits.documents = 7;
+        config.limits.s3_media_bytes = 512;
         let url = url.clone();
         let archive = archive.clone();
         servers.push(
@@ -428,6 +432,7 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     let mut urls = Vec::new();
     let mut tasks = Vec::new();
     for state in &servers {
+        state.startup().await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         urls.push(format!("http://{}", listener.local_addr().unwrap()));
         let app = router(state.clone(), root.path().join("web"));
@@ -455,8 +460,18 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     let media_path = root.path().join("fixture.txt");
     std::fs::write(&media_path, "Portable shared media").unwrap();
     let media = store.blobs().import(&media_path).unwrap();
+    let [left, right] = [1, 2].map(|byte| {
+        store
+            .blobs()
+            .import_bytes("capacity.txt", &[byte; 400])
+            .unwrap()
+    });
     let post = store
-        .publish_with_attachments("Indexed shared phrase".into(), None, vec![media.clone()])
+        .publish_with_attachments(
+            "Indexed shared phrase".into(),
+            None,
+            vec![media.clone(), left.clone(), right.clone()],
+        )
         .unwrap();
     let revision = store
         .revise(
@@ -489,13 +504,16 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
         .await
         .unwrap();
     assert_eq!(page.posts, vec![revision.clone()]);
-    let response = http
-        .put(format!("{}/v1/media/{}", urls[0], media.hash))
-        .body("Portable shared media")
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 200, "{}", response.text().await.unwrap());
+    // Concurrent delivery of one digest consumes a single charge.
+    let upload_same = |index: usize| {
+        http.put(format!("{}/v1/media/{}", urls[index], media.hash))
+            .body("Portable shared media")
+            .send()
+    };
+    let (first, duplicate) = tokio::join!(upload_same(0), upload_same(1));
+    for response in [first.unwrap(), duplicate.unwrap()] {
+        assert_eq!(response.status(), 200, "{}", response.text().await.unwrap());
+    }
     let response = http
         .get(format!("{}/v1/media/{}", urls[1], media.hash))
         .send()
@@ -529,6 +547,45 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
         200
     );
     conflicting_manifests([&urls[0], &urls[1]]).await;
+    // Two distinct 400-byte objects fit individually, but only one may be
+    // stored across both replicas. A bad digest cannot spend the last slot.
+    let upload = |replica: usize, hash: &str, byte: u8| {
+        http.put(format!("{}/v1/media/{hash}", urls[replica]))
+            .body(vec![byte; 400])
+            .send()
+    };
+    assert_eq!(upload(0, &left.hash, 0).await.unwrap().status(), 400);
+    let (a, b) = tokio::join!(upload(0, &left.hash, 1), upload(1, &right.hash, 2));
+    let (winner, value, loser) = match (a.unwrap().status().as_u16(), b.unwrap().status().as_u16())
+    {
+        (200, 429) => (&left, 1, &right),
+        (429, 200) => (&right, 2, &left),
+        pair => panic!("Expected one successful media admission, got {pair:?}"),
+    };
+    assert_eq!(upload(0, &winner.hash, value).await.unwrap().status(), 200);
+    assert_eq!(
+        http.get(format!("{}/v1/media/{}", urls[1], loser.hash))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let charged = |base: &str| {
+        let url = format!("{base}/metrics");
+        async move {
+            let metrics = reqwest::get(url).await.unwrap().text().await.unwrap();
+            metrics
+                .lines()
+                .find_map(|line| line.strip_prefix("mdt_s3_media_charged_bytes "))
+                .unwrap()
+                .parse::<i64>()
+                .unwrap()
+        }
+    };
+    let used = charged(&urls[0]).await;
+    assert!((400..=512).contains(&used));
+    assert_eq!(charged(&urls[1]).await, used);
     race_last_slot([&urls[0], &urls[1]], &archive).await;
     let (withdrawal, _) = store.withdraw(&post.id, String::new()).unwrap();
     assert_eq!(
@@ -673,6 +730,9 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     assert!(restored.startup().await.is_err());
     assert_eq!(restored.replay().await.unwrap(), 10);
     restored.startup().await.unwrap();
+    let (recovered, task) = serve(&restored).await;
+    assert_eq!(charged(&recovered).await, used);
+    task.abort();
     let post_id = post.id;
     let revision_id = revision.id;
     let withdrawal_id = withdrawal.id;
