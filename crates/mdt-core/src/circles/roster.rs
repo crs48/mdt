@@ -73,6 +73,7 @@ pub(super) fn schema(db: &Connection) -> Result<()> {
       CREATE INDEX IF NOT EXISTS circle_posters ON circle_people(id,author,owner);
       CREATE TABLE IF NOT EXISTS circle_info(owner TEXT NOT NULL,id TEXT NOT NULL,handle TEXT NOT NULL,PRIMARY KEY(owner,id));
       CREATE TABLE IF NOT EXISTS circle_admins(id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS forgotten_device_grants(nonce TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS device_links(account TEXT NOT NULL,device TEXT NOT NULL,grant_code TEXT NOT NULL,revision INTEGER NOT NULL,pending TEXT,slot TEXT,PRIMARY KEY(account,device));
       CREATE TABLE IF NOT EXISTS circle_outgoing(slot TEXT PRIMARY KEY,revision INTEGER NOT NULL,data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS circle_preferences(owner TEXT NOT NULL,id TEXT NOT NULL,revision INTEGER NOT NULL,active INTEGER NOT NULL,PRIMARY KEY(owner,id));")?;

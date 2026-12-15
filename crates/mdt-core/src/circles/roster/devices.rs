@@ -183,7 +183,18 @@ impl Store {
         let grant: Grant = serde_json::from_slice(&B64.decode(capsule)?)?;
         grant.verify(account, &self.identity().public_key())?;
         grant.current()?;
-        self.write(|db| grant.save(db))
+        self.write(|db| {
+            let forgotten: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM forgotten_device_grants WHERE nonce=?)",
+                [&grant.nonce],
+                |r| r.get(0),
+            )?;
+            ensure!(
+                !forgotten,
+                "This code was retired. Revoke the old link on the primary and request a new code"
+            );
+            grant.save(db)
+        })
     }
 
     pub fn paired_devices(&self) -> Result<Vec<DeviceLink>> {
@@ -253,6 +264,16 @@ impl Store {
 
     fn remove_link(&self, account: &str, device: &str) -> Result<()> {
         self.write(|db| {
+            // Re-importing a forgotten grant would reset its local counter
+            // while the relay still remembers the higher revision.
+            if device == self.identity().public_key() {
+                db.execute(
+                    "INSERT OR IGNORE INTO forgotten_device_grants
+                        SELECT json_extract(grant_code,'$.nonce') FROM device_links
+                        WHERE account=? AND device=?",
+                    params![account, device],
+                )?;
+            }
             db.execute(
                 "DELETE FROM circle_outgoing WHERE slot IN
                     (SELECT slot FROM device_links WHERE account=? AND device=?)",
@@ -373,6 +394,19 @@ mod tests {
             assert!(device.request_device_post(&account, body).is_err());
         }
         assert!(device.pending_circle_mail()?.is_empty());
+        device.request_device_post(&account, "Sent before unlink")?;
+        device.forget_primary(&account)?;
+        drop(device);
+        let path = dir.path().join("device");
+        std::fs::remove_file(path.join("mdt.sqlite"))?;
+        let device = Store::open(&path)?;
+        assert!(device.finish_pairing(&code, &account).is_err());
+        assert!(device.paired_devices()?.is_empty());
+        primary.revoke_device(&device.identity().public_key())?;
+        device.finish_pairing(
+            &primary.authorize_device(&device.identity().public_key())?,
+            &account,
+        )?;
         Ok(())
     }
 }

@@ -28,7 +28,7 @@ Old backups, filesystem snapshots or other copies of the raw seeds grant full si
 
 1. Record your full public author key separately and keep an encrypted backup of the [profile files](FILES.md). Verify whether your OS backup actually restores the matching credentials. Avoid assuming they sync between machines.
 2. If credentials are available, restore the profile together with its OS credentials under the correct account. Confirm the author key before publishing.
-3. Check **Network → Circles → Pair my devices** after restoring. An old backup can restore previously revoked links or dismissed requests. Revoke any stale links before syncing. Each publication still requires your approval.
+3. Check **Network → Circles → Pair my devices** after restoring. An old backup can restore previously revoked links or dismissed requests. Revoke any stale links before syncing. Each publication still requires your approval. After restoring an old secondary-device backup, forget the primary there, revoke the old grant on the primary and pair again. A fresh grant prevents conflicts with newer requests already sent to the relay.
 4. If every copy of the primary seed is gone, create a new profile and notify contacts through a previously verified channel. Existing signed posts remain verifiable. The new key cannot revise or withdraw the old author's posts. A device authorized to send requests cannot recover the primary seed.
 
 ## Pairing devices
@@ -59,7 +59,7 @@ sequenceDiagram
 
 ## Losing or retiring a paired device
 
-- On the primary device, select **Revoke device** for the lost key. This immediately discards its pending request and blocks later arrivals even when the other device is offline. A new pairing gets a different grant. The other device may still queue requests and publish under its own independent key. **Forget primary account** on that device removes its local link and unsent queue entry. Only the primary can revoke permission.
+- On the primary device, select **Revoke device** for the lost key. This immediately discards its pending request and blocks later arrivals even when the other device is offline. A new pairing gets a different grant. The other device may still queue requests and publish under its own independent key. **Forget primary account** on that device removes its local link and unsent queue entry. The retired code cannot be imported again on that profile. Only the primary can revoke permission.
 - Revocation does not erase copies already held by a relay or device. When retiring a trusted device, confirm recovery first, quit the app and daemon, disconnect provider sessions and securely erase the profile and OS credentials.
 - **Older shared-seed pairings cannot be individually revoked.** If an old copy or the primary seed may be compromised, treat the author key as compromised. Remotely lock or erase the device where possible, revoke provider sessions and create an independent profile on a trusted device. Verify the new key with contacts through a separate trusted channel, ask them to block the old key and update circle memberships.
 
