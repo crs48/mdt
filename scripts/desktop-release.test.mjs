@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { desktopPaths } from './desktop-inputs.mjs';
 import { planRelease } from './desktop-release.mjs';
 
 function plan(...messages) {
@@ -86,6 +87,31 @@ test('a conventional PR title in a merge message can flag a breaking change', ()
   assert.match(notes, /Breaking changes[\s\S]*move the site/);
 });
 
+test('the desktop path filter includes shared code and packaging but skips independent projects', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'mdt-inputs-test-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+  git('init', '-q');
+  const inputs = [
+    'apps/desktop/src/App.tsx', 'apps/desktop/src-tauri/src/lib.rs', 'crates/mdt-api/src/lib.rs',
+    'crates/mdt-core/Cargo.toml', 'crates/mdt-mobile/build.rs', 'apps/site/pages.yml',
+    'apps/web/src/signature.ts', 'apps/web/src/verified-media.ts', 'algorithms/morning.edn',
+    'scripts/clip_captions.py', 'scripts/build-desktop.sh', 'scripts/sign-macos.sh',
+    'apps/landing/src/data/downloads.json', 'vendor/pkg/src/lib.rs', 'Cargo.lock', 'Cargo.toml',
+    'pnpm-lock.yaml', 'index.html', 'package.json', 'vite.config.ts', 'tsconfig.json',
+  ];
+  for (const path of [...inputs, 'apps/landing/src/pages/index.astro', 'apps/landing/pnpm-lock.yaml',
+    'apps/landing/public/favicon.svg', 'apps/web/src/main.tsx', 'docs/FILES.md', 'README.md',
+    'crates/mdt-lab/src/lib.rs', 'crates/mdt-cli/src/main.rs', 'crates/mdt-core/tests/other.rs',
+    '.github/workflows/website.yml']) {
+    mkdirSync(join(cwd, path, '..'), { recursive: true });
+    writeFileSync(join(cwd, path), 'test');
+  }
+  git('add', '.');
+  const changed = git('diff', '--cached', '--name-only', '--', ...desktopPaths);
+  assert.deepEqual(changed.trim().split('\n').sort(), inputs.sort());
+});
+
 test('the planner reads unshipped Git history and handles drafts, retries and other products', t => {
   const cwd = mkdtempSync(join(tmpdir(), 'mdt-release-test-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -94,34 +120,59 @@ test('the planner reads unshipped Git history and handles drafts, retries and ot
   git('init', '-q', '-b', 'main');
   git('commit', '-q', '--allow-empty', '-m', 'feat!: already shipped');
   git('tag', 'v0.1.10');
+  const save = (file, text, message) => {
+    writeFileSync(join(cwd, file), text);
+    git('add', file);
+    git('commit', '-qm', message);
+  };
+  mkdirSync(join(cwd, 'apps/landing'), { recursive: true });
+  save('apps/landing/index.astro', 'new site', 'feat(landing)!: unrelated website redesign');
+  git('tag', 'landing-only');
   git('switch', '-q', '-c', 'feature');
-  git('commit', '-q', '--allow-empty', '-m', 'feat: add audio');
+  save('index.html', 'audio', 'feat: add audio');
   git('switch', '-q', 'main');
-  git('merge', '-q', '--no-ff', 'feature', '-m', 'Merge branch feature');
-  git('commit', '-q', '--allow-empty', '-m', 'fix: stop playback');
+  git('merge', '-q', '--no-ff', 'feature', '-m', 'Merge pull request #10 from team/feature\n\nfix: support playback');
+  save('index.html', 'stop', 'fix: stop playback');
+  save('README.md', 'docs', 'docs: unrelated text');
 
   const releases = [
     { tag_name: 'community-example' }, { tag_name: 'v0.1.10' }, { tag_name: 'v0.1.9' },
     { tag_name: 'v0.4.0', prerelease: true }, { tag_name: 'v0.2.0', draft: true },
   ];
-  function run(runId) {
+  function run(runId, event = 'push', base = '') {
     const output = join(cwd, 'output-' + runId);
-    rmSync(output, { force: true });
+    writeFileSync(output, '');
+    rmSync(join(cwd, 'release-notes.md'), { force: true });
     execFileSync(process.execPath, [fileURLToPath(new URL('./desktop-release.mjs', import.meta.url))], {
       cwd, input: JSON.stringify(releases),
-      env: { ...process.env, GITHUB_RUN_ID: runId, GITHUB_OUTPUT: output },
+      env: { ...process.env, GITHUB_EVENT_NAME: event, PR_BASE: base, GITHUB_RUN_ID: runId, GITHUB_OUTPUT: output },
     });
     return readFileSync(output, 'utf8').trim();
   }
 
+  git('switch', '-q', '--detach', 'landing-only');
+  assert.equal(run('41'), '');
+  assert.equal(run('42', 'workflow_dispatch'), 'version=0.1.11');
+  git('switch', '-q', 'main');
+  assert.equal(run('43', 'pull_request', 'HEAD^'), '');
   assert.equal(run('44'), 'version=0.2.1');
   const notes = readFileSync(join(cwd, 'release-notes.md'), 'utf8');
   assert.match(notes, /add audio/);
   assert.match(notes, /stop playback/);
-  assert.doesNotMatch(notes, /already shipped/);
+  assert.match(notes, /support playback/);
+  assert.doesNotMatch(notes, /already shipped|unrelated|Breaking changes/);
 
   git('tag', 'v0.2.1');
   releases.push({ tag_name: 'v0.2.1', body: 'Built from main\r\n<!-- mdt-run:44 -->' });
   assert.equal(run('44'), 'version=0.2.1');
-  assert.equal(run('45'), 'version=0.2.2');
+  assert.equal(run('45'), '');
+  assert.equal(run('46', 'workflow_dispatch'), 'version=0.2.2');
+  save('apps/landing/index.astro', 'second site', 'feat(landing)!: more copy');
+  save('index.html', 'new app', 'fix: improve audio');
+  assert.equal(run('47'), 'version=0.2.2');
+  save('index.html', 'stop', 'revert: improve audio');
+  assert.equal(run('48'), '');
+  git('mv', 'index.html', 'apps/landing/moved.html');
+  git('commit', '-qm', 'fix: remove the desktop entry point');
+  assert.equal(run('49'), 'version=0.2.2');
 });

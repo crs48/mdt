@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { desktopChanged, desktopPaths } from './desktop-inputs.mjs';
 
 const tagPattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const conventional = /^([a-z][\w-]*)(?:\(([^)]+)\))?(!)?:\s+(.+)$/i;
@@ -64,8 +65,9 @@ export function selectTags(releases, runId) {
 export function commitsSince(tag) {
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
   if (tag) git('merge-base', '--is-ancestor', tag, 'HEAD');
-  // Include merged branches, including commits from skipped and failed builds.
-  const fields = git('log', '-z', '--format=%H%x00%B', tag ? tag + '..HEAD' : 'HEAD').split('\0');
+  // Keep relevant PR titles as well as the changes on merged branches.
+  const fields = git('log', '--show-pulls', '-z', '--format=%H%x00%B',
+    tag ? tag + '..HEAD' : 'HEAD', '--', ...desktopPaths).split('\0');
   const commits = [];
   for (let i = 0; i < fields.length - 1; i += 2) {
     commits.push({ sha: fields[i], message: fields[i + 1] });
@@ -76,6 +78,13 @@ export function commitsSince(tag) {
 if (import.meta.main) {
   const releases = JSON.parse(readFileSync(0, 'utf8'));
   const { previousTag, retryTag } = selectTags(releases, process.env.GITHUB_RUN_ID);
+  // Compare the complete tree against what shipped, even if another push
+  // replaced a queued run. Manual builds and retries keep their old semantics.
+  const base = process.env.GITHUB_EVENT_NAME === 'pull_request' ? process.env.PR_BASE : previousTag;
+  if (base && !retryTag && process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' && !desktopChanged(base)) {
+    console.log('Desktop inputs unchanged since', base, '— skipping the desktop release.');
+    process.exit(0);
+  }
   const { version, notes } = planRelease({
     previousTag: previousTag ?? 'v0.0.0',
     commits: commitsSince(previousTag),

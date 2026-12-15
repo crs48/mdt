@@ -24,9 +24,13 @@ The demo abbreviates long identifiers only on screen. Clipboard and download act
 
 ## Publishing
 
-Every push to `main` triggers [Desktop releases and website](../../.github/workflows/pages.yml). The [version planner](../../scripts/desktop-release.mjs) reads all commits since the last published desktop release, including merged branches and changes from skipped or failed runs. It picks one bump for the batch using the [commit conventions](../../CONTRIBUTING.md#desktop-versions). The version flows into each native package, the signing checks and the GitHub release tag. The workflow never edits a source version or a lockfile.
+The [landing page workflow](../../.github/workflows/website.yml) builds and deploys changes under `apps/landing/` and changes to the workflow itself. A push to `main` can publish the site while a desktop build is running. Before deploying, it checks the four installer names and digests against the public checksum file of the latest desktop release. If you deliberately change installer filenames, update `src/data/downloads.json` and rerun the site deployment once the new assets are available.
 
-Runs on main are serialized so two builds cannot claim the same version. A retry keeps the original tag. A fresh manual dispatch from an already released commit takes a patch bump, which allows a new signed build of that revision. A draft from another run reserves its tag without hiding unreleased changes. The public release notes group changes and put migration warnings first.
+The [desktop workflow](../../.github/workflows/pages.yml) compares [desktop inputs](../../scripts/desktop-inputs.mjs) with the last published desktop tag. Changes to the app, shared code, embedded templates, dependency locks, packaging scripts or installer filenames can trigger a build. Copy, CSS and the landing page lockfile are independent. Keep the input list current when adding an embedded file or shared dependency.
+
+The [version planner](../../scripts/desktop-release.mjs) uses only commits that touch those inputs, including merged branches and unshipped changes from skipped or failed runs. It picks one bump using the [commit conventions](../../CONTRIBUTING.md#desktop-versions). The version flows into each native package, the signing checks and the GitHub release tag.
+
+Desktop runs on main are serialized so two builds cannot claim the same version. A retry keeps the original tag. A fresh manual dispatch from an already released commit takes a patch bump, which allows a new signed build of that revision. A draft from another run reserves its tag without hiding unreleased changes. The public release notes group changes and put migration warnings first.
 
 Run `node --test scripts/desktop-release.test.mjs` and `bash scripts/check-release.sh` to check the planner and publisher offline.
 
@@ -38,7 +42,7 @@ Run `node --test scripts/desktop-release.test.mjs` and `bash scripts/check-relea
 
 The [builder](../../scripts/build-desktop.sh) runs once on each OS. The Mac job unpacks the ZIP into a temporary folder, checks both architectures, the signature and invitation metadata, then runs the app against a disposable profile. The website job runs the detection tests, Astro checks and a production build, and verifies the download URLs.
 
-The [publisher](../../scripts/publish-desktop.sh) waits for all four packages, the website build, tests, native credential recovery and security checks on the same commit. [Release mode](../../docs/SECURITY_REVIEW.md#desktop-release-gates) controls platform signing. Both modes attest all four packages before publishing. It checks the tip of `main`, publishes the assets and `SHA256SUMS.txt` together, and downloads them anonymously to verify their hashes. Superseded builds cannot displace a newer release. A retry reuses published files. Only the publishing job gets repository write access.
+The [publisher](../../scripts/publish-desktop.sh) waits for all four packages, tests, native credential recovery and security checks on the same commit. [Release mode](../../docs/SECURITY_REVIEW.md#desktop-release-gates) controls platform signing. Both modes attest all four packages before publishing. It checks that the desktop inputs are still current on `main`, publishes the assets and `SHA256SUMS.txt` together, and downloads them anonymously to verify their hashes. Superseded builds cannot displace a newer release. A retry reuses published files. Only the publishing job gets repository write access.
 
 [mdt.sh](https://mdt.sh/#download) uses GitHub's public `releases/latest/download/<filename>` links. Desktop previews are regular releases marked Latest, so reserve that slot for complete desktop releases. Publish other products as prereleases or with `--latest=false`. Pages deploys after verification and uses the custom domain configured in GitHub. No binaries are checked into Git or copied into the site. If a platform fails, the previous working release stays available.
 
