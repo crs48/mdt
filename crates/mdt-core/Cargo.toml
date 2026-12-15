@@ -22,6 +22,8 @@ rusqlite = { version = "0.38", features = ["bundled"] }
 fs2 = "0.4"
 tempfile = "3"
 mime_guess = "2"
+imagesize = { version = "0.15", default-features = false, features = ["jpeg", "png", "webp"] }
+infer = { version = "0.22", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 zip = { version = "6", default-features = false, features = ["deflate"] }
 pulldown-cmark = "0.13"
