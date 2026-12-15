@@ -851,7 +851,7 @@ pub fn run() {
             let root = std::env::var_os("MDT_PROFILE")
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?);
-            let store = Arc::new(Store::open(&root)?);
+            let store = Arc::new(mdt_social::credentials::open_profile(&root)?);
             let handle = app.handle().clone();
             let social = Arc::new(Social::open(
                 store.clone(),

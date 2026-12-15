@@ -409,7 +409,8 @@ export function Circles({
             <summary>Pair my devices</summary>
             <p>
               A paired device can sign posts as you and read your circle inbox.
-              Verify the keys on both devices. Pair only devices you control.
+              It gets a copy of your signing key. You cannot revoke this device
+              separately. Verify both keys and pair only devices you control.
             </p>
             <p>
               This device’s key <code>{author}</code>

@@ -149,12 +149,10 @@ impl ProfileKeys {
         }
         let primary = legacy(&root.join(PRIMARY))?;
         let linked = legacy(&root.join(LINKED))?;
-        // Never silently change the author of a profile whose keys were lost.
+        // An existing index without its identity suggests a damaged profile.
+        // Importing just library/ and .mdt/ into a fresh directory is supported.
         ensure!(
-            primary.is_some()
-                || linked.is_some()
-                || (!root.join("mdt.sqlite").try_exists()?
-                    && !root.join(".mdt/state/journal/ready.json").try_exists()?),
+            primary.is_some() || linked.is_some() || !root.join("mdt.sqlite").try_exists()?,
             "Missing signing key. Restore this profile's key files or pair a fresh profile"
         );
 
