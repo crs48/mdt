@@ -57,12 +57,12 @@ and ffmpeg available. These tests use synthetic data and mocked app commands.
 
 ## Desktop release gates
 
-Every desktop release runs the same test, dependency and hosting workflows on the release commit. The tracker image also requires all three workflows. On main the desktop job waits for all four packages, the website and every gate before preparing the downloads. A failed check stops publication.
+Every desktop release runs the same test, dependency and hosting workflows on the release commit. The tracker image also requires all three workflows. On main the desktop job waits for all four packages and every release gate before preparing the downloads. A failed check stops publication. The landing page deploys independently after checking its build and the latest public downloads.
 
 ```mermaid
 flowchart LR
-    Main[Main commit] --> Checks[Tests, audits and hosting]
-    Main --> Apps[Native packages and site]
+    Main[Desktop input change] --> Checks[Tests, audits and hosting]
+    Main --> Apps[Native packages]
     Checks --> Prepare
     Apps --> Prepare
     Prepare -->|Preview| Attest[Attest exact download files]
@@ -70,7 +70,7 @@ flowchart LR
     Sign --> Verify[Verify publisher and timestamp]
     Verify --> Attest
     Attest --> Publish[Check main and publish]
-    Publish --> Download[Verify public downloads and deploy site]
+    Publish --> Download[Verify public downloads]
 ```
 
 The repository variable `MDT_RELEASE_MODE` defaults to `preview`. Previews have an ad-hoc Mac signature and an unsigned Windows installer. To enable platform signing, restrict the two signing environments to main, enable release-owner review and configure **both** platforms before setting the variable to `signed`. Missing credentials or a rejected signature then stop the release. Both modes include GitHub provenance for each download.

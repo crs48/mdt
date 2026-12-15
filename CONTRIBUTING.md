@@ -41,7 +41,7 @@ their own licenses; MDT's MIT license applies to this project's original code.
 
 ## Desktop versions
 
-While MDT is pre-1.0, each release gets the largest bump required by any commit since the previous desktop release. Use a Conventional Commit subject, including in the final title of a squash merge.
+While MDT is pre-1.0, each release gets the largest bump required by commits that touch [desktop inputs](scripts/desktop-inputs.mjs) since the previous desktop release. When adding an embedded asset or a new build dependency, update the input list and its test. Landing page edits alone leave the desktop version unchanged. Use a Conventional Commit subject, including in the final title of a squash merge.
 
 | Commit example | Next version from `0.2.7` | Release notes |
 | --- | --- | --- |

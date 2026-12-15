@@ -25,19 +25,39 @@ files=()
 while IFS= read -r file; do
   files+=("$file")
 done < <(jq -r '.mac,.windows,.linux,.deb' apps/landing/src/data/downloads.json)
+# An unrelated push during packaging is harmless. Never publish over a
+# newer desktop change or a rewritten main branch.
+head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+  if ! git cat-file -e "$head_sha^{commit}" 2>/dev/null; then
+    git fetch --no-tags origin "$head_sha"
+  fi
+  changed=$(node scripts/desktop-inputs.mjs "$GITHUB_SHA" "$head_sha")
+  if [[ "$changed" != false ]] || ! git merge-base --is-ancestor "$GITHUB_SHA" "$head_sha"; then
+    echo "Skipping superseded commit $GITHUB_SHA"
+    exit 0
+  fi
+fi
+
+# A retried draft must not take Latest back from a newer version, even
+# when both builds used the same sources (for example a signed rebuild).
+if [[ "${GITHUB_RUN_ATTEMPT:-1}" != 1 ]]; then
+  latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+    jq -sr 'add[] | select(.draft == false and .prerelease == false) |
+      .tag_name | select(test("^v0[.][0-9]+[.][0-9]+$"))' |
+    sort -V | tail -1)
+  if [[ -n "$latest" && "$latest" != "$tag" && $(printf '%s\n' "$latest" "$tag" | sort -V | tail -1) == "$latest" ]]; then
+    echo "Skipping $tag because $latest is already published"
+    exit 0
+  fi
+fi
+
 cd release-assets
 [[ ${#files[@]} == 4 ]]
 for file in "${files[@]}"; do
   [[ "$file" =~ ^MDT-[a-zA-Z0-9_.-]+$ && -s "$file" ]] || { echo "Missing or invalid asset: $file" >&2; exit 1; }
 done
 sha256sum "${files[@]}" > SHA256SUMS.txt
-
-# A slower build must never replace a newer download.
-head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
-  echo "Skipping superseded commit $GITHUB_SHA"
-  exit 0
-fi
 
 # gh uploads all assets to a draft before publishing. Re-running a completed
 # job verifies the original release without replacing any published files.

@@ -40,6 +40,9 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
@@ -47,7 +50,22 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      - name: Check desktop inputs on branches and pull requests
+        id: inputs
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Always run native checks for release workflows.
+          changed=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            changed=$(node scripts/desktop-inputs.mjs "$PR_BASE")
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF" != refs/heads/main ]]; then
+            base=$(git merge-base origin/main HEAD)
+            changed=$(node scripts/desktop-inputs.mjs "$base")
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - if: steps.inputs.outputs.changed == 'true'
+        run: pnpm build
       - run: pnpm build:web
       - run: node --test scripts/check-web-media.mjs apps/web/verification.test.mjs
       - run: cargo build --locked -p mdt-cli
@@ -55,8 +73,10 @@ jobs:
       - run: node scripts/check-web-signatures.mjs
       - run: npm ci --ignore-scripts --prefix apps/site
       - run: node scripts/check-website.mjs
-      - run: cargo check --locked -p mdt-app
-      - run: cargo test --locked -p mdt-app --lib media_privacy
+      - if: steps.inputs.outputs.changed == 'true'
+        run: |
+          cargo check --locked -p mdt-app
+          cargo test --locked -p mdt-app --lib media_privacy
   recovery:
     name: Recover signing key on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
