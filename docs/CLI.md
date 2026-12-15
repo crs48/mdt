@@ -92,6 +92,34 @@ See [tracker commands and trust model](TRACKER.md#agent-commands) for `tracker`,
 
 `mdt bluesky-peers --limit 4` returns a bounded page of verified public AT Protocol peer records without a tracker or login. Supply `--cursor` from `next` and optionally `--relay HTTPS_ORIGIN`; maximum limit is 10. It neither follows nor connects automatically. Background discovery and Bluesky `lookup` use this independent PDS-based discovery path when the tracker is unavailable. Set `mdt tracker https://tracker.mdt.sh --no-bluesky-fallback` to disable automatic backup publication and reads. See [Bluesky fallback behavior and limits](BLUESKY_DISCOVERY.md).
 
+## Personal websites
+
+`mdt site DIRECTORY` exports a website using the current profile's saved website settings. Choose an empty folder outside your MDT library. Running it again in the same folder replaces only `site-data/`. The result is the number of posts bundled in the export. Scheduled and live exports bundle zero posts and read from the public tracker cache.
+
+Use `mdt --profile /path/to/profile site /path/to/website --config /path/to/site.json` for a one-time JSON override. Omitted fields take their defaults. Here is a small configuration.
+
+```json
+{
+  "bio": "Notes on growing food and software.",
+  "about": "My longer **Markdown** introduction.",
+  "theme": "mdt",
+  "hosting": "pages",
+  "links": [{ "label": "Projects", "url": "https://example.com/projects/" }],
+  "recommendations": [
+    {
+      "name": "Jo",
+      "url": "https://jo.example/",
+      "note": "I learned how to start a seed library from Jo.",
+      "start": "https://jo.example/seeds/"
+    }
+  ]
+}
+```
+
+Choose a `theme` of `mdt` (default), `paper`, `night` or `studio` and `hosting` of `pages` (default), `scheduled` or `live`. Optional fields include the canonical HTTPS `url`, an `avatar` JPEG data URL and a `pin` containing the original post's ID. A recommendation needs a name, note and either a website URL or an `author` key. Include both to offer a website link and a follow action. Only explicitly entered recommendations are exported.
+
+See the [deployment and customization guide](../apps/site/README.md). The generated repository contains a GitHub Pages workflow. Review public files before committing. Never commit your MDT library or signing keys.
+
 ## Portable files and watched publishing
 
 See [portable files and recovery](FILES.md) for the format, folder layout and backup boundary. New documents use signed v2 metadata; v1 remains readable. `mdt library` reports `mdt.library.v2`, `content_files`, the supported formats and the fact that the content tree includes private imports. Folder placement never grants publication permission.

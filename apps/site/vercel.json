@@ -1,0 +1,11 @@
+{
+  "trailingSlash": true,
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/site.mjs": {
+      "includeFiles": "{site-data/**,style.css,browser.js,node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2,node_modules/@fontsource-variable/inter/LICENSE}"
+    }
+  },
+  "rewrites": [{ "source": "/:path*", "destination": "/api/site?route=:path*" }]
+}
