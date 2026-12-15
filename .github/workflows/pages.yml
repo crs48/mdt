@@ -11,17 +11,52 @@ on:
       - scripts/build-desktop.sh
       - scripts/publish-desktop.sh
       - scripts/check-release.sh
+      - scripts/desktop-release*.mjs
       - apps/landing/scripts/check-preview.py
 
 permissions:
   contents: read
 
-# Use the patch component only. Never increment the major or minor automatically.
+# Serialize planning through publication. The next run includes every commit
+# since the last published version, even if an intermediate push was skipped.
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   MDT_RELEASE_MODE: ${{ vars.MDT_RELEASE_MODE || 'preview' }}
-  MDT_VERSION: 0.1.${{ github.run_number }}
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: node --test scripts/desktop-release.test.mjs
+      - name: Determine the version and group changes since the previous release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -es 'add | map({tag_name, draft, prerelease, body})' |
+            node scripts/desktop-release.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 3
+
   # Use the checked-out revision for every gate, including manual releases.
   tests:
     if: github.ref == 'refs/heads/main'
@@ -34,6 +69,9 @@ jobs:
     uses: ./.github/workflows/hosting.yml
 
   desktop:
+    needs: version
+    env:
+      MDT_VERSION: ${{ needs.version.outputs.version }}
     name: Build ${{ matrix.os }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -121,7 +159,9 @@ jobs:
 
   prepare:
     if: github.ref == 'refs/heads/main'
-    needs: [desktop, website, tests, security, hosting]
+    needs: [version, desktop, website, tests, security, hosting]
+    env:
+      MDT_VERSION: ${{ needs.version.outputs.version }}
     strategy:
       matrix:
         include:
@@ -198,13 +238,14 @@ jobs:
 
   release:
     if: github.ref == 'refs/heads/main'
-    needs: prepare
+    needs: [version, prepare]
+    env:
+      MDT_VERSION: ${{ needs.version.outputs.version }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
       attestations: write
       id-token: write
-    concurrency: desktop-release
     outputs:
       current: ${{ steps.publish.outputs.current }}
     steps:
@@ -220,6 +261,9 @@ jobs:
           pattern: verified-*
           merge-multiple: true
           path: release-assets
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-notes
       - name: Attest the exact four download files
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
