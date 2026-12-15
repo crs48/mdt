@@ -9,7 +9,6 @@ import {
   ChartNoAxesColumn,
   AlignLeft,
   ArrowLeftRight,
-  Star,
   ArrowUpRight,
   Pencil,
   ChevronRight,
@@ -65,8 +64,8 @@ export type Destination = {
   section?: Section;
   report?: Post;
 };
-type Location = Destination & { compare?: boolean; filter?: Filter };
-function PageEnd({ pages, noun }: { pages: Pages; noun: string }) {
+type Location = Destination & { filter?: Filter };
+export function PageEnd({ pages, noun }: { pages: Pages; noun: string }) {
   if (pages.error)
     return (
       <div role="alert">
@@ -99,7 +98,7 @@ const poolKey = (q: Question) =>
 const explanation = (p: Post) =>
   content(p).replace(/^\*\*My answer: .*?\*\*(?:\n\n|$)/, "");
 type Submission = { body: string; interaction: Interaction };
-const answer = (q: Question, id: string) =>
+export const answer = (q: Question, id: string) =>
   q.answers.find((a) => a.selection && a.post.metadata.author === id);
 const request = (request: object) => invoke("network_request", { request });
 const root = (p: Post) => p.metadata.revision?.root ?? p.id;
@@ -127,12 +126,14 @@ function useDraft<T>(
 export function Questions({
   initial,
   known = [],
+  openProfile,
   me,
   close,
   thread,
   refresh,
 }: {
   initial: Destination;
+  openProfile: (id: string, name?: string) => void;
   known?: readonly (readonly [string, string])[];
   me: string;
   close: () => void;
@@ -171,7 +172,6 @@ export function Questions({
   );
   const page = path.at(-1)!,
     person = page.person,
-    section = page.section ?? "answered",
     filter = page.filter ?? "All";
   const [search, query] = useState("");
   const [skipped, skip] = useState<string[]>([]);
@@ -200,11 +200,7 @@ export function Questions({
     me,
   );
   const history = useQuestionPage(
-    person
-      ? page.compare
-        ? { scope: "compare", person, filter: filters[filter] }
-        : { scope: section, person }
-      : null,
+    person ? { scope: "compare", person, filter: filters[filter] } : null,
     version,
     me,
   );
@@ -216,9 +212,8 @@ export function Questions({
     if (q) seed.current = undefined;
   }, [q]);
   const items = history.data?.items ?? [];
-  const replace = (fields: Location) =>
-    route([...path.slice(0, -1), { ...page, ...fields }]);
-  const choose = (filter: Filter) => replace({ filter });
+  const choose = (filter: Filter) =>
+    route([...path.slice(0, -1), { ...page, filter }]);
   const select = (id: string) => (queue ? pin(id) : go({ id }));
   const loading = page.ask
     ? false
@@ -385,7 +380,7 @@ export function Questions({
       lock(false);
     }
   }
-  const target = person ?? (!page.ask ? q?.post.metadata.author : undefined);
+  const target = !person && !page.ask ? q?.post.metadata.author : undefined;
   const identities = [...new Set([me, ...people.keys()])];
   const [expanded, expand] = useState(false);
   const labels = new Map<string, number>();
@@ -400,22 +395,9 @@ export function Questions({
       : label;
   };
   const profile = (id: string) => (
-    <button className="q-link" onClick={() => go({ person: id })}>
+    <button className="q-link" onClick={() => openProfile(id, people.get(id))}>
       <Avatar name={name(id)} identity={id === me ? undefined : id} />
       {name(id)}
-    </button>
-  );
-  const card = (v: Question, a?: Answer) => (
-    <button
-      className="q-feature"
-      key={v.post.id}
-      onClick={() => go({ id: v.post.id })}
-    >
-      <div>
-        <small>{title(v)}</small>
-        {a ? <Response q={v} a={a} /> : <strong>{replies(v.total)}</strong>}
-      </div>
-      <ChevronRight size={16} />
     </button>
   );
   return (
@@ -479,15 +461,9 @@ export function Questions({
             return;
           }
           if (e.metaKey || e.ctrlKey || e.altKey) return;
-          if (
-            e.key === "c" &&
-            !e.repeat &&
-            target &&
-            target !== me &&
-            !page.compare
-          ) {
+          if (e.key === "c" && !e.repeat && target && target !== me) {
             e.preventDefault();
-            go({ person: target, compare: true });
+            go({ person: target });
             return;
           }
           if (queue && e.key === "s" && !e.repeat) {
@@ -497,7 +473,7 @@ export function Questions({
               ?.click();
             return;
           }
-          if (page.compare && /^[1-5]$/.test(e.key)) {
+          if (person && /^[1-5]$/.test(e.key)) {
             e.preventDefault();
             dialog.current
               ?.querySelectorAll<HTMLButtonElement>(".q-tabs button")
@@ -544,13 +520,11 @@ export function Questions({
           <em>
             {page.ask
               ? "New question"
-              : page.compare
+              : person
                 ? "Compare"
-                : person
-                  ? "Profile"
-                  : queue
-                    ? "To answer"
-                    : "Browse"}
+                : queue
+                  ? "To answer"
+                  : "Browse"}
           </em>
           <span role="status" className="q-status">
             {saved && (
@@ -698,7 +672,7 @@ export function Questions({
                   <button
                     disabled={busy}
                     aria-current={person === id}
-                    onClick={() => go({ person: id })}
+                    onClick={() => openProfile(id, people.get(id))}
                   >
                     <Avatar
                       name={name(id)}
@@ -712,7 +686,7 @@ export function Questions({
                       title={"Compare with " + name(id)}
                       aria-label={"Compare with " + name(id)}
                       disabled={busy}
-                      onClick={() => go({ person: id, compare: true })}
+                      onClick={() => go({ person: id })}
                     >
                       <ArrowLeftRight size={14} />
                       Compare
@@ -728,7 +702,7 @@ export function Questions({
                 <>
                   <kbd>S</kbd> Skip
                 </>
-              ) : page.compare ? (
+              ) : person ? (
                 <>
                   <kbd>1–5</kbd> Filter
                 </>
@@ -751,10 +725,7 @@ export function Questions({
             tabIndex={-1}
             aria-busy={busy || loading}
             disabled={busy || savedButUpdating}
-            key={
-              page.id ??
-              (page.ask ? "ask" : page.compare ? "pair" : (person ?? "home"))
-            }
+            key={page.id ?? (page.ask ? "ask" : (person ?? "home"))}
           >
             {page.ask ? (
               <Ask
@@ -888,19 +859,17 @@ export function Questions({
             ) : (
               <>
                 <div className="q-hero">
-                  {page.compare && <Avatar name="You" />}
-                  <Avatar
-                    name={name(person)}
-                    identity={person === me ? undefined : person}
-                  />
+                  <Avatar name="You" />
+                  <Avatar name={name(person)} identity={person} />
                   <div>
-                    <small>
-                      {page.compare ? "Compare answers" : "Public profile"}
-                    </small>
-                    <h2>
-                      {page.compare ? "You & " : ""}
-                      {person === me ? "My profile" : name(person)}
-                    </h2>
+                    <small>Compare answers</small>
+                    <h2>You &amp; {name(person)}</h2>
+                    <button
+                      className="q-link"
+                      onClick={() => openProfile(person, people.get(person))}
+                    >
+                      View full profile <ArrowUpRight size={13} />
+                    </button>
                     <details className="q-identity">
                       <summary>
                         Signing key · {person.slice(0, 8)}…{person.slice(-4)}
@@ -908,79 +877,19 @@ export function Questions({
                       <code>{person}</code>
                     </details>
                   </div>
-                  {!page.compare && person !== me && (
-                    <button
-                      className="q-primary"
-                      onClick={() => go({ person, compare: true })}
-                    >
-                      <ArrowLeftRight size={15} />
-                      Compare with me
-                    </button>
-                  )}
                 </div>
-                {page.compare ? (
-                  <Compare
-                    key={person}
-                    counts={history.data?.comparison}
-                    filter={filter}
-                    choose={choose}
-                    items={items}
-                    me={me}
-                    other={person}
-                    name={name(person)}
-                    open={(id) => go({ id })}
-                  />
-                ) : (
-                  <>
-                    <nav className="q-tabs" aria-label="Public profile">
-                      {(["answered", "asked", "featured"] as const).map((k) => (
-                        <button
-                          key={k}
-                          aria-pressed={section === k}
-                          onClick={() => replace({ section: k })}
-                        >
-                          {k === "featured" && <Star size={14} />}
-                          {k === "answered"
-                            ? "Answers"
-                            : k === "asked"
-                              ? "Questions asked"
-                              : "Featured"}{" "}
-                          {section === k && history.data?.total}
-                        </button>
-                      ))}
-                    </nav>
-                    <small>
-                      {section === "featured"
-                        ? "Answers selected for this profile"
-                        : "Public posts available on this device"}
-                    </small>
-                    {items.map((v) =>
-                      card(
-                        v,
-                        section === "asked" ? undefined : answer(v, person),
-                      ),
-                    )}
-                    {history.data && !items.length && (
-                      <p>
-                        {section === "asked"
-                          ? "No questions asked yet."
-                          : section === "featured"
-                            ? "No featured answers yet."
-                            : "No public answers here yet."}
-                      </p>
-                    )}
-                  </>
-                )}
-                <PageEnd
-                  pages={history}
-                  noun={
-                    page.compare
-                      ? "comparisons"
-                      : section === "asked"
-                        ? "questions"
-                        : "answers"
-                  }
+                <Compare
+                  key={person}
+                  counts={history.data?.comparison}
+                  filter={filter}
+                  choose={choose}
+                  items={items}
+                  me={me}
+                  other={person}
+                  name={name(person)}
+                  open={(id) => go({ id })}
                 />
+                <PageEnd pages={history} noun="comparisons" />
               </>
             )}
           </fieldset>
@@ -1020,7 +929,7 @@ const picks = (q: Question, ids?: string[] | null) =>
     .filter((o) => ids?.includes(o.id))
     .map((o) => o.label)
     .join(", ");
-function Response({ q, a }: { q: Question; a: Answer }) {
+export function Response({ q, a }: { q: Question; a: Answer }) {
   return (
     <div>
       <strong>{picks(q, a.selection?.choice_ids)}</strong>
@@ -1450,7 +1359,7 @@ function Editor({
     </article>
   );
 }
-function Compare({
+export function Compare({
   counts,
   filter,
   choose,

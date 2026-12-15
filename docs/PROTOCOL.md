@@ -423,6 +423,49 @@ snapshot. It does not attest to the contents of a third-party site. Clients
 should show the actual URL host and require a gesture before loading an embed.
 No provider HTML or iframe source is accepted from the signed metadata.
 
+### Public profiles
+
+Publishing a profile signs one top-level MDT post. Edits are ordinary signed
+revisions. The display name and account come from its signed metadata.
+The versioned display hint carries the rest of the profile. Older readers
+can show the Markdown underneath it.
+
+```markdown
+<!--mdt-display:{"profile_v1":{"bio":"I record birds","now":"","interests":["Field recording"],"url":"","theme":"meadow","featured":[],"following":null}}-->
+
+**Profile**
+
+I record birds
+
+Field recording
+```
+
+The desktop reader matches the exact encoding and Markdown fallback produced by
+`ProfileDraft::body` in `crates/mdt-core/src/public_profile.rs`. Both the root
+and current version must carry the profile marker. The reader considers only
+verified public versions, excluding imports, replies, circles, blocked accounts
+and withdrawals. Concurrent versions sort by descending signed creation time,
+then descending file ID. Profile records are omitted from the profile's posts
+and from the personal website's post picker.
+
+The ordered `featured` list holds up to three objects with `id` (an original
+post ID) and `caption`. Each resolves to the latest available public version
+by the same signing key. A missing target stays unavailable until it arrives.
+The list never grants access to a post. Featured answers use the separate
+signed answer flag.
+
+A `null` following list makes no assertion. An array discloses a snapshot
+of up to 1,000 distinct MDT author IDs in ascending order. An empty array
+explicitly shares a count of zero. The publisher checks that the selected IDs
+match the current unblocked follows, excluding self. Private contact names
+stay local. Following someone does not update this public snapshot. Changing
+or removing a list leaves earlier signed versions readable.
+
+Followers are the distinct authors whose current profiles on this device
+declare the viewed key. Mutuals on your own page are reciprocal follows.
+On another page they are accounts you both follow. Results depend on which
+profiles have synced and which lists their authors chose to share.
+
 ### Shared drafting and immutable publication
 
 The desktop host and browser guest use the same BlockNote schema and a Yjs

@@ -186,6 +186,8 @@ workspace(
     await rows.nth(1).locator(".link-card").waitFor();
     for (let i = 0; i < 3; i++) await key("j");
     await film.waitFor();
+    // Media is lazy by default. Load the first frame for this visual check.
+    await film.evaluate((v) => v.load());
     await p.evaluate(() => scrollTo(0, 0));
     await p.waitForFunction(
       () => document.querySelector(".reader video")?.readyState >= 2,
@@ -288,6 +290,14 @@ workspace(
     await p.getByLabel("Browse all people").click();
     await p.getByLabel("Search all people").fill("Avery");
     await key("Enter");
+    const profile = p.locator(".profile-page");
+    await profile
+      .getByRole("heading", { name: "Avery Reed", exact: true })
+      .waitFor();
+    await profile.getByRole("button", { name: "Posts", exact: true }).click();
+    await profile
+      .getByRole("button", { name: "Open in feed with replies" })
+      .click();
     await rows
       .first()
       .locator("button.byline")

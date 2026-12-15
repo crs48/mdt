@@ -416,6 +416,33 @@ async function workspace(scenario, options = {}) {
                 progress: { status: "connected" },
               },
             };
+          if (cmd === "public_profile") {
+            const authored = posts.filter(
+              (p) => p.metadata.author === a.author && !p.metadata.reply_to,
+            );
+            return {
+              id: null,
+              name: authored[0]?.metadata.name ?? null,
+              bio: "",
+              now: "",
+              url: "",
+              theme: "dusk",
+              interests: [],
+              featured: [],
+              following: null,
+              posts: authored,
+              next: null,
+            };
+          }
+          if (cmd === "profile_connections")
+            return {
+              following: a.author === author(5) ? contacts : null,
+              followers: [],
+              mutuals: a.author === author(5) ? [] : null,
+              follows_you: null,
+            };
+          if (cmd === "question_page")
+            return { items: [], total: 0, next: null };
           if (cmd === "directory") {
             const people = new Map(),
               tags = new Map();

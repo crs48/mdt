@@ -313,6 +313,7 @@ type NetworkProps = {
   posts: (id: string) => void;
   transfers: () => void;
   profile: () => void;
+  visitProfile: (id: string, name: string) => void;
 };
 export function Network({
   children,
@@ -326,6 +327,7 @@ export function Network({
   posts,
   transfers,
   profile,
+  visitProfile,
   ...peer
 }: NetworkProps) {
   const [panel, open] = useState<Panel>();
@@ -458,6 +460,7 @@ export function Network({
         <Sheet title="Connection details" close={close}>
           <PersonDetails
             person={panel}
+            profile={() => visitProfile(panel.id, panel.name)}
             refresh={refresh}
             posts={() => posts(panel.id)}
             connect={connect}

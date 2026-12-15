@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Globe2, Plus, Trash2 } from "lucide-react";
 import { Button, Field, FieldLabel, Input, Textarea } from "./components/ui";
 import type { Snapshot } from "./types";
+import { Sheet } from "./FeedTools";
 import "./website.css";
 
 type Person = {
@@ -472,7 +473,11 @@ export function WebsiteSettings({ data }: { data: Snapshot }) {
       <Button onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
         <Globe2 size={16} /> Personal website
       </Button>
-      {expanded && <Website data={data} />}
+      {expanded && (
+        <Sheet title="Personal website" close={() => setExpanded(false)}>
+          <Website data={data} />
+        </Sheet>
+      )}
     </div>
   );
 }

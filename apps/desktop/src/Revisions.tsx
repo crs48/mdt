@@ -5,6 +5,7 @@ function settings(body: string): Choices {
   return { layout, links: cards?.map((c) => c.url) ?? [] };
 }
 import { questionContent } from "./questionMarker";
+import { isProfilePost } from "./publicProfile";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Textarea } from "./components/ui";
@@ -51,7 +52,8 @@ export function Revisions({
   const [selected, setSelected] = useState<Post>(post);
   const [options, configure] = useState(() => settings(post.body));
   const [body, setBody] = useState(strip(post.body));
-  const kind = (post.metadata.interaction ?? selected.metadata.interaction)?.kind;
+  const kind = (post.metadata.interaction ?? selected.metadata.interaction)
+    ?.kind;
   const [merges, setMerges] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -206,7 +208,9 @@ export function Revisions({
               {selected.id !== post.id ? (
                 <Suspense
                   fallback={
-                    <pre className="plain-fallback">{strip(questionContent(selected))}</pre>
+                    <pre className="plain-fallback">
+                      {strip(questionContent(selected))}
+                    </pre>
                   }
                 >
                   <Markdown
@@ -225,7 +229,11 @@ export function Revisions({
               !readDisplay(post.body).credits &&
               !history.withdrawn ? (
                 <>
-                  {kind ? (
+                  {isProfilePost(post) || isProfilePost(selected) ? (
+                    <p className="small">
+                      Choose Edit profile on your profile page to make changes.
+                    </p>
+                  ) : kind ? (
                     <p className="small">
                       {kind === "answer"
                         ? "Open the question to edit your answer."

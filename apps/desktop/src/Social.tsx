@@ -166,6 +166,7 @@ export function useConversation(
 
 export type Tools = {
   questionTools: QuestionTools;
+  profile: (id: string, name: string) => void;
   groupName: (id: string) => string;
   counts: Record<string, Counts>;
   index: Map<string, Post>;
