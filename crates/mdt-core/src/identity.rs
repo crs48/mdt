@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use ed25519_dalek::{Signer, SigningKey};
 use rand::RngCore;
 use std::path::Path;
@@ -45,29 +45,6 @@ impl Identity {
             .unseal(bytes)
             .map_err(|_| anyhow::anyhow!("Could not open encrypted envelope"))
     }
-    /// Only the trusted native pairing UI exposes this operation.
-    pub fn pair_capsule(&self, device: &str) -> Result<String> {
-        ensure!(device != self.public_key(), "Choose the new device's key");
-        let mut payload = Zeroizing::new(b"MDT trusted device pairing\0".to_vec());
-        payload.extend_from_slice(self.0.as_bytes());
-        Ok(hex::encode(Self::seal_for(device, &payload)?))
-    }
-    pub(crate) fn paired_identity(&self, capsule: &str, expected: &str) -> Result<Self> {
-        ensure!(capsule.len() < 512, "Invalid pairing capsule");
-        let payload = Zeroizing::new(self.unseal(&hex::decode(capsule)?)?);
-        let seed: &[u8; 32] = payload
-            .strip_prefix(b"MDT trusted device pairing\0")
-            .context("Invalid pairing purpose")?
-            .try_into()
-            .context("Invalid account key")?;
-        let identity = Self(SigningKey::from_bytes(seed));
-        ensure!(
-            identity.public_key() == expected,
-            "Pairing capsule belongs to a different account"
-        );
-        Ok(identity)
-    }
-
     pub fn verify(public_key: &str, bytes: &[u8], signature: &str) -> Result<()> {
         let key: [u8; 32] = hex::decode(public_key)?
             .try_into()

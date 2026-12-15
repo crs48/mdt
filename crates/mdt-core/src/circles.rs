@@ -48,7 +48,7 @@ impl Audience {
 }
 
 mod roster;
-pub use roster::{Circle, Member};
+pub use roster::{Circle, DeviceLink, Member, PendingPost};
 pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS circles(owner TEXT NOT NULL,id TEXT NOT NULL,label TEXT NOT NULL,sequence INTEGER NOT NULL,active INTEGER NOT NULL,PRIMARY KEY(owner,id));
         CREATE TABLE IF NOT EXISTS circle_members(id TEXT NOT NULL,recipient TEXT NOT NULL,sequence INTEGER NOT NULL,active INTEGER NOT NULL,PRIMARY KEY(id,recipient));")?;
