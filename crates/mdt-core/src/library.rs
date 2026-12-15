@@ -43,6 +43,19 @@ impl Report {
 }
 
 pub fn relative_path(post: &Document, public: bool) -> PathBuf {
+    if let Some((author, root)) = post.like_folder() {
+        return Path::new(PUBLIC_ROOT)
+            .join(author)
+            .join("posts")
+            .join(root)
+            .join("likes")
+            .join(&post.metadata.author)
+            .join(format!("{}.mdt", post.id));
+    }
+    ordinary_path(post, public)
+}
+
+pub(crate) fn ordinary_path(post: &Document, public: bool) -> PathBuf {
     let _ = public; // Visibility is private journal state, never encoded in placement.
     let root = Path::new(PUBLIC_ROOT)
         .join(&post.metadata.author)
@@ -50,10 +63,8 @@ pub fn relative_path(post: &Document, public: bool) -> PathBuf {
         .join(post.root_id());
     if post.is_withdrawal() {
         root.join("withdrawals").join(format!("{}.mdt", post.id))
-    } else if post.metadata.revision.is_some() {
-        root.join("revisions").join(&post.id).join("post.mdt")
     } else {
-        root.join("post.mdt")
+        root.join(format!("{}.mdt", post.id))
     }
 }
 
@@ -187,7 +198,11 @@ fn indexed_path(root: &Path, db: &rusqlite::Connection, post: &Document) -> Resu
     }
     // Existing v1 projections have canonical paths but predate the locator index.
     for public in [true, false] {
-        for relative in [relative_path(post, public), legacy_path(post, public)] {
+        for relative in [
+            relative_path(post, public),
+            ordinary_path(post, public),
+            legacy_path(post, public),
+        ] {
             let path = checked_path(root, &relative)?;
             if path.exists() {
                 return Ok(path);

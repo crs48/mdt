@@ -27,6 +27,7 @@ export function CrosspostOptions({
   refreshKey,
   disabled,
   onConnect,
+  reply,
 }: {
   body: string;
   attachments: Attachment[];
@@ -36,13 +37,17 @@ export function CrosspostOptions({
   refreshKey: unknown;
   disabled: boolean;
   onConnect: () => void;
+  reply: boolean;
 }) {
   const [accounts, setAccounts] = useState<Record<string, { handle: string }>>(
     {},
   );
   const [expanded, setExpanded] = useState(false);
+  const [previewBody, setPreviewBody] = useState("");
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [ready, setReady] = useState(false);
   const connected = ["bluesky", "x"].filter((platform) => accounts[platform]);
   useEffect(() => {
     let active = true;
@@ -50,7 +55,10 @@ export function CrosspostOptions({
       "social_snapshot",
     )
       .then((data) => {
-        if (active) setAccounts(data.settings.accounts);
+        if (active) {
+          setAccounts(data.settings.accounts);
+          setReady(true);
+        }
       })
       .catch((error) => {
         if (active) setError(String(error));
@@ -62,6 +70,9 @@ export function CrosspostOptions({
   useEffect(() => {
     let active = true;
     onValid(destinations.length === 0);
+    setChecking(false);
+    if (!ready) return;
+    setError("");
     const disconnected = destinations.filter((platform) => !accounts[platform]);
     if (disconnected.length) {
       setPreviews([]);
@@ -76,6 +87,7 @@ export function CrosspostOptions({
       onValid(true);
       return;
     }
+    setChecking(true);
     const timer = setTimeout(() => {
       void Promise.all(
         destinations.map((platform) =>
@@ -84,6 +96,8 @@ export function CrosspostOptions({
       )
         .then((values) => {
           if (active) {
+            setChecking(false);
+            setPreviewBody(body);
             setPreviews(values);
             setError("");
             onValid(values.every((value) => !value.issues.length));
@@ -92,104 +106,96 @@ export function CrosspostOptions({
         .catch((error) => {
           if (active) {
             setError(String(error));
+            setPreviews([]);
+            setChecking(false);
             onValid(false);
           }
         });
-    }, 200);
+    }, 130);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [body, attachments, destinations, onValid, accounts]);
+  }, [body, attachments, destinations, onValid, accounts, ready]);
   return (
     <div className="crossposting">
-      <Button
-        variant="ghost"
-        className="destination-summary"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-      >
-        <span>
-          Post to{" "}
-          <strong>
-            {[
-              "MDT",
-              ...destinations.map((platform) =>
-                platform === "x" ? "X" : "Bluesky",
-              ),
-            ].join(" + ")}
-          </strong>
-        </span>
-        <span aria-hidden="true">{expanded ? "−" : "+"}</span>
-      </Button>
-      {expanded && (
-        <div className="destination-settings">
-          <fieldset disabled={disabled}>
-            <legend>Post to</legend>
-            <span className="pill">MDT · always on</span>
-            {(["bluesky", "x"] as const).map((platform) => (
-              <label
-                className="destination-toggle"
-                key={platform}
-                title={
-                  accounts[platform]
-                    ? `@${accounts[platform].handle}`
-                    : "Connect this account in Profile"
-                }
-              >
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-label={`Post to ${platform === "bluesky" ? "Bluesky" : "X"}`}
-                  checked={destinations.includes(platform)}
-                  disabled={
-                    !accounts[platform] && !destinations.includes(platform)
-                  }
-                  onChange={(event) =>
-                    onChange(
-                      event.target.checked
-                        ? [...destinations, platform]
-                        : destinations.filter((value) => value !== platform),
-                    )
-                  }
-                />
-                <span>
-                  {platform === "bluesky" ? "Bluesky" : "X"}
-                  <small>
-                    {accounts[platform]
-                      ? `@${accounts[platform].handle}`
-                      : "Not connected"}
-                  </small>
-                </span>
-              </label>
-            ))}
-            {connected.length > 1 && (
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  onChange(
-                    connected.every((platform) =>
-                      destinations.includes(platform),
-                    )
-                      ? []
-                      : connected,
-                  )
-                }
-              >
-                {connected.every((platform) => destinations.includes(platform))
-                  ? "MDT only"
-                  : "Select all connected"}
+      {!connected.length && !destinations.length ? (
+        <Button
+          variant="ghost"
+          className="destination-summary"
+          onClick={onConnect}
+        >
+          <strong>MDT</strong>
+          <span>Connect Bluesky or X ↗</span>
+        </Button>
+      ) : (
+        <>
+          <Button
+            variant="ghost"
+            className="destination-summary"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            <span>
+              Post to{" "}
+              <strong>
+                MDT
+                {destinations.map(
+                  (d) =>
+                    " + " +
+                    (d === "x" ? "X" : "Bluesky") +
+                    " @" +
+                    (accounts[d]?.handle ?? "disconnected"),
+                )}
+              </strong>
+            </span>
+            <span>
+              {expanded
+                ? "−"
+                : destinations.length
+                  ? "Edit networks"
+                  : "+ Add network"}
+            </span>
+          </Button>
+          <div className="destination-drawer" inert={!expanded}>
+            <div className="destination-settings">
+              {Array.from(new Set([...connected, ...destinations])).map(
+                (platform) => (
+                  <label key={platform}>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={
+                        "Post to " + (platform === "x" ? "X" : "Bluesky")
+                      }
+                      disabled={disabled}
+                      checked={destinations.includes(platform)}
+                      onChange={(e) =>
+                        onChange(
+                          e.target.checked
+                            ? [...destinations, platform]
+                            : destinations.filter((d) => d !== platform),
+                        )
+                      }
+                    />
+                    {platform === "x" ? "X" : "Bluesky"}{" "}
+                    <small>
+                      @{accounts[platform]?.handle ?? "disconnected"}
+                    </small>
+                  </label>
+                ),
+              )}
+              <Button variant="ghost" onClick={onConnect}>
+                Manage accounts ↗
               </Button>
-            )}
-            <Button variant="ghost" onClick={onConnect}>
-              Connect accounts
-            </Button>
-          </fieldset>
-          <p className="small muted">
-            One publish, separate delivery results for each account. Substack
-            import is supported; automatic Substack publishing is not available.
-          </p>
-        </div>
+            </div>
+          </div>
+        </>
+      )}
+      {!!destinations.length && reply && (
+        <p className="small">
+          Other networks receive a standalone post, outside this thread.
+        </p>
       )}
       {destinations.includes("x") && (
         <p className="small muted">
@@ -208,24 +214,52 @@ export function CrosspostOptions({
           {error}
         </p>
       )}
-      {previews.map((value) => (
-        <details key={value.platform} open={value.issues.length > 0}>
-          <summary>
-            {value.platform === "bluesky" ? "Bluesky" : "X"} preview ·{" "}
-            {value.count}/{value.limit}
-          </summary>
-          <p className="small muted">
-            Markdown becomes plain text. {attachments.length} attachment
-            {attachments.length === 1 ? "" : "s"}.
-          </p>
-          <pre>{value.text}</pre>
-          {value.issues.map((issue) => (
-            <p role="alert" className="small" key={issue}>
-              {issue}
-            </p>
-          ))}
-        </details>
-      ))}
+      {!!destinations.length && (
+        <div className="projections" aria-busy={checking}>
+          <div className="counts">
+            {destinations.map((id) => {
+              const value = previews.find((v) => v.platform === id);
+              return (
+                <span key={id} data-invalid={!!value?.issues.length}>
+                  {id === "x" ? "X" : "Bluesky"}{" "}
+                  {value ? (
+                    <b>
+                      {value.count}/{value.limit}
+                    </b>
+                  ) : (
+                    "…"
+                  )}
+                </span>
+              );
+            })}
+            <span className="checking" role="status">
+              {checking ? "Checking…" : ""}
+            </span>
+          </div>
+          {previews
+            .filter((v) => destinations.includes(v.platform))
+            .map((v, i, list) => (
+              <div key={v.platform}>
+                {v.issues.map((issue) => (
+                  <p role="alert" key={issue}>
+                    {v.platform === "x" ? "X" : "Bluesky"} · {issue}
+                  </p>
+                ))}
+                {list.findIndex((other) => other.text === v.text) === i &&
+                  v.text !== previewBody && (
+                    <details open>
+                      <summary>
+                        {list.every((other) => other.text === v.text)
+                          ? "Plain text"
+                          : v.platform + " preview"}
+                      </summary>
+                      <pre>{v.text}</pre>
+                    </details>
+                  )}
+              </div>
+            ))}
+        </div>
+      )}
     </div>
   );
 }

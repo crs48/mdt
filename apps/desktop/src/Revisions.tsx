@@ -1,3 +1,9 @@
+import { strip, readDisplay, type Choices } from "./display";
+import { ComposerEditor, prepare } from "./ComposerEditor";
+function settings(body: string): Choices {
+  const { layout, cards } = readDisplay(body);
+  return { layout, links: cards?.map((c) => c.url) ?? [] };
+}
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Textarea } from "./components/ui";
@@ -42,7 +48,8 @@ export function Revisions({
   const [opened, setOpened] = useState(initiallyOpen);
   const [history, setHistory] = useState<History>();
   const [selected, setSelected] = useState<Post>(post);
-  const [body, setBody] = useState(post.body);
+  const [options, configure] = useState(() => settings(post.body));
+  const [body, setBody] = useState(strip(post.body));
   const [merges, setMerges] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -103,13 +110,14 @@ export function Revisions({
   }
   async function save() {
     const parents = [...new Set([selected.id, ...merges])].sort();
-    const content = JSON.stringify({ parents, body });
+    const formatted = await prepare(body, options);
+    const content = JSON.stringify({ parents, formatted });
     if (retry.current.content !== content)
       retry.current = { content, key: crypto.randomUUID() };
     await request({
       method: "revise",
       parents,
-      body,
+      body: formatted,
       keep_media: true,
       attachments: [],
       idempotency_key: retry.current.key,
@@ -165,7 +173,8 @@ export function Revisions({
                             include_private: true,
                           });
                           setSelected(next);
-                          setBody(next.body);
+                          setBody(strip(next.body));
+                          configure(settings(next.body));
                           setMerges([]);
                           setEditing(false);
                         })
@@ -194,7 +203,7 @@ export function Revisions({
               {selected.id !== post.id ? (
                 <Suspense
                   fallback={
-                    <pre className="plain-fallback">{selected.body}</pre>
+                    <pre className="plain-fallback">{strip(selected.body)}</pre>
                   }
                 >
                   <Markdown
@@ -209,7 +218,9 @@ export function Revisions({
                   public discovery and serving.
                 </p>
               ) : null}
-              {author === post.metadata.author && !history.withdrawn ? (
+              {author === post.metadata.author &&
+              !readDisplay(post.body).credits &&
+              !history.withdrawn ? (
                 <>
                   {!editing ? (
                     <Button
@@ -231,12 +242,24 @@ export function Revisions({
                       <label htmlFor={`revision-${post.id}`} className="small">
                         New version
                       </label>
-                      <Textarea
-                        id={`revision-${post.id}`}
-                        value={body}
-                        onValueChange={setBody}
+                      <ComposerEditor
+                        text={body}
+                        onChange={setBody}
+                        options={options}
+                        configure={configure}
+                        files={selected.metadata.attachments}
+                        media={{}}
                         disabled={busy}
-                        aria-label="Revised Markdown"
+                        placeholder="New version"
+                        source={
+                          <Textarea
+                            id={`revision-${post.id}`}
+                            value={body}
+                            onValueChange={setBody}
+                            disabled={busy}
+                            aria-label="Revised Markdown"
+                          />
+                        }
                       />
                       {history.heads
                         .filter((id) => id !== selected.id)
@@ -269,7 +292,7 @@ export function Revisions({
                         variant="primary"
                         disabled={
                           busy ||
-                          new TextEncoder().encode(body).length > 16 * 1024 ||
+                          new TextEncoder().encode(body).length > 256 * 1024 ||
                           (!body.trim() &&
                             !selected.metadata.attachments.length)
                         }

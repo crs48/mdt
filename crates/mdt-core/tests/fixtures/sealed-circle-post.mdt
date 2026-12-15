@@ -1,0 +1,14 @@
++++
+signature = "63046637875638adccef150bad0947fbe2e89b9ca3e3c21935b6dab3fb37b62e0fec4e2ecd6bd02af1d5069b8625eeb83b5f96877576fdfc2a5ed44db2c63b08"
+# This comment is signed and must remain byte-for-byte intact.
+[metadata]
+format = "mdt.post.v3"
+author = "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a"
+name = "MDT circle example"
+created_at = 1795900000
+nonce = "11111111111111111111111111111111"
+attachments = []
++++
+<!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x"} -->
+
+Walk?

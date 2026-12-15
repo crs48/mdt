@@ -3,6 +3,7 @@ use anyhow::{Context, Result, ensure};
 use mdt_core::{
     Store,
     catalog::{Catalog, Query},
+    document::{POST_FORMAT, WITHDRAWAL_FORMAT},
 };
 use mdt_net::Node;
 use mdt_social::Social;
@@ -22,6 +23,8 @@ use tokio::{
     sync::{Mutex, Semaphore},
     task::{JoinHandle, JoinSet},
 };
+mod circle_identity;
+pub use circle_identity::CircleIdentity;
 mod files;
 pub mod onboarding;
 
@@ -168,9 +171,49 @@ pub enum Request {
         #[serde(default)]
         restart: bool,
     },
+    Circles,
+    /// Verify the signed-in account. Only publish=true may create a public identity record.
+    VerifyCircleIdentity {
+        #[serde(default)]
+        publish: bool,
+    },
+    SyncCircles,
+    ChooseCircle {
+        owner: String,
+        id: String,
+        active: bool,
+    },
+    CopyCircleMembers {
+        id: String,
+        source_owner: String,
+        source_id: String,
+    },
+    SaveCircle {
+        id: Option<String>,
+        label: String,
+    },
+    CircleMembers {
+        id: String,
+    },
+    CircleInvitation {
+        #[serde(default)]
+        name: String,
+        id: String,
+        recipient: String,
+        active: bool,
+    },
+    AcceptCircle {
+        ticket: String,
+    },
+    UnsubscribeCircle {
+        owner: String,
+        id: String,
+    },
     /// Signed public post. Publishing makes it available to peers; it is not a delivery receipt.
     Post {
         body: String,
+        #[serde(default)]
+        circle_id: Option<String>,
         #[serde(default)]
         reply_to: Option<String>,
         #[serde(default)]
@@ -240,11 +283,15 @@ pub struct Host {
     pub discovery: Arc<mdt_tracker::local::Discovery>,
     pub device: Arc<mdt_net::device::DeviceMonitor>,
     local_only: bool,
+    circle_sync: Mutex<()>,
+    circle_bindings: circle_identity::Bindings,
     onboarding: Mutex<()>,
+    circle_wake: Arc<tokio::sync::Notify>,
     network_wake: Arc<tokio::sync::Notify>,
     import_wake: Arc<tokio::sync::Notify>,
 }
 pub struct PublishInput {
+    pub circle_id: Option<String>,
     pub body: String,
     pub reply_to: Option<String>,
     pub attachments: Vec<mdt_core::Attachment>,
@@ -275,10 +322,59 @@ impl Host {
             local_only,
             discovery,
             device,
+            circle_sync: Mutex::new(()),
+            circle_bindings: Default::default(),
             onboarding: Mutex::new(()),
+            circle_wake: Arc::new(tokio::sync::Notify::new()),
             network_wake: Arc::new(tokio::sync::Notify::new()),
             import_wake: Arc::new(tokio::sync::Notify::new()),
         })
+    }
+    pub async fn sync_circles(&self) -> Result<()> {
+        use mdt_core::circle_mail::{PAGE, ReadInbox};
+        let _guard = self.circle_sync.lock().await;
+        let config = self.discovery.config()?;
+        let client = mdt_tracker::client::Client::new(&config.url)?;
+        ensure!(
+            !self.local_only || client.is_loopback(),
+            "Local-only profiles require a loopback circle relay"
+        );
+        let key = format!(
+            "circle-cursor-{}-{}",
+            self.store.identity().public_key(),
+            hex::encode(Sha256::digest(config.url.as_bytes()))
+        );
+        let mut cursor = self
+            .store
+            .setting(&key)?
+            .map(|s| s.parse())
+            .transpose()?
+            .unwrap_or(0);
+        // Read even when publication admission is at capacity.
+        for _ in 0..8 {
+            let page = client
+                .read_mail(&ReadInbox::new(self.store.identity(), cursor)?)
+                .await?;
+            let count = page.len();
+            for item in page {
+                self.store.receive_circle_mail(&item, &key)?;
+                cursor = item.cursor;
+            }
+            if count < PAGE {
+                break;
+            }
+        }
+        for _ in 0..8 {
+            let pending = self.store.pending_circle_mail()?;
+            if pending.is_empty() {
+                break;
+            }
+            for mail in pending {
+                client.put_mail(&mail).await?;
+                self.store.sent_circle_mail(&mail)?;
+            }
+        }
+        Ok(())
     }
     pub async fn node(&self) -> Result<Arc<Node>> {
         let mut node = self.node.lock().await;
@@ -376,7 +472,7 @@ impl Host {
                 }).await?
             }
             Request::LibraryInfo => Ok(
-                json!({"format":"mdt.library.v2","document_format":"mdt.post.v2","readable_formats":["mdt.post.v1","mdt.post.v2","mdt.withdrawal.v1"],"front_matter":"toml","profile":self.store.root(),"content_files":self.store.root().join("library"),"contains_private_imports":true,"placement":"signed_metadata","legacy_private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
+                json!({"format":"mdt.library.v2","document_format":POST_FORMAT,"readable_formats":[POST_FORMAT,WITHDRAWAL_FORMAT],"content_id":"sha256_file_bytes","front_matter":"toml","profile":self.store.root(),"content_files":self.store.root().join("library"),"contains_private_imports":true,"placement":"signed_metadata","legacy_private_files":self.store.root().join(".mdt/private/imports"),"durable_state":self.store.root().join(".mdt/state"),"private_records":self.store.root().join(".mdt/private/state"),"disposable_indexes":["mdt.sqlite","social-graph.sqlite","private-contacts.sqlite","discovery.sqlite"],"index":self.store.root().join("mdt.sqlite"),"drafts":self.store.root().join("drafts"),"outbox":self.store.root().join("outbox"),"account":self.store.identity().public_key(),"watcher_requires_explicit_process":true}),
             ),
             Request::IndexRebuild => {
                 let store = self.store.clone();
@@ -615,8 +711,76 @@ impl Host {
             Request::Status => Ok(
                 json!({"author":self.store.identity().public_key(),"name":self.store.name()?,"profile":self.store.root(),"library":Catalog::open(self.store.root())?.stats(false)?,"scope":"public posts stored on this device","local_only":self.local_only}),
             ),
+            Request::Circles => Ok(serde_json::to_value(self.store.circles()?)?),
+            Request::VerifyCircleIdentity { publish } => {
+                let handle = self.verify_circle_account(publish).await?;
+                Ok(json!({"handle":handle,"verified":true}))
+            }
+            Request::SyncCircles => {
+                self.store.set_setting("circle-sync", "on")?;
+                self.sync_circles().await?;
+                Ok(Value::Null)
+            }
+            Request::ChooseCircle { owner, id, active } => {
+                if active {
+                    let handle = self.store.circle_handle(&owner, &id)?;
+                    self.check_invitation(&owner, &handle).await?;
+                    ensure!(
+                        self.store.circle_handle(&owner, &id)? == handle,
+                        "The invitation changed. Review it again."
+                    );
+                }
+                self.store.choose_circle(&owner, &id, active)?;
+                self.circle_wake.notify_one();
+                Ok(Value::Null)
+            }
+            Request::CopyCircleMembers {
+                id,
+                source_owner,
+                source_id,
+            } => {
+                self.check_circle_admin(&id).await?;
+                self.store
+                    .copy_circle_members(&id, &source_owner, &source_id)?;
+                self.circle_wake.notify_one();
+                Ok(Value::Null)
+            }
+            Request::SaveCircle { id, label } => {
+                let handle = self.verify_circle_account(false).await?;
+                let circle = self
+                    .store
+                    .save_named_circle(id.as_deref(), &label, &handle)?;
+                self.circle_wake.notify_one();
+                Ok(serde_json::to_value(circle)?)
+            }
+            Request::CircleMembers { id } => Ok(json!(self.store.circle_members(&id)?)),
+            Request::CircleInvitation {
+                id,
+                recipient,
+                active,
+                name,
+            } => {
+                self.check_circle_admin(&id).await?;
+                let mail = self.store.change_member(&id, &recipient, &name, active)?;
+                self.circle_wake.notify_one();
+                Ok(json!(mail))
+            }
+            Request::AcceptCircle { ticket } => {
+                if let Some((owner, handle)) = self.store.invitation_host(&ticket)? {
+                    self.check_invitation(&owner, &handle).await?;
+                }
+                self.store.accept_circle(&ticket)?;
+                self.circle_wake.notify_one();
+                Ok(Value::Null)
+            }
+            Request::UnsubscribeCircle { owner, id } => {
+                self.store.unsubscribe_circle(&owner, &id)?;
+                self.circle_wake.notify_one();
+                Ok(Value::Null)
+            }
             Request::Post {
                 body,
+                circle_id,
                 reply_to,
                 attachments,
                 idempotency_key,
@@ -646,6 +810,7 @@ impl Host {
                 let mut result = self
                     .publish(PublishInput {
                         body,
+                        circle_id,
                         reply_to,
                         attachments: media,
                         idempotency_key,
@@ -779,15 +944,18 @@ impl Host {
     pub async fn publish(&self, input: PublishInput) -> Result<Value> {
         let PublishInput {
             body,
+            circle_id,
             reply_to,
             attachments,
             idempotency_key,
             resolve_mentions,
             destinations,
         } = input;
-        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(
-            &json!({"body":body,"reply_to":reply_to,"attachments":attachments,"resolve_mentions":resolve_mentions,"destinations":destinations}),
-        )?));
+        let mut payload = json!({"body":body,"reply_to":reply_to,"attachments":attachments,"resolve_mentions":resolve_mentions,"destinations":destinations});
+        if let Some(id) = &circle_id {
+            payload["circle_id"] = json!(id);
+        }
+        let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&payload)?));
         if let Some(key) = &idempotency_key
             && let Some(post) = self.store.published_request(key, &fingerprint)?
         {
@@ -804,6 +972,16 @@ impl Host {
         let plans = self
             .social
             .destinations(&body, &attachments, &destinations)?;
+        let body = if let Some(id) = circle_id {
+            ensure!(
+                reply_to.is_none(),
+                "Replies inherit the parent post's audience"
+            );
+            self.store.owned_audience(&id)?.attach(&body)?
+        } else {
+            body
+        };
+        self.check_circle_post(&body, reply_to.as_deref()).await?;
         let store = self.store.clone();
         let post = tokio::task::spawn_blocking(move || {
             store.publish_once_to(
@@ -864,6 +1042,7 @@ struct Frame {
 pub struct Server {
     task: JoinHandle<()>,
     background: JoinHandle<()>,
+    circle_mail: JoinHandle<()>,
     imports: JoinHandle<()>,
     path: PathBuf,
 }
@@ -872,6 +1051,7 @@ impl Drop for Server {
         self.task.abort();
         self.background.abort();
         self.imports.abort();
+        self.circle_mail.abort();
         let _ = std::fs::remove_file(&self.path);
     }
 }
@@ -933,6 +1113,29 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
         }
     });
     let weak = Arc::downgrade(&host);
+    let wake = host.circle_wake.clone();
+    let circle_mail = tokio::spawn(async move {
+        loop {
+            let Some(host) = weak.upgrade() else { break };
+            let enabled = match host.store.setting("circle-sync").ok().flatten().as_deref() {
+                Some("on") => true,
+                Some("off") => false,
+                _ => host.discovery.config().is_ok_and(|c| c.enabled),
+            };
+            if enabled
+                && (!host.device.mobile
+                    || host.device.current().is_some_and(|state| state.foreground))
+            {
+                let _ = host.sync_circles().await;
+            }
+            drop(host);
+            tokio::select! {
+                _=tokio::time::sleep(Duration::from_secs(45+rand::random::<u64>()%31))=>{},
+                _=wake.notified()=>{},
+            }
+        }
+    });
+    let weak = Arc::downgrade(&host);
     let wake = host.import_wake.clone();
     let imports = tokio::spawn(async move {
         loop {
@@ -974,6 +1177,7 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
     Ok(Server {
         task,
         background,
+        circle_mail,
         imports,
         path,
     })

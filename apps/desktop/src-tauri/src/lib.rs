@@ -1,4 +1,9 @@
+#[cfg(desktop)]
+mod alerts;
+mod captions;
+mod clips;
 mod files;
+mod notes;
 use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
     Attachment, FeedCursor, FeedPage, Store,
@@ -63,40 +68,225 @@ struct Snapshot {
     author: String,
     draft: String,
     feed: FeedPage,
+    morning: Option<mdt_core::morning::Details>,
     contacts: Vec<Contact>,
+    circles: Vec<mdt_core::circles::Circle>,
+    circle_identity: Option<mdt_api::CircleIdentity>,
     deliveries: Vec<Delivery>,
     media: HashMap<String, String>,
 }
+fn media_paths(
+    app: &AppHandle,
+    store: &Store,
+    posts: &[mdt_core::Document],
+) -> anyhow::Result<HashMap<String, String>> {
+    let mut media = HashMap::new();
+    for attachment in posts.iter().flat_map(|p| &p.metadata.attachments) {
+        if store.blobs().available(attachment) {
+            let path = store.blobs().path(&attachment.hash)?;
+            app.asset_protocol_scope().allow_file(&path)?;
+            media.insert(attachment.hash.clone(), path.to_string_lossy().into_owned());
+        }
+    }
+    Ok(media)
+}
+
+#[tauri::command]
+async fn conversation(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    related: bool,
+) -> CommandResult<serde_json::Value> {
+    let store = state.store.clone();
+    blocking(move || {
+        let posts = store.conversation(&ids, related)?;
+        let media = media_paths(&app, &store, &posts)?;
+        Ok(serde_json::json!({"posts":posts,"media":media}))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn activity(state: State<'_, AppState>) -> CommandResult<Vec<mdt_core::Document>> {
+    let store = state.store.clone();
+    blocking(move || store.activity()).await
+}
+
+#[tauri::command]
+async fn reactions(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CommandResult<HashMap<String, mdt_core::ReactionCounts>> {
+    let store = state.store.clone();
+    blocking(move || store.reactions(&ids)).await
+}
+
+#[tauri::command]
+async fn set_reaction(
+    state: State<'_, AppState>,
+    id: String,
+    kind: mdt_core::Reaction,
+    enabled: bool,
+) -> CommandResult<Vec<mdt_core::Document>> {
+    let store = state.store.clone();
+    blocking(move || store.set_reaction(&id, kind, enabled)).await
+}
+
+#[tauri::command]
+async fn publish_chain(
+    state: State<'_, AppState>,
+    parts: Vec<String>,
+    parent: Option<String>,
+    attachments: Vec<Vec<Attachment>>,
+    idempotency_key: String,
+) -> CommandResult<Vec<mdt_core::Document>> {
+    let store = state.store.clone();
+    for (index, part) in parts.iter().enumerate() {
+        let reply = if index == 0 { parent.as_deref() } else { None };
+        state
+            .agent
+            .check_circle_post(part, reply)
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+    }
+    blocking(move || store.publish_chain(parts, parent, attachments, &idempotency_key)).await
+}
+
+#[tauri::command]
+async fn directory(state: State<'_, AppState>) -> CommandResult<mdt_core::directory::Directory> {
+    let store = state.store.clone();
+    blocking(move || store.directory()).await
+}
+#[tauri::command]
+fn tag_invite(
+    state: State<'_, AppState>,
+    slug: String,
+    recipient: String,
+) -> CommandResult<String> {
+    let snapshot = state.social.snapshot().map_err(|e| e.to_string())?;
+    let owner = snapshot
+        .settings
+        .accounts
+        .get("bluesky")
+        .ok_or("Connect Bluesky to create tags")?;
+    state
+        .store
+        .tag_invite(&owner.handle, &slug, &recipient)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn verify_tag_invite(state: State<'_, AppState>, token: String) -> CommandResult<String> {
+    state
+        .store
+        .verify_tag_invite(&token)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn tag_activity(
+    state: State<'_, AppState>,
+    invites: Vec<String>,
+) -> CommandResult<Vec<mdt_core::Document>> {
+    let store = state.store.clone();
+    blocking(move || store.tag_activity(&invites)).await
+}
+#[tauri::command]
+async fn morning_recipe(state: State<'_, AppState>) -> CommandResult<mdt_core::morning::Recipe> {
+    let store = state.store.clone();
+    blocking(move || store.morning_recipe()).await
+}
+
+#[tauri::command]
+async fn morning_compare(
+    state: State<'_, AppState>,
+    base: String,
+    plan: String,
+) -> CommandResult<mdt_core::morning::Comparison> {
+    let store = state.store.clone();
+    blocking(move || store.compare_morning(&base, &plan)).await
+}
+
+#[tauri::command]
+async fn morning_preview(
+    state: State<'_, AppState>,
+    base: String,
+    plan: String,
+) -> CommandResult<(mdt_core::morning::Comparison, Vec<mdt_core::Document>)> {
+    let store = state.store.clone();
+    blocking(move || store.preview_morning(&base, &plan)).await
+}
+
+#[tauri::command]
+async fn morning_apply(
+    state: State<'_, AppState>,
+    base: String,
+    plan: String,
+) -> CommandResult<mdt_core::morning::Recipe> {
+    let store = state.store.clone();
+    blocking(move || store.apply_morning(&base, &plan)).await
+}
+
+#[tauri::command]
+async fn morning_status(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CommandResult<mdt_core::morning::Status> {
+    let store = state.store.clone();
+    blocking(move || store.morning_status(&ids)).await
+}
+
 #[tauri::command]
 async fn snapshot(
     app: AppHandle,
     state: State<'_, AppState>,
     cursor: Option<FeedCursor>,
     following: bool,
+    author: Option<String>,
+    tag: Option<String>,
+    morning: Option<bool>,
 ) -> CommandResult<Snapshot> {
     let store = state.store.clone();
+    let circle_identity = state.agent.circle_identity().map_err(|e| e.to_string())?;
     blocking(move || {
-        let feed = store.feed(cursor, following, None)?;
-        let mut media = HashMap::new();
-        for attachment in feed.posts.iter().flat_map(|p| &p.metadata.attachments) {
-            if store.blobs().available(attachment) {
-                let path = store.blobs().path(&attachment.hash)?;
-                app.asset_protocol_scope().allow_file(&path)?;
-                media.insert(attachment.hash.clone(), path.to_string_lossy().into_owned());
-            }
-        }
+        let (feed, morning) = if morning.unwrap_or(false) {
+            let (page, details) = store.morning_page(cursor)?;
+            (page, Some(details))
+        } else {
+            (
+                store.filtered_feed(cursor, following, author.as_deref(), tag.as_deref())?,
+                None,
+            )
+        };
+        let media = media_paths(&app, &store, &feed.posts)?;
         Ok(Snapshot {
             mobile: cfg!(mobile),
             name: store.name()?,
             author: store.identity().public_key(),
             draft: store.setting("draft")?.unwrap_or_default(),
             contacts: store.follows()?,
+            circles: store.circles()?,
+            circle_identity,
             deliveries: store.deliveries()?,
             feed,
+            morning,
             media,
         })
     })
     .await
+}
+#[tauri::command]
+async fn pair_device(state: State<'_, AppState>, device: String) -> CommandResult<String> {
+    let store = state.store.clone();
+    blocking(move || store.identity().pair_capsule(&device)).await
+}
+#[tauri::command]
+async fn finish_pairing(
+    state: State<'_, AppState>,
+    capsule: String,
+    account: String,
+) -> CommandResult<()> {
+    let store = state.store.clone();
+    blocking(move || store.finish_pairing(&capsule, &account)).await
 }
 #[tauri::command]
 async fn save_setting(state: State<'_, AppState>, key: String, value: String) -> CommandResult<()> {
@@ -105,6 +295,7 @@ async fn save_setting(state: State<'_, AppState>, key: String, value: String) ->
 }
 #[tauri::command]
 async fn publish(
+    circle_id: Option<String>,
     state: State<'_, AppState>,
     body: String,
     reply_to: Option<String>,
@@ -115,6 +306,7 @@ async fn publish(
     state
         .agent
         .publish(mdt_api::PublishInput {
+            circle_id,
             body,
             reply_to,
             attachments,
@@ -124,6 +316,55 @@ async fn publish(
         })
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn draft_exchange(
+    state: State<'_, AppState>,
+    request: serde_json::Value,
+) -> CommandResult<serde_json::Value> {
+    async fn send(
+        state: &AppState,
+        request: serde_json::Value,
+    ) -> anyhow::Result<serde_json::Value> {
+        let base = mdt_social::http::public_url(&state.agent.discovery.config()?.url)?;
+        let response = state
+            .social
+            .http
+            .0
+            .post(base.join("/v1/drafts")?)
+            .json(&request)
+            .send()
+            .await?;
+        anyhow::ensure!(
+            response.status().is_success(),
+            "Draft relay returned {}",
+            response.status()
+        );
+        let bytes = mdt_social::http::read_limited(response, 3 * 1024 * 1024).await?;
+        let mut result: serde_json::Value = serde_json::from_slice(&bytes)?;
+        result["base"] = base.origin().ascii_serialization().into();
+        Ok(result)
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(10), send(&state, request))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn preview_link(
+    state: State<'_, AppState>,
+    url: String,
+) -> CommandResult<mdt_social::unfurl::Preview> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    tokio::time::timeout(std::time::Duration::from_secs(6), async {
+        let _permit = SLOTS.acquire().await.map_err(|e| e.to_string())?;
+        mdt_social::unfurl::preview(&state.social.http, &url)
+            .await
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -282,10 +523,17 @@ async fn attach(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
-) -> CommandResult<Attachment> {
-    let input = blocking(move || files::input(&app, path, mdt_core::media::MAX_BLOB)).await?;
+) -> CommandResult<serde_json::Value> {
+    let picker = app.clone();
+    let input = blocking(move || files::input(&picker, path, mdt_core::media::MAX_BLOB)).await?;
     let store = state.store.clone();
-    blocking(move || store.blobs().import(&input.path)).await
+    blocking(move || {
+        let attachment = store.blobs().import(&input.path)?;
+        let path = store.blobs().path(&attachment.hash)?;
+        app.asset_protocol_scope().allow_file(&path)?;
+        Ok(serde_json::json!({"attachment":attachment,"path":path}))
+    })
+    .await
 }
 #[tauri::command]
 async fn export_post(
@@ -422,11 +670,32 @@ async fn vibe_tool(
     blocking(move || mdt_vibe::mcp::call(&Catalog::open(&root)?, &name, args, private)).await
 }
 #[tauri::command]
-async fn vibe_cli_chat(
+async fn morning_chat(
     state: State<'_, AppState>,
     id: String,
     messages: Vec<Message>,
 ) -> CommandResult<String> {
+    // Editing rules never needs the Vibe catalog, even with private data enabled.
+    state
+        .vibe
+        .cli_chat(&id, messages, serde_json::Value::Null)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn vibe_cli_chat(
+    library: Option<bool>,
+    state: State<'_, AppState>,
+    id: String,
+    messages: Vec<Message>,
+) -> CommandResult<String> {
+    if !library.unwrap_or(false) {
+        return state
+            .vibe
+            .cli_chat(&id, messages, serde_json::Value::Null)
+            .await
+            .map_err(|e| e.to_string());
+    }
     let root = state.store.root().to_path_buf();
     let private = state
         .vibe
@@ -494,11 +763,30 @@ async fn vibe_export_view(path: PathBuf, code: String) -> CommandResult<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let device = Arc::new(mdt_net::device::DeviceMonitor::default());
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
+        .plugin(tauri_plugin_deep_link::init());
+    builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_mdt_device::init(device.clone()))
         .setup(move |app| {
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                #[cfg(target_os = "linux")]
+                app.deep_link().register_all()?;
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |_| {
+                    if let Some(main) = handle.get_webview_window("main") {
+                        let _ = main.unminimize();
+                        let _ = main.show();
+                        let _ = main.set_focus();
+                    }
+                });
+            }
             let root = std::env::var_os("MDT_PROFILE")
                 .map(PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?);
@@ -517,6 +805,8 @@ pub fn run() {
                 device.clone(),
             )?);
             let server = tauri::async_runtime::block_on(mdt_api::listen(agent.clone()))?;
+            #[cfg(desktop)]
+            alerts::start(app.handle(), store.clone())?;
             app.manage(AppState {
                 store,
                 social,
@@ -558,11 +848,41 @@ pub fn run() {
         .invoke_handler({
             let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
                 Box::new(tauri::generate_handler![
+                    directory,
+                    tag_invite,
+                    verify_tag_invite,
+                    tag_activity,
                     snapshot,
+                    morning_recipe,
+                    morning_compare,
+                    morning_preview,
+                    morning_apply,
+                    morning_status,
+                    conversation,
+                    activity,
+                    #[cfg(desktop)]
+                    alerts::desktop_alerts,
+                    #[cfg(desktop)]
+                    alerts::alert_preferences,
+                    reactions,
+                    set_reaction,
+                    publish_chain,
                     save_setting,
+                    pair_device,
+                    finish_pairing,
                     publish,
                     network_request,
                     files::mobile_export,
+                    draft_exchange,
+                    clips::clip_append,
+                    clips::clip_render,
+                    clips::clip_export,
+                    clips::clip_delete,
+                    clips::clip_list,
+                    captions::caption_check,
+                    captions::caption_chunk,
+                    notes::clip_notes,
+                    preview_link,
                     delivery_preview,
                     social_outbox,
                     deliver_post,
@@ -593,6 +913,7 @@ pub fn run() {
                     vibe_request,
                     vibe_cancel,
                     vibe_tool,
+                    morning_chat,
                     vibe_cli_chat,
                     vibe_open_preview,
                     vibe_export_view

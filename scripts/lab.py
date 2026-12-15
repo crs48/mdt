@@ -36,6 +36,7 @@ def write_json(path, value):
 
 def fingerprint():
     paths = [ROOT / "Cargo.toml", ROOT / "Cargo.lock", Path(__file__), ROOT / "deploy/lab/Dockerfile"]
+    paths.append(ROOT / "algorithms/morning.edn")
     paths += sorted((ROOT / "crates").rglob("*.rs"))
     paths += sorted((ROOT / "crates").rglob("Cargo.toml"))
     paths += sorted((ROOT / "vendor").rglob("*.rs"))

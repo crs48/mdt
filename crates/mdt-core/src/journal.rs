@@ -43,6 +43,48 @@ const TABLES: &[Table] = &[
         post_column: Some(1),
     },
     Table {
+        name: "circles",
+        columns: &["owner", "id", "label", "sequence", "active"],
+        keys: 2,
+        post_column: None,
+    },
+    Table {
+        name: "circle_people",
+        columns: &["owner", "id", "author", "name"],
+        keys: 3,
+        post_column: None,
+    },
+    Table {
+        name: "circle_info",
+        columns: &["owner", "id", "handle"],
+        keys: 2,
+        post_column: None,
+    },
+    Table {
+        name: "circle_admins",
+        columns: &["id"],
+        keys: 1,
+        post_column: None,
+    },
+    Table {
+        name: "circle_outgoing",
+        columns: &["slot", "revision", "data"],
+        keys: 1,
+        post_column: None,
+    },
+    Table {
+        name: "circle_preferences",
+        columns: &["owner", "id", "revision", "active"],
+        keys: 2,
+        post_column: None,
+    },
+    Table {
+        name: "circle_members",
+        columns: &["id", "recipient", "sequence", "active"],
+        keys: 2,
+        post_column: None,
+    },
+    Table {
         name: "follows",
         columns: &["author", "name"],
         keys: 1,
@@ -358,6 +400,7 @@ fn replay_change(
             ensure!(post.id == id, "Journal post ID mismatch");
             ensure!(
                 Path::new(relative) == library::relative_path(&post, true)
+                    || Path::new(relative) == library::ordinary_path(&post, true)
                     || Path::new(relative) == library::legacy_path(&post, true)
                     || Path::new(relative) == library::legacy_path(&post, false),
                 "Noncanonical journal post path"
@@ -632,7 +675,12 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
         }
         tx.execute("DELETE FROM attachments", [])?;
         tx.execute("DELETE FROM post_files", [])?;
-        for table in ["revision_edges", "revision_dependencies", "revision_nodes"] {
+        for table in [
+            "revision_edges",
+            "revision_dependencies",
+            "revision_nodes",
+            "post_audiences",
+        ] {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
         tx.execute("UPDATE usage SET posts=0,bytes=0", [])?;
@@ -650,7 +698,12 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
             "INSERT INTO attachments SELECT * FROM rebuilt.attachments",
             [],
         )?;
-        for table in ["revision_nodes", "revision_edges", "revision_dependencies"] {
+        for table in [
+            "revision_nodes",
+            "revision_edges",
+            "revision_dependencies",
+            "post_audiences",
+        ] {
             tx.execute(
                 &format!("INSERT INTO {table} SELECT * FROM rebuilt.{table}"),
                 [],

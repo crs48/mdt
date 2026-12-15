@@ -26,11 +26,16 @@ export default function ThreadDemo() {
         <span className="font-mono text-[11px] text-muted-foreground">3 posts → 3 files</span>
       </div>
       <div className="demo-columns">
-        <section className="thread-panel" aria-label="Example conversation">
+        <section className="thread-panel" id="sample-thread" aria-label="Example conversation">
           <div className="panel-label">IN YOUR FEED</div>
           <div className="thread-posts">
             {posts.map((item, index) => (
-              <button key={item.id} className={cn('thread-post', selected === index && 'selected')} onClick={() => choose(index)} aria-pressed={selected === index} aria-label={`View ${item.name}’s ${index === 0 ? 'post' : 'reply'} as a file`}>
+              <button key={item.id} className={cn('thread-post', selected === index && 'selected')} onClick={() => {
+                choose(index);
+                if (window.matchMedia('(max-width:760px)').matches) {
+                  document.querySelector<HTMLElement>('.files-panel')?.focus();
+                }
+              }} aria-pressed={selected === index} aria-label={`View ${item.name}’s ${index === 0 ? 'post' : 'reply'} as a file`}>
                 <span className="thread-avatar" aria-hidden="true">{item.initial}</span>
                 <span className="block min-w-0">
                   <span className="flex items-center gap-2"><strong className="text-[13px] font-semibold">{item.name}</strong><span className="text-[11px] text-muted-foreground">{index ? 'reply' : 'just now'}</span></span>
@@ -42,12 +47,12 @@ export default function ThreadDemo() {
           </div>
           <p className="panel-footnote">Select a post. See the file behind it.</p>
         </section>
-        <section className="files-panel" aria-label="Files behind the conversation">
+        <section className="files-panel" tabIndex={-1} aria-label="Files behind the conversation">
           <div className="panel-label flex items-center justify-between"><span>IN YOUR FOLDER</span><span className="font-mono normal-case tracking-normal">library/</span></div>
           <div className="file-tree" role="group" aria-label="Choose a local post file">
             {posts.map((item, index) => (
               <button key={item.id} onClick={() => choose(index)} aria-pressed={selected === index} className={cn('file-row', selected === index && 'selected')}>
-                <FileIcon /><span className="truncate"><span className="text-muted-foreground">accounts/{short(item.author)}/posts/</span>{short(item.id)}/post.mdt</span>
+                <FileIcon /><span className="truncate"><span className="text-muted-foreground">accounts/{short(item.author)}/posts/{short(item.id)}/</span>{short(item.id)}.mdt</span>
               </button>
             ))}
           </div>
@@ -60,6 +65,12 @@ export default function ThreadDemo() {
             <TabsContent value="read"><div className="reading-view"><span className="text-xs text-muted-foreground">{post.name} · signed Markdown</span><p className="mt-5 text-xl leading-relaxed tracking-tight">{post.body}</p>{post.replyTo && <p className="mt-7 font-mono text-[11px] text-muted-foreground">reply_to = {short(post.replyTo)}</p>}</div></TabsContent>
           </Tabs>
           <div className="file-footer"><span>IDs shortened for display.</span><a href={asset(`examples/thread/${post.filename}`)} download>Download full .mdt <span aria-hidden="true">↓</span></a></div>
+          <a className="mt-4 inline-block text-xs underline min-[761px]:hidden" href="#sample-thread" onClick={event=>{
+            event.preventDefault();
+            const selectedPost=document.querySelector<HTMLElement>('#sample-thread [aria-pressed="true"]');
+            selectedPost?.focus({preventScroll:true});
+            selectedPost?.scrollIntoView({block:'center'});
+          }}>↑ Back to thread</a>
           <span className="sr-only" role="status">{copyError ? 'Copy is unavailable. Use Download full .mdt instead.' : copied ? 'Complete signed Markdown copied.' : ''}</span>
         </section>
       </div>

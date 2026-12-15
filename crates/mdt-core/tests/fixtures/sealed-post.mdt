@@ -1,0 +1,13 @@
++++
+signature = "df84605bb978961c3d5bf4c0de8afd04cd5241f622368962b952d7fa2785676d7fc26f509ab6e4a0aa2f7308bee6a10d5c85a0a901a362387e888fb504ca2a0e"
+# This comment is signed and must remain byte-for-byte intact.
+[metadata]
+format = "mdt.post.v3"
+author = "1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca"
+name = "Unicode 世界 café"
+created_at = 1795900000
+nonce = "11111111111111111111111111111111"
+attachments = []
++++
+Exact body bytes: é / é / 𝄞 / �
++++

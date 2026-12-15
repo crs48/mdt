@@ -281,7 +281,7 @@ fn withdrawal_format_is_separate_and_cannot_embed_or_retarget_content() {
     );
     assert!(Document::create_withdrawal(&key, "Author", &post.id, "x".repeat(4097)).is_err());
     let mut invalid = withdrawal.clone();
-    invalid.metadata.format = "mdt.post.v2".into();
+    invalid.metadata.format = "mdt.post.v3".into();
     assert!(invalid.verify().is_err());
     invalid = withdrawal.clone();
     invalid.metadata.withdrawal.as_mut().unwrap().scope = "version".into();

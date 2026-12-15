@@ -58,7 +58,7 @@ while the app is closed. Resume uses persisted cursors and jobs.
 
 | Feature | Mobile behavior |
 |---|---|
-| Home, Network, Library, Vibe, Profile | All tabs available; black-and-white layout with safe-area spacing |
+| Home, Network, Library, Profile | Vibe floats above the navigation bar with safe-area spacing |
 | Markdown, media, revisions, withdrawals | Shared signed-file and database-cache implementation |
 | Reading and peer downloads | Available while seeding is paused |
 | Attachments and archives | iOS copies selected documents; Android document URIs stream into bounded temporary files |

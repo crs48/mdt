@@ -1,13 +1,20 @@
 # Signed portable example
 
-`post.md` is a genuine `mdt.post.v1` document with TOML front matter and its referenced image in `media/`. The key was generated only for this fixture and its private part discarded. It does not claim a real person's identity. Header formatting/comments may change, but changing metadata values or exact Markdown body bytes invalidates the signature.
+`post.md` is a genuine `mdt.post.v3` sealed file with its referenced image in
+`media/`. SHA-256 of all file bytes is its ID. Changing any header comment,
+whitespace or body bytes invalidates its signature. The signing key is a public,
+disposable test identity; it does not identify a real person.
 
-This example was converted from JSON to TOML without the private key. Its original ID and signature remain unchanged. The original JSON file is retained as a [compatibility fixture](../../crates/mdt-core/tests/fixtures/legacy-post.md).
+Regenerate the examples using `node scripts/generate-file-fixtures.mjs`.
+That script signs with Node crypto; Rust and browser tests independently verify
+its output, including a Unicode fixture with signed comments and mixed body line endings.
 
 ```sh
 mdt verify examples/portable-post/post.md
 mdt verify examples/portable-post.mdt.zip
 mdt ingest examples/portable-post.mdt.zip
+shasum -a 256 examples/portable-post/post.md
 ```
 
-Ingestion verifies and retains the example locally. It does not publish or crosspost it. `README.md` is explanatory material outside the ZIP bundle; the bundle contains only `post.md` and signed media.
+Ingestion retains the example locally. The ZIP contains the exact same sealed
+`post.md` and signed media. ZIP container metadata is outside the document ID.

@@ -13,6 +13,7 @@ fn host(root: &std::path::Path) -> Arc<Host> {
 }
 fn post(body: &str, key: &str) -> Request {
     Request::Post {
+        circle_id: None,
         body: body.into(),
         reply_to: None,
         attachments: vec![],
@@ -65,6 +66,7 @@ async fn agent_posts_reach_peer_with_media() {
     std::fs::write(&media, b"An attached file").unwrap();
     let published = a
         .call(Request::Post {
+            circle_id: None,
             body: "Post with media".into(),
             reply_to: None,
             attachments: vec![media],
@@ -127,4 +129,148 @@ async fn local_bridge_rejects_unauthenticated_requests() {
             .posts,
         0
     );
+}
+
+#[tokio::test]
+async fn disconnected_circle_members_can_read_and_decline_but_cannot_participate() {
+    let root = tempfile::tempdir().unwrap();
+    let app = host(root.path());
+    let own = app.store.save_circle(None, "legacy").unwrap();
+    let body = app
+        .store
+        .owned_audience(&own.id)
+        .unwrap()
+        .attach("Existing post")
+        .unwrap();
+    let original = app.store.publish(body.clone(), None).unwrap();
+    let other_root = tempfile::tempdir().unwrap();
+    let other = host(other_root.path());
+    let circle = other
+        .store
+        .save_named_circle(None, "engineers", "host.example")
+        .unwrap();
+    let ticket = other
+        .store
+        .circle_invitation(&circle.id, &own.owner, true)
+        .unwrap();
+    let invitation = serde_json::from_str(&ticket).unwrap();
+    app.store
+        .receive_circle_mail(
+            &mdt_core::circle_mail::MailItem {
+                cursor: 1,
+                envelope: invitation,
+            },
+            "test-mail",
+        )
+        .unwrap();
+    let mut explicit = post("New post", "explicit");
+    if let Request::Post { circle_id, .. } = &mut explicit {
+        *circle_id = Some(own.id.clone());
+    }
+    let mut reply = post("Reply", "reply");
+    if let Request::Post { reply_to, .. } = &mut reply {
+        *reply_to = Some(original.id.clone());
+    }
+    for request in [
+        Request::SaveCircle {
+            id: None,
+            label: "no-login".into(),
+        },
+        Request::SaveCircle {
+            id: Some(own.id.clone()),
+            label: "renamed".into(),
+        },
+        Request::VerifyCircleIdentity { publish: false },
+        Request::CopyCircleMembers {
+            id: own.id.clone(),
+            source_owner: circle.owner.clone(),
+            source_id: circle.id.clone(),
+        },
+        Request::CircleInvitation {
+            id: own.id.clone(),
+            recipient: circle.owner.clone(),
+            active: true,
+            name: String::new(),
+        },
+        Request::ChooseCircle {
+            owner: circle.owner.clone(),
+            id: circle.id.clone(),
+            active: true,
+        },
+        Request::AcceptCircle { ticket },
+        Request::Revise {
+            parents: vec![original.id.clone()],
+            body: "Revised circle post".into(),
+            attachments: vec![],
+            keep_media: true,
+            idempotency_key: None,
+        },
+        explicit,
+        reply,
+        post(&body, "inline"),
+    ] {
+        let err = app.call(request).await.unwrap_err();
+        assert!(err.to_string().contains("Connect Bluesky"), "{err:#}");
+    }
+    assert_eq!(app.store.get(&original.id).unwrap().unwrap().body, body);
+    let stored = app.call(Request::Circles).await.unwrap();
+    assert_eq!(stored.as_array().unwrap().len(), 2);
+    assert!(
+        stored
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["pending"] == true && c["id"] == circle.id)
+    );
+    app.call(Request::ChooseCircle {
+        owner: circle.owner,
+        id: circle.id,
+        active: false,
+    })
+    .await
+    .unwrap();
+    assert_eq!(app.store.circles().unwrap().len(), 1);
+    app.call(post("Still public", "public")).await.unwrap();
+}
+
+#[tokio::test]
+async fn enabling_the_circle_inbox_persists_through_the_normal_rpc() {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    let root = tempfile::tempdir().unwrap();
+    let app = host(root.path());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut config = app.discovery.config().unwrap();
+    config.url = format!("http://{}", listener.local_addr().unwrap());
+    app.discovery.configure(config).unwrap();
+    let relay = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut input = BufReader::new(&mut socket);
+        let mut line = String::new();
+        input.read_line(&mut line).await.unwrap();
+        assert_eq!(line, "POST /v1/circle-mail/read HTTP/1.1\r\n");
+        let mut length = None;
+        loop {
+            line.clear();
+            assert!(input.read_line(&mut line).await.unwrap() > 0);
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = Some(value.trim().parse::<usize>().unwrap());
+            }
+        }
+        let mut body = vec![0; length.unwrap()];
+        input.read_exact(&mut body).await.unwrap();
+        let read: mdt_core::circle_mail::ReadInbox = serde_json::from_slice(&body).unwrap();
+        read.verify(mdt_core::now()).unwrap();
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]").await.unwrap();
+    });
+    app.call(Request::SyncCircles).await.unwrap();
+    relay.await.unwrap();
+    assert_eq!(
+        app.store.setting("circle-sync").unwrap().as_deref(),
+        Some("on")
+    );
+    app.store.set_setting("circle-sync", "off").unwrap();
+    assert!(app.store.set_setting("circle-sync", "invalid").is_err());
 }

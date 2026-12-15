@@ -195,3 +195,19 @@ See [Substack details](SUBSTACK.md) for feed completeness and attribution.
 ### Contribution-aware retrieval
 
 `fetch` ranks a bounded provider sample by measured response time and an advisory upload/download ratio. Below-one peers get more opportunities; above-one peers remain eligible. It uses hedged document requests and concurrent independent media transfers, then the existing tracker cache. `peer_selection` reports the candidates and chosen endpoints. `seeding.traffic` reports local peer payload counters and checkpoint errors; ratios are preferences, not download requirements. The desktop Dedicated seeder switch uses `full` plus `unmetered` to volunteer extra capacity. See [policy, storage, tests, and tradeoffs](PEER_SELECTION.md).
+
+
+## Circle posts
+
+Sign in with `mdt login bluesky --handle crs.land --no-import` using your own handle, or connect Bluesky in Profile. Check the existing link to your MDT key with `echo '{"method":"verify_circle_identity"}' | mdt rpc -`. To create or renew a public Bluesky identity record, explicitly include `"publish":true`. The check sends no circle names or roster data.
+
+Once verified, create a circle, invite an MDT account, and sync pending changes with the configured tracker.
+
+```sh
+echo '{"method":"save_circle","label":"engineers"}' | mdt rpc -
+echo '{"method":"circle_invitation","id":"K3yq7mV2_nP8sW4x","recipient":"<member-author-key>","name":"Alex","active":true}' | mdt rpc -
+echo '{"method":"sync_circles"}' | mdt rpc -
+mdt post walk.md --circle crs.land/o/engineers
+```
+
+Replace the example ID with the returned ID. A joined circle can be addressed by its ID, its local `handle/o/slug` address, or a full HTTPS URL such as `https://crs.land/o/engineers`. The older bare `handle/slug` spelling still works. List private invitations and rosters with `{"method":"circles"}`. Accept a pending invitation with `{"method":"choose_circle","owner":"<creator-author-key>","id":"<circle-id>","active":true}`. Only the opaque ID appears in the public audience directive. [Circle membership and delivery](PROTOCOL.md#public-posts-addressed-to-circles).

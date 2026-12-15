@@ -1,6 +1,13 @@
 //! MDT's UI-independent, local-first domain core.
+mod alerts;
+pub use alerts::{AlertPreferences, Alerts, DeliveryMode};
 pub mod catalog;
+pub mod circle_mail;
+pub mod circles;
 pub mod collection;
+mod conversations;
+pub use conversations::{Reaction, ReactionCounts};
+pub mod directory;
 pub mod document;
 pub mod draft;
 pub mod file_index;
@@ -9,6 +16,7 @@ pub mod identity;
 mod journal;
 pub mod library;
 pub mod media;
+pub mod morning;
 pub mod outbox;
 pub mod portable;
 pub mod queue;

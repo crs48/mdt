@@ -7,6 +7,7 @@ export type Attachment = {
 export type Post = {
   id: string;
   signature: string;
+  header: string;
   body: string;
   metadata: {
     format: string;
@@ -28,7 +29,19 @@ export type Post = {
   };
 };
 export type Cursor = { created_at: number; id: string };
+export type Circle = {
+  id: string;
+  label: string;
+  owner: string;
+  handle: string;
+  admin: boolean;
+  pending: boolean;
+  members: { author: string; name: string }[];
+};
 export type Snapshot = {
+  morning?: import("./Morning").Edition | null;
+  circles: Circle[];
+  circle_identity: { handle: string; verified: boolean } | null;
   mobile: boolean;
   name: string;
   author: string;

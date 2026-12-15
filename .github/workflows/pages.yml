@@ -16,6 +16,9 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      filename: ${{ steps.preview.outputs.filename }}
+      digest: ${{ steps.preview.outputs.digest }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +37,10 @@ jobs:
       - name: Fetch and verify the preview download
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node apps/landing/scripts/prepare-download.mjs
+        id: preview
+        run: |
+          node apps/landing/scripts/prepare-download.mjs
+          jq -r 'select(.available) | "filename=\(.filename)\ndigest=\(.sha256)"' apps/landing/src/data/download.json >> "$GITHUB_OUTPUT"
       - name: Build only the public landing site
         env:
           SITE_URL: https://${{ steps.pages.outputs.host }}
@@ -52,3 +58,22 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
+
+      - name: Verify the public Mac download
+        if: needs.build.outputs.filename != ''
+        env:
+          SITE: ${{ steps.deployment.outputs.page_url }}
+          FILE: ${{ needs.build.outputs.filename }}
+          SHA: ${{ needs.build.outputs.digest }}
+        run: |
+          for attempt in {1..12}; do
+            if curl -fsSL --max-time 20 "${SITE%/}/?build=$GITHUB_SHA-$attempt" -o home.html &&
+               grep -Fq "downloads/$FILE" home.html &&
+               curl -fsSL --max-time 60 "${SITE%/}/downloads/$FILE" -o preview.zip &&
+               echo "$SHA  preview.zip" | sha256sum --check; then
+              echo "Verified ${SITE%/}/downloads/$FILE"
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

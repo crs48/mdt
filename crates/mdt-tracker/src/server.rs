@@ -15,6 +15,7 @@ use axum::{
     routing::{get, post},
 };
 use http_body_util::BodyExt;
+use mdt_core::circle_mail::{Envelope, MailItem, ReadInbox};
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc};
 use tokio::io::AsyncWriteExt;
@@ -22,6 +23,7 @@ use tokio::sync::Semaphore;
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 pub struct Server {
+    pub(crate) rooms: crate::drafts::Rooms,
     _directory_lock: std::fs::File,
     pub registry: Backend,
     pub archive: Archive,
@@ -75,6 +77,7 @@ impl Server {
             expensive: Arc::new(Semaphore::new(4)),
             uploads: Semaphore::new(config.uploads),
             database_jobs: Arc::new(Semaphore::new(config.database_jobs)),
+            rooms: Default::default(),
             budget: std::sync::Mutex::new((mdt_core::now(), 0)),
             write_token: std::env::var("MDT_WRITE_TOKEN")
                 .ok()
@@ -166,7 +169,7 @@ impl Server {
         .await?
     }
 
-    async fn write_budget(self: &Arc<Self>) -> anyhow::Result<()> {
+    pub(crate) async fn write_budget(self: &Arc<Self>) -> anyhow::Result<()> {
         if matches!(self.registry, Backend::Postgres(_)) {
             return self
                 .database(|db| match db {
@@ -220,8 +223,11 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .route("/ready",get(ready))
         .route("/metrics",get(metrics))
         .route("/v1/info",get(||async {Json(json!({"protocol":"mdt.tracker/1","presence_ttl_seconds":900,"account_ttl_seconds":86400,"private_contact_discovery":false,"x_oauth_configured":false}))}))
+        .route("/v1/drafts",post(crate::drafts::exchange))
         .route("/v1/announce",post(announce))
         .route("/v1/accounts/bluesky",post(link_bluesky))
+        .route("/v1/circle-mail/put",post(put_mail))
+        .route("/v1/circle-mail/read",post(read_mail))
         .route("/v1/lookup",post(lookup))
         .route("/v1/peers/{author}",get(peer))
         .route("/v1/providers/{id}",get(providers))
@@ -235,7 +241,7 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .layer(DefaultBodyLimit::max(600*1024))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
-        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
+        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://open.spotify.com https://platform.twitter.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
         .layer(axum::middleware::from_fn_with_state(state.clone(), observe))
         .with_state(state)
 }
@@ -268,6 +274,17 @@ async fn link_bluesky(
             })
             .await?,
     ))
+}
+async fn put_mail(State(state): State<Arc<Server>>, Json(m): Json<Envelope>) -> Result<()> {
+    state.write_budget().await?;
+    state.database(move |db| db.put_mail(&m)).await?;
+    Ok(Json(()))
+}
+async fn read_mail(
+    State(state): State<Arc<Server>>,
+    Json(r): Json<ReadInbox>,
+) -> Result<Vec<MailItem>> {
+    Ok(Json(state.database(move |db| db.read_mail(&r)).await?))
 }
 async fn lookup(
     State(state): State<Arc<Server>>,
@@ -538,8 +555,10 @@ async fn observe(
             .into_response();
     }
     let path = request.uri().path();
-    let write = matches!(path, "/v1/announce" | "/v1/accounts/bluesky" | "/v1/posts")
-        && request.method() == axum::http::Method::POST
+    let write = matches!(
+        path,
+        "/v1/announce" | "/v1/accounts/bluesky" | "/v1/posts" | "/v1/circle-mail/put"
+    ) && request.method() == axum::http::Method::POST
         || path.starts_with("/v1/media/") && request.method() == axum::http::Method::PUT;
     if write && let Some(expected) = &state.write_token {
         use sha2::Digest;
