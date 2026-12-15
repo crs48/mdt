@@ -1123,3 +1123,87 @@ body:has(.vd-host .vd-stack) .notifications {
     margin-bottom: calc(132px + env(safe-area-inset-bottom));
   }
 }
+.vd-permissions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 5px 16px 4px;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+.vd-permissions label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.vd-permissions input {
+  accent-color: var(--glow);
+}
+.vd-permissions small,
+.vd-pending-actions small,
+.vd-action-heading,
+.vd-pending-actions dt {
+  color: var(--dim);
+  font-size: 11.5px;
+}
+.vd-action-heading,
+.vd-decision {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vd-pending-actions details {
+  margin-top: 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  padding: 12px;
+}
+.vd-pending-actions summary {
+  cursor: pointer;
+}
+.vd-pending-actions summary small {
+  display: block;
+  margin-top: 3px;
+}
+.vd-pending-actions [role="alert"] {
+  color: var(--destructive);
+}
+.vd-pending-actions p {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.vd-pending-actions dl {
+  background: var(--background);
+  border-radius: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+.vd-pending-actions dt {
+  text-transform: capitalize;
+}
+.vd-pending-actions dl div {
+  margin-top: 9px;
+}
+.vd-pending-actions dd {
+  margin: 2px 0 0;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.vd-pending-actions dd[data-field="body"] {
+  font: inherit;
+}
+.vd .vd-decision button + button {
+  background: var(--foreground);
+  color: var(--background);
+  padding-inline: 12px;
+}
+.vd .vd-decision button + button:enabled:hover {
+  opacity: 0.85;
+}

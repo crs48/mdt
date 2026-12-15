@@ -117,3 +117,87 @@ fn draft_preview_ranks_without_applying() -> anyhow::Result<()> {
     assert!(store.preview_morning("stale", draft).is_err());
     Ok(())
 }
+
+#[test]
+fn reciprocal_requires_public_replies_both_ways_and_rechecks_visibility() -> anyhow::Result<()> {
+    use mdt_core::morning::{agent_morning, validate_plan};
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    let viewer = Store::open(a.path())?;
+    let other = Store::open(b.path())?;
+    let author = other.identity().public_key();
+    viewer.follow(&author, "Partner", true)?;
+    let plan = r#"[1,"following",20,[["boost","reciprocal",4],["take",20]]]"#;
+    validate_plan(plan)?;
+    assert!(validate_plan(&plan.replace("reciprocal", "mutual")).is_err());
+    let original = agent_morning(a.path())?;
+    assert_eq!(original["revision"], "default");
+    let post = other.publish("Unrelated post".into(), None)?;
+    viewer.receive_public(&post)?;
+    let mine = viewer.publish("Responding".into(), Some(post.id.clone()))?;
+    other.receive_public(&mine)?;
+    let own = viewer.publish("My own reply".into(), Some(mine.id.clone()))?;
+    // A local import and a public reply in a circle both point back to us.
+    // Neither is evidence of a two-way public conversation.
+    let imported = other.publish("Private import".into(), Some(mine.id.clone()))?;
+    viewer.import_document(&imported.to_markdown()?)?;
+    let circle = mdt_core::circles::Audience {
+        id: "AAAAAAAAAAAAAAAA".into(),
+    };
+    let root = viewer.publish(circle.attach("Circle post")?, None)?;
+    other.receive_public(&root)?;
+    let circle_reply = other.publish("Circle answer".into(), Some(root.id.clone()))?;
+    viewer.receive_public(&circle_reply)?;
+    let before = viewer.compare_morning("default", plan)?;
+    assert!(before.proposed.iter().all(|entry| entry.score == 0));
+    let theirs = other.publish("Answer".into(), Some(mine.id.clone()))?;
+    viewer.receive_public(&theirs)?;
+    let preview = viewer.compare_morning("default", plan)?;
+    // Ranking changes all of the partner's already eligible posts. It does
+    // not change the underlying Following feed's local visibility policy.
+    assert!(
+        preview
+            .proposed
+            .iter()
+            .any(|e| e.id == theirs.id && e.score == 4)
+    );
+    assert!(
+        preview
+            .proposed
+            .iter()
+            .any(|e| e.id == post.id && e.score == 4)
+    );
+    assert!(
+        preview
+            .proposed
+            .iter()
+            .any(|e| e.id == own.id && e.score == 0)
+    );
+    assert_eq!(original, agent_morning(a.path())?);
+    let saved = viewer.apply_morning("default", plan)?;
+    let config = agent_morning(a.path())?;
+    assert_eq!(config["revision"], saved.revision);
+    assert_eq!(config["plan"], plan);
+    assert!(config.get("previous").is_none());
+    let (_, ranked) = viewer.morning_page(None)?;
+    assert_eq!(ranked.entries[0].reasons, ["reciprocal +4"]);
+    viewer.receive_public(&other.withdraw(&theirs.id, String::new())?.0)?;
+    let (_, updated) = viewer.morning_page(None)?;
+    assert_ne!(updated.generation, ranked.generation);
+    assert!(
+        updated
+            .entries
+            .iter()
+            .all(|e| e.score == 0 && e.id != theirs.id)
+    );
+    viewer.block(&author)?;
+    assert!(
+        viewer
+            .morning_page(None)?
+            .0
+            .posts
+            .iter()
+            .all(|p| p.metadata.author != author)
+    );
+    Ok(())
+}

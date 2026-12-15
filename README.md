@@ -195,9 +195,9 @@ The [portable file proposal](docs/explorations/0001_%5B_%5D_PORTABLE_MDT_FILE_FO
 
 ### Agents and local AI
 
-The CLI now defaults to versioned JSON, accepts Markdown or typed JSON requests on stdin, supports paginated search and signed document reads, and uses persistent idempotency keys for reliable posting retries. It can post through the running desktop app or `mdt serve`, and offers scoped read-only MCP tools. See [the agent CLI guide](docs/CLI.md).
+The [CLI and MCP server](docs/CLI.md#mcp) share tools with [Vibe](docs/VIBE.md#library-tools-and-approvals). Run `mdt tools` to see the available actions or `mdt mcp` for read-only access from another app.
 
-The floating **Vibe** chat dock connects to local OpenAI-compatible model servers and includes optional installed Codex/Claude CLI adapters. It can query synced MDT data and draft HTML views with an isolated, read-only preview. See [Vibe](docs/VIBE.md). Private contact matching is a separate design; the public tracker must never contain phone numbers, emails, or their ordinary hashes. See [contact discovery](docs/CONTACT_DISCOVERY.md).
+In Vibe, attach your library and ask Codex, Claude or a local model to find conversations about a topic. Enable tracker search or action proposals separately. Review and approve each proposed change in Vibe or from a trusted terminal. Private contact matching is a separate design; the public tracker must never contain phone numbers, emails, or their ordinary hashes. See [contact discovery](docs/CONTACT_DISCOVERY.md).
 
 ### Portable files
 

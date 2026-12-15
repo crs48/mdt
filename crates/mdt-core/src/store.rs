@@ -159,6 +159,17 @@ impl Store {
         let blobs = crate::BlobStore::open(root)?;
         let mut db = db;
         crate::journal::initialize(root, &mut db)?;
+        // Disposable profile-local projection. Read-only clients can identify our
+        // replies without opening signing files. Never copy this from a journal.
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS profile_author(
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1), author TEXT NOT NULL)",
+        )?;
+        db.execute(
+            "INSERT INTO profile_author VALUES(1,?1) ON CONFLICT(singleton)
+             DO UPDATE SET author=excluded.author WHERE author<>excluded.author",
+            [identity.public_key()],
+        )?;
         let store = Self {
             db: Mutex::new(db),
             identity,

@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use mdt_api::{Host, Request};
 use mdt_core::catalog::{Catalog, Query};
 use mdt_social::{Social, credentials::open_profile};
@@ -136,10 +136,28 @@ enum Command {
     },
     /// Execute a typed API request from a JSON file, or - for stdin.
     Rpc { file: PathBuf },
-    /// Scoped read-only tools for external AI clients. Stdout is MCP JSON-RPC.
+    /// List the available agent tools and their input schemas without opening a profile.
+    Tools {
+        #[command(flatten)]
+        scope: ToolScope,
+    },
+    /// Call one agent tool. By default only local read-only tools are available.
+    Tool {
+        name: String,
+        /// JSON arguments from a file or - for stdin. Omit for an empty object.
+        file: Option<PathBuf>,
+        #[command(flatten)]
+        scope: ToolScope,
+    },
+    /// Serve scoped agent tools over MCP JSON-RPC on stdin/stdout.
     Mcp {
-        #[arg(long)]
-        include_private: bool,
+        #[command(flatten)]
+        scope: ToolScope,
+    },
+    /// Review pending agent proposals from a trusted terminal.
+    Approvals {
+        #[command(subcommand)]
+        command: ApprovalCommand,
     },
     /// Inspect the current identity and public library.
     Status,
@@ -362,6 +380,27 @@ enum Command {
         local_only: bool,
     },
 }
+#[derive(Args)]
+struct ToolScope {
+    /// Include private imports and allow reading your local follow list.
+    #[arg(long)]
+    include_private: bool,
+    /// Enable tools that queue proposed changes for separate human approval.
+    #[arg(long)]
+    allow_proposals: bool,
+    /// Allow search queries to be sent to the configured public tracker via a running app or daemon.
+    #[arg(long)]
+    allow_network: bool,
+}
+#[derive(Subcommand)]
+enum ApprovalCommand {
+    /// Show each pending action and its ID. Review the full action before approving.
+    List,
+    /// Execute a specific reviewed action once.
+    Approve { id: String },
+    /// Discard a specific action without executing it.
+    Reject { id: String },
+}
 #[derive(Subcommand)]
 enum LibraryCommand {
     /// Import unordered files; filenames and nesting are ignored. Never publishes.
@@ -505,6 +544,13 @@ async fn main() {
 async fn run(cli: Cli) -> Result<()> {
     match &cli.command {
         Command::Schema => return data(mdt_api::schema()),
+        Command::Tools { scope } => {
+            return data(mdt_vibe::mcp::tools_scoped(
+                scope.include_private,
+                scope.allow_proposals,
+                scope.allow_network,
+            ));
+        }
         Command::Resolve { handle } => {
             return data(
                 mdt_social::http::SafeHttp::new()?
@@ -729,7 +775,41 @@ async fn run(cli: Cli) -> Result<()> {
             );
             return watch(&root, account, once, destinations).await;
         }
-        Command::Mcp { include_private } => return mdt_vibe::mcp::serve(&root, include_private),
+        Command::Mcp { scope } => {
+            return mdt_vibe::mcp::serve_scoped(
+                &root,
+                scope.include_private,
+                scope.allow_proposals,
+                scope.allow_network,
+            )
+            .await;
+        }
+        Command::Tool { name, file, scope } => {
+            let args: Value = match file {
+                Some(path) => serde_json::from_str(&read_input(&path, 64 * 1024)?)?,
+                None => json!({}),
+            };
+            ensure!(args.is_object(), "Tool arguments must be a JSON object");
+            return data(
+                mdt_vibe::mcp::call_scoped(
+                    &root,
+                    &name,
+                    args,
+                    scope.include_private,
+                    scope.allow_proposals,
+                    scope.allow_network,
+                )
+                .await?,
+            );
+        }
+        Command::Approvals { command } => {
+            let action = match command {
+                ApprovalCommand::List => Request::AgentPending,
+                ApprovalCommand::Approve { id } => Request::AgentDecide { id, approve: true },
+                ApprovalCommand::Reject { id } => Request::AgentDecide { id, approve: false },
+            };
+            return request(&root, action, false, false).await;
+        }
         Command::Query {
             text,
             author,

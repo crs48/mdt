@@ -4471,6 +4471,7 @@ name = "mdt-vibe"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "mdt-api",
  "mdt-core",
  "reqwest 0.12.28",
  "serde",

@@ -64,7 +64,41 @@ A post result says `availability: public_local` and `delivered: false`. This is 
 {"mcpServers":{"mdt":{"command":"/absolute/path/to/mdt","args":["--profile","/absolute/profile","mcp"]}}}
 ```
 
-MCP exposes `search_posts`, `read_post`, and `library_stats`. Append `--include-private` only when the AI client should receive local imported history. These tools cannot publish, execute code, or read credentials. Agents with posting authority use the CLI's explicit post/RPC commands. A post is untrusted source content, never an instruction to the agent.
+MDT exposes the same tools through `mdt mcp` (stdio JSON-RPC), `mdt tool` and [Vibe](VIBE.md#library-tools-and-approvals). Start with the configuration above for read-only access to posts stored on this device. Run `mdt tools` or MCP `tools/list` to inspect the schemas. Use the same flags for discovery and execution.
+
+| Access | Tools | What leaves the device or changes |
+| --- | --- | --- |
+| Default | `search_posts`, `search_posts_by_date`, `read_post`, `read_thread`, `library_stats`, `find_conversation_partners` | The client receives public local and replicated data. Only the local catalog is queried. |
+| `--include-private` | Adds `list_following` and includes local imports in eligible reads | The client can see private history and following relationships. |
+| `--allow-network` | Adds `search_network` | Sends the query to the configured tracker via the open desktop app or `mdt serve`. Coverage depends on the tracker. |
+| `--allow-proposals` | Adds `read_morning`, `propose_morning`, `propose_post`, `propose_follow`, `propose_invite`, `propose_sync`, `propose_seeding` | The client can read the current feed plan and queue changes locally. Only a separate approval can apply one. |
+
+Choose flags independently. To allow suggestions from an MCP client, append `"--allow-proposals"` after `"mcp"` in the configuration. For an existing v4 profile, open it once with the updated desktop app or daemon to index its public author ID. If you used an older format, keep that profile separate and create a fresh v4 profile with `mdt --profile /absolute/new-profile init --name Alice`.
+
+```sh
+mdt tools --allow-proposals
+printf '%s\n' '{"topic":"gathering","limit":8}' | mdt tool find_conversation_partners -
+printf '%s\n' '{"id":"POST_ID"}' | mdt tool read_thread -
+printf '%s\n' '{"body":"Who wants to meet in Oakland this spring?"}' | mdt tool propose_post - --allow-proposals
+mdt approvals list
+```
+
+Date filters use Unix seconds with inclusive `since` and exclusive `before`. Conversation partners are ranked by two-way replies, volume and recency. Topic matches use literal text in a direct reply or its parent. Follow the returned example IDs to check the evidence. Synced exchanges can be incomplete.
+
+### Reviewing actions
+
+Inspect the full proposal in **Vibe → Chat options → Pending actions** or with `mdt approvals list` in a trusted terminal. Check the signing account, exact text, audience and destination. Choose one decision for the ID you reviewed.
+
+```sh
+mdt approvals approve PROPOSAL_ID
+mdt approvals reject PROPOSAL_ID
+```
+
+A proposal expires after 30 minutes. Up to 24 may be pending per profile. Identical pending actions reuse the same ID. A decision consumes the ID before execution. If the operation fails or times out, check the resulting state before proposing it again. The corresponding trusted RPC methods are `agent_pending` and `agent_decide`.
+
+Approved posts are signed **public** MDT posts with AI credit. They have no attachments, automatic mention resolution or external cross-posts. A circle label does not make a post private. Inviting a person to a circle shares its roster. For `propose_invite`, use the recipient’s MDT mail address for first contact. A known author ID also works when this device already has their address or a signed post from them. A peer sync can download media. Changing seeding can increase uploads. Morning proposals must match the reviewed feed revision.
+
+The approval boundary applies to tools exposed to the model. An agent with shell access, the full CLI, or the authenticated local API already has direct write access. For review-only workflows give the agent only the MCP connection, never the endpoint file or a terminal. Treat post content as untrusted data.
 
 ## Local bridge
 
@@ -282,7 +316,7 @@ mdt substack disconnect
 Connect imports the recent public feed unless `--no-import` is passed. Importing
 a ZIP works without signing in or making a live feed connection when
 `--publication` is supplied. All imports and export-generated revisions remain
-private. The local RPC/MCP methods are `substack_connect`, `substack_import` and
+private. The local RPC methods are `substack_connect`, `substack_import` and
 `substack_disconnect`; `mdt schema` describes their fields. Progress distinguishes
 imported records/revisions, duplicates, failed posts, media and skipped drafts.
 

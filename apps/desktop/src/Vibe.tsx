@@ -1,3 +1,8 @@
+import {
+  LibraryPermissions,
+  PendingActions,
+  useAgentActions,
+} from "./AgentActions";
 import { ModelPicker } from "./ModelPicker";
 import { Alert } from "./components/shadcn";
 import {
@@ -41,6 +46,7 @@ import {
   Archive,
   ArchiveRestore,
   History,
+  Inbox,
   Search,
   Plus,
   ArrowUp,
@@ -76,6 +82,7 @@ import {
   chat,
   extractView,
   type Config,
+  type LibraryAccess,
   type Conversation,
   type Message,
   type Attribution,
@@ -109,6 +116,7 @@ import {
 import "./dock.css";
 
 type Crumb = {
+  access?: LibraryAccess;
   count?: number;
   thread?: Post[];
   kind: "thread" | "page" | "post" | "rules" | "library";
@@ -269,8 +277,9 @@ export default function Vibe({
   const [focus, setFocus] = useState(""),
     [hover, setHover] = useState("");
   const [mode, show] = useState<
-    "chat" | "history" | "view" | "settings" | "rename" | "delete"
+    "chat" | "history" | "view" | "settings" | "rename" | "delete" | "actions"
   >("chat");
+  const actions = useAgentActions(focus, mode === "actions", feedback.refresh);
   const [menu, setMenu] = useState(false),
     [rename, nameInput] = useState("");
   const [error, setError] = useState(""),
@@ -694,8 +703,8 @@ export default function Vibe({
     ];
   }
 
-  // Only a person submitting a message can run these actions. Model output
-  // can propose text, never invoke a privileged action or supply its payload.
+  // Only a person submitting a message can run these editor and feedback
+  // actions. Agent proposals go through a separate, explicit review.
   async function send(t: Session, suggestion?: string) {
     const q = (suggestion ?? t.prompt).trim();
     if (
@@ -1284,7 +1293,7 @@ export default function Vibe({
         (code) => {
           if (!job.signal.aborted) patch(id, { code });
         },
-        t.context.some((c) => c.kind === "library"),
+        t.context.find((c) => c.kind === "library")?.access,
         (credit) => {
           attribution = credit;
         },
@@ -1348,6 +1357,7 @@ export default function Vibe({
         preview(instant ? { ...original, search: instant } : original, false);
       controllers.current.delete(id);
       patch(id, { busy: false });
+      void actions.refresh();
     }
   }
   const code = current?.code || "";
@@ -1403,6 +1413,7 @@ export default function Vibe({
     }
   }
   const t = current;
+  const access = t?.context.find((c) => c.kind === "library")?.access;
 
   const provider =
     config?.provider === "local"
@@ -1443,6 +1454,8 @@ export default function Vibe({
       items.push({
         kind,
         label: kind === "rules" ? "Morning rules" : "Library access",
+        access:
+          kind === "library" ? { proposals: false, network: false } : undefined,
       });
     patch(t.id, { context: items });
   }
@@ -1509,15 +1522,17 @@ export default function Vibe({
             ) : (
               <button className="vd-name" onClick={() => show("chat")}>
                 <ArrowLeft />
-                {mode === "history"
-                  ? "Chat history"
-                  : mode === "view"
-                    ? "HTML view"
-                    : mode === "settings"
-                      ? "Connections & data"
-                      : mode === "rename"
-                        ? "Rename chat"
-                        : "Delete chat"}
+                {mode === "actions"
+                  ? "Pending actions"
+                  : mode === "history"
+                    ? "Chat history"
+                    : mode === "view"
+                      ? "HTML view"
+                      : mode === "settings"
+                        ? "Connections & data"
+                        : mode === "rename"
+                          ? "Rename chat"
+                          : "Delete chat"}
               </button>
             )}
             {mode !== "history" &&
@@ -1623,6 +1638,14 @@ export default function Vibe({
               <button
                 onClick={() => {
                   setMenu(false);
+                  show("actions");
+                }}
+              >
+                <Inbox /> Pending actions
+              </button>
+              <button
+                onClick={() => {
+                  setMenu(false);
                   if (!t.report) void send(t, "Give feedback");
                 }}
               >
@@ -1639,7 +1662,9 @@ export default function Vibe({
               </button>
             </div>
           )}
-          {mode === "history" ? (
+          {mode === "actions" ? (
+            <PendingActions {...actions} />
+          ) : mode === "history" ? (
             <HistoryPanel
               sessions={sessions}
               onSelect={select}
@@ -1709,8 +1734,9 @@ export default function Vibe({
                       Uses your installed{" "}
                       {config.provider === "codex" ? "Codex" : "Claude Code"}{" "}
                       CLI and its sign-in. Your chat and attached context go to
-                      its configured provider. Native tools are disabled for
-                      this chat.
+                      its configured provider. Attach the library to let the
+                      model use MDT tools. Shell access and other plugins stay
+                      off.
                     </p>
                     <Field>
                       <FieldLabel>CLI executable</FieldLabel>
@@ -1731,8 +1757,7 @@ export default function Vibe({
                 <Field>
                   <FieldLabel>Posts available to AI and views</FieldLabel>
                   <p className="small">
-                    Scope applies to library access and HTML previews. Changing
-                    it clears attached context.
+                    Including local imports also lets AI list followed authors with public posts. Changing this setting clears attached context and updates HTML previews.
                   </p>
                   <SegmentedControl
                     aria-label="Data access"
@@ -1761,7 +1786,17 @@ export default function Vibe({
                       aria-label="Data tools"
                       value={config.tools ? "on" : "off"}
                       onValueChange={(value) => {
-                        if (!busy) configure({ tools: value === "on" });
+                        if (busy) return;
+                        configure({ tools: value === "on" });
+                        if (value === "off")
+                          setSessions((list) =>
+                            list.map((t) => ({
+                              ...t,
+                              context: t.context.filter(
+                                (c) => c.kind !== "library",
+                              ),
+                            })),
+                          );
                       }}
                     >
                       <SegmentedControlItem value="on">
@@ -1917,6 +1952,25 @@ export default function Vibe({
                   </>
                 )}
               </Attachments>
+              {!t.report && access && (
+                <LibraryPermissions
+                  access={access}
+                  disabled={t.busy}
+                  change={(next) =>
+                    patch(t.id, {
+                      context: t.context.map((c) =>
+                        c.kind === "library" ? { ...c, access: next } : c,
+                      ),
+                    })
+                  }
+                />
+              )}
+              {!!actions.items.length && (
+                <button className="vd-restore" onClick={() => show("actions")}>
+                  <Inbox /> Review {actions.items.length} pending{" "}
+                  {actions.items.length === 1 ? "action" : "actions"}
+                </button>
+              )}
               <ChatConversation
                 key={t.id}
                 follow={follow}

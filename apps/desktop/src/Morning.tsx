@@ -54,14 +54,16 @@ type Comparison = {
 export function explain(entry: Entry) {
   return [
     entry.score + " points",
-    ...entry.reasons,
+    ...entry.reasons.map((reason) =>
+      reason.replace(/^reciprocal /, "You’ve exchanged replies "),
+    ),
     "Newest first on ties",
   ].join(" · ");
 }
 
 export function feedPrompt(recipe: Recipe) {
   return `Modify Morning. Its current JSON-compatible EDN plan is ${recipe.plan}.
-Only for supported edits, return one complete replacement vector in a fenced mdt-feed block, then briefly explain changes. Shape: [1,"following",window,steps]. Window 1–1000. Up to 16 ["boost",signal,integer] steps (-100 to 100); signal is "reply" or a lowercase, fully qualified MDT tag like "crs.land/o/music" without #. Optional ["per-author",n], then mandatory ["take",n]. Limits 1–100 per group. Score starts at zero, newest first on ties. For questions and unsupported requests, answer in plain language without a feed block. Never invent operations. Do not generate HTML.`;
+Only for supported edits, return one complete replacement vector in a fenced mdt-feed block, then briefly explain changes. Shape: [1,"following",window,steps]. Window 1–1000. Up to 16 ["boost",signal,integer] steps (-100 to 100); signal is "reply", "reciprocal" (any post by someone you have exchanged public replies with in both directions), or a lowercase, fully qualified MDT tag like "crs.land/o/music" without #. Optional ["per-author",n], then mandatory ["take",n]. Limits 1–100 per group. Score starts at zero, newest first on ties. For questions and unsupported requests, answer in plain language without a feed block. Never invent operations. Do not generate HTML.`;
 }
 
 export function pretty(value: string) {
@@ -149,7 +151,11 @@ function summary(p: Plan) {
     .sort((a, b) => b[2] - a[2])
     .map(
       ([, signal, n]) =>
-        (signal === "reply" ? "Replies" : "#" + signal) +
+        (signal === "reply"
+          ? "Replies"
+          : signal === "reciprocal"
+            ? "People you’ve exchanged replies with"
+            : "#" + signal) +
         " (" +
         signed(n) +
         ")",
@@ -237,16 +243,29 @@ function Rules({ plan, edit }: { plan: Plan; edit: (s: string) => void }) {
       <div className="mf-section">
         Ranking <span>Higher scores appear first</span>
       </div>
+      <datalist id="morning-signals">
+        <option value="reply">Replies</option>
+        <option value="reciprocal">
+          People you’ve exchanged public replies with
+        </option>
+      </datalist>
       {steps.map(
         (r, i) =>
           r[0] === "boost" && (
             <div className="mf-line" key={i}>
-              {r[1] === "reply" ? <CornerDownRight /> : <Hash />}
+              {r[1] === "reply" ? (
+                <CornerDownRight />
+              ) : r[1] === "reciprocal" ? (
+                <Users />
+              ) : (
+                <Hash />
+              )}
               <input
                 className="mf-signal"
                 aria-label={"Signal " + (i + 1)}
                 placeholder="name.land/o/tag"
-                title="Enter reply or a fully qualified tag"
+                list="morning-signals"
+                title="Enter reply, reciprocal or a fully qualified tag"
                 value={r[1]}
                 onChange={(e) =>
                   change(() => (r[1] = e.target.value.replace(/^#/, "")))
@@ -444,7 +463,11 @@ function Preview({ result, dirty }: { result: Comparison; dirty: boolean }) {
                         .map((reason) =>
                           reason
                             .replace(/ ([+-]\d+)$/, "")
-                            .replace(/^reply$/, "Reply"),
+                            .replace(/^reply$/, "Reply")
+                            .replace(
+                              /^reciprocal$/,
+                              "You’ve exchanged replies",
+                            ),
                         )
                         .join(" · ") || "Newest first"}
                 </small>
@@ -768,6 +791,7 @@ export function MorningEditor({
                     </p>
                     {provider &&
                       [
+                        "Prioritize people I’ve exchanged replies with",
                         "Show fewer replies",
                         "Limit each author to one post per group",
                         "How does scoring work?",

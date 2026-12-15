@@ -6,7 +6,7 @@ mod communities;
 mod files;
 mod media_privacy;
 mod notes;
-use mdt_core::catalog::{Catalog, Query};
+use mdt_core::catalog::Catalog;
 use mdt_core::{
     Attachment, FeedCursor, FeedPage, Store,
     store::{Contact, Delivery},
@@ -876,11 +876,11 @@ async fn vibe_excerpts(
         let catalog = Catalog::open(&root)?;
         let mut excerpts = HashMap::new();
         for id in ids {
-            if let Some(post) = catalog.document(&id, private)? {
+            if let Some(post) = catalog.read(&id, private)? {
                 excerpts.insert(
                     id,
                     serde_json::json!({
-                        "author": post.metadata.name.chars().take(80).collect::<String>(),
+                        "author": post.name.chars().take(80).collect::<String>(),
                         "text": post.body.chars().take(3500).collect::<String>(),
                     }),
                 );
@@ -892,14 +892,49 @@ async fn vibe_excerpts(
 }
 
 #[tauri::command]
+fn vibe_tools(
+    state: State<'_, AppState>,
+    proposals: bool,
+    network: bool,
+) -> CommandResult<serde_json::Value> {
+    let private = state.vibe.includes_private().map_err(|e| e.to_string())?;
+    Ok(mdt_vibe::mcp::tools_scoped(private, proposals, network)["tools"].take())
+}
+#[tauri::command]
 async fn vibe_tool(
     state: State<'_, AppState>,
     name: String,
     args: serde_json::Value,
+    proposals: bool,
+    network: bool,
 ) -> CommandResult<serde_json::Value> {
-    let root = state.store.root().to_path_buf();
     let private = state.vibe.includes_private().map_err(|e| e.to_string())?;
-    blocking(move || mdt_vibe::mcp::call(&Catalog::open(&root)?, &name, args, private)).await
+    mdt_vibe::mcp::call_scoped(state.store.root(), &name, args, private, proposals, network)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+// These commands are only reachable by the trusted application window.
+// They never appear in the model tool list or the sandboxed HTML preview.
+#[tauri::command]
+async fn agent_pending(state: State<'_, AppState>) -> CommandResult<serde_json::Value> {
+    state
+        .agent
+        .call(mdt_api::Request::AgentPending)
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn agent_decide(
+    state: State<'_, AppState>,
+    id: String,
+    approve: bool,
+) -> CommandResult<serde_json::Value> {
+    state
+        .agent
+        .call(mdt_api::Request::AgentDecide { id, approve })
+        .await
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn morning_chat(
@@ -958,6 +993,8 @@ async fn vibe_feedback(
 async fn vibe_cli_chat(
     progress: tauri::ipc::Channel<String>,
     library: Option<bool>,
+    proposals: Option<bool>,
+    network: Option<bool>,
     state: State<'_, AppState>,
     id: String,
     messages: Vec<Message>,
@@ -971,15 +1008,18 @@ async fn vibe_cli_chat(
             .await
             .map_err(|e| e.to_string());
     }
-    let root = state.store.root().to_path_buf();
-    let private = state.vibe.includes_private().map_err(|e| e.to_string())?;
     let _ = progress.send("library".into());
-    let context=blocking(move ||{let catalog=Catalog::open(&root)?;Ok(serde_json::json!({"scope":"Recent posts stored on this device; not the entire network","stats":catalog.stats(private)?,"recent":catalog.search(Query::default(),private)?}))}).await?;
     state
         .vibe
-        .cli_chat(&id, messages, context, |step| {
-            let _ = progress.send(step.into());
-        })
+        .library_chat(
+            &id,
+            messages,
+            proposals.unwrap_or(false),
+            network.unwrap_or(false),
+            |step| {
+                let _ = progress.send(step.into());
+            },
+        )
         .await
         .map_err(|e| e.to_string())
 }
@@ -1201,7 +1241,10 @@ pub fn run() {
                     vibe_request,
                     vibe_cancel,
                     vibe_excerpts,
+                    vibe_tools,
                     vibe_tool,
+                    agent_pending,
+                    agent_decide,
                     morning_chat,
                     vibe_cli_chat,
                     vibe_feedback,
