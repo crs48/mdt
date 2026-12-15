@@ -1,0 +1,15 @@
+# Fresh, independent community. Set MDT_COMMUNITY to select the slug.
+# For a timestamp-only node use MDT_WITNESS_ONLY=true.
+content = true
+media = false
+database_jobs = 4
+uploads = 1
+
+[limits]
+writes_per_minute = 60
+
+[witness]
+community = "garden"
+description = "Public posts explicitly submitted to this community."
+interval_secs = 60
+max_entries = 100000

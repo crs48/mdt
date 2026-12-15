@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub data: PathBuf,
+    /// Keep pre-hybrid public links readable on upgraded single-writer trackers.
+    pub preserve_classic: bool,
     pub host: std::net::IpAddr,
     pub port: u16,
     pub web: PathBuf,
@@ -23,6 +25,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             data: ".local/tracker".into(),
+            preserve_classic: false,
             host: "127.0.0.1".parse().unwrap(),
             port: 8787,
             web: "dist-web".into(),
@@ -68,8 +71,40 @@ impl Config {
         if let Ok(value) = std::env::var("MDT_WRITES_PER_MINUTE") {
             config.limits.writes_per_minute = value.parse()?;
         }
+        if let Ok(slug) = std::env::var("MDT_COMMUNITY") {
+            let scope = config.witness.get_or_insert_with(WitnessConfig::default);
+            scope.community = slug;
+            if let Ok(description) = std::env::var("MDT_COMMUNITY_DESCRIPTION") {
+                scope.description = description;
+            }
+            if let Ok(tag) = std::env::var("MDT_COMMUNITY_TAG") {
+                scope.required_tag = (!tag.is_empty()).then_some(tag);
+            }
+            if let Ok(ids) = std::env::var("MDT_COMMUNITY_AUTHORS") {
+                scope.authors = ids
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
+            if let Ok(only) = std::env::var("MDT_WITNESS_ONLY") {
+                scope.only = only.parse()?;
+                if scope.only {
+                    config.content = false;
+                    config.media = false;
+                }
+            }
+        }
         config.validate()?;
         Ok(config)
+    }
+    pub fn archive_path(&self) -> PathBuf {
+        self.data.join(if self.preserve_classic {
+            "archive-v4"
+        } else {
+            "archive"
+        })
     }
     pub fn at(root: &Path) -> Self {
         Self {

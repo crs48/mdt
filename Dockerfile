@@ -21,6 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=rust /src/target/release/mdt-tracker /usr/local/bin/mdt-tracker
 COPY --from=web /src/dist-web /app/web
 COPY deploy/certs/rds-global-bundle.pem /app/rds-global-bundle.pem
+COPY deploy/railway/*.toml /app/config/
 COPY scripts/tracker-entrypoint.sh /usr/local/bin/tracker-entrypoint
 ENV HOST=0.0.0.0 PORT=8787 MDT_TRACKER_DATA=/data/mdt MDT_WEB_DIR=/app/web
 EXPOSE 8787

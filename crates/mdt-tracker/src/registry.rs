@@ -382,14 +382,38 @@ impl Registry {
         tx.commit()?;
         Ok(())
     }
+    /// An upgraded public viewer may still request an existing classic link.
+    /// Keep these bytes out of typed v4 documents, feeds, and witness proofs.
+    #[cfg(feature = "server")]
+    pub(crate) fn public_value(&self, id: &str) -> Result<serde_json::Value> {
+        let value: serde_json::Value = serde_json::from_str(&self.public_json(id)?)?;
+        ensure!(value["id"] == id, "Cached ID mismatch");
+        ensure!(
+            matches!(
+                value["metadata"]["format"].as_str(),
+                Some(
+                    "mdt.post.v1"
+                        | "mdt.post.v2"
+                        | "mdt.withdrawal.v1"
+                        | "mdt.post.v4"
+                        | "mdt.withdrawal.v3"
+                )
+            ),
+            "Unsupported cached post"
+        );
+        Ok(value)
+    }
     pub fn document(&self, id: &str) -> Result<mdt_core::Document> {
+        Ok(serde_json::from_str(&self.public_json(id)?)?)
+    }
+    fn public_json(&self, id: &str) -> Result<String> {
         ensure!(valid_id(id), "Invalid post ID");
         let raw: String = self
             .db()?
             .query_row("SELECT data FROM documents d WHERE id=? AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id)", [id], |r| r.get(0))
             .optional()?
             .context("Post not found")?;
-        Ok(serde_json::from_str(&raw)?)
+        Ok(raw)
     }
     pub fn search(&self, query: mdt_core::catalog::Query) -> Result<crate::protocol::SearchPage> {
         ensure!(query.text.len() <= 512, "Search is limited to 512 bytes");
@@ -413,6 +437,7 @@ impl Registry {
         };
         let sql = format!(
             "SELECT d.data FROM documents d WHERE (d.created,d.id)<(?1,?2) AND (?3 IS NULL OR d.author=?3) AND {predicate}
+            AND json_extract(d.data,'$.metadata.format')='mdt.post.v4'
             AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=d.id AND n.status='verified')
             AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id)
             AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=d.id AND n.status='verified')

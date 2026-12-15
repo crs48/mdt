@@ -25,7 +25,7 @@ async fn main() -> anyhow::Result<()> {
         );
         return Ok(());
     }
-    let archive = Archive::from_env(&config.data.join("archive"))?;
+    let archive = Archive::from_env(&config.archive_path())?;
     let settings = config.clone();
     let state = tokio::task::spawn_blocking(move || {
         Server::configured(

@@ -28,6 +28,7 @@ pub struct Server {
     _directory_lock: std::fs::File,
     pub registry: Backend,
     pub archive: Archive,
+    classic: Option<Archive>,
     pub config: Config,
     pub draining: std::sync::atomic::AtomicBool,
     requests: std::sync::atomic::AtomicU64,
@@ -70,6 +71,19 @@ impl Server {
         directory_lock
             .try_lock()
             .context("Tracker data directory is already in use")?;
+        let classic = if config.preserve_classic {
+            ensure!(
+                database_url.is_none() && !archive.is_remote(),
+                "Classic links require local storage"
+            );
+            ensure!(
+                config.data.join("tracker.sqlite").is_file(),
+                "Classic tracker index is missing. Verify the persistent mount."
+            );
+            Some(Archive::local(&config.data.join("archive"))?)
+        } else {
+            None
+        };
         let witness = config
             .witness
             .as_ref()
@@ -77,6 +91,7 @@ impl Server {
             .transpose()?;
         Ok(Arc::new(Self {
             witness,
+            classic,
             _directory_lock: directory_lock,
             registry: Backend::open(&config, database_url)?,
             http: mdt_social::http::SafeHttp::new()?,
@@ -491,16 +506,23 @@ async fn cache_post(
         .await??;
     Ok(Json(json!({"stored":true,"id":id})))
 }
-async fn read_post(
-    State(state): State<Arc<Server>>,
-    Path(id): Path<String>,
-) -> Result<mdt_core::Document> {
+async fn read_post(State(state): State<Arc<Server>>, Path(id): Path<String>) -> Result<Value> {
     state
         .config
         .content
         .then_some(())
         .context("Content custody is disabled")?;
-    Ok(Json(state.database(move |db| db.document(&id)).await?))
+    let classic = state.classic.is_some();
+    Ok(Json(
+        state
+            .database(move |db| {
+                if classic && let Backend::Sqlite(registry) = db {
+                    return registry.public_value(&id);
+                }
+                Ok(serde_json::to_value(db.document(&id)?)?)
+            })
+            .await?,
+    ))
 }
 
 async fn upload_media(
@@ -581,7 +603,13 @@ async fn read_media(
         .try_acquire_owned()
         .context("Tracker media is busy")?;
     let body = if state.archive.is_remote() || !state.blobs.available(&attachment) {
-        let bytes = state.archive.media(&attachment).await?;
+        let bytes = match state.archive.media(&attachment).await {
+            Ok(bytes) => bytes,
+            Err(error) => match &state.classic {
+                Some(classic) => classic.media(&attachment).await?,
+                None => return Err(error.into()),
+            },
+        };
         // Recheck shared suppression after potentially slow object-store access.
         let hash = hash.clone();
         state.database(move |db| db.media(&hash)).await?;
