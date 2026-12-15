@@ -66,6 +66,52 @@ Search supports `from:mira`, `via:bluesky`, `has:link`, `has:media` and
 loaded posts in the current feed. Bookmarks stay on this device per identity.
 Escape restores the filters and reading position from before search.
 
+## Profiles
+
+Select a byline, an author mark or a person in **People** to open their
+profile. **Overview** brings together their showcase, featured answers
+and recent writing. **Posts** also includes replies. Open a question to
+read the discussion or add your answer.
+
+On your own page, choose **Edit profile** to pick a landscape, introduce
+yourself, share what you're doing now and add a website and up to eight
+interests. Choose up to three of your public posts for the showcase.
+Give each a short introduction and arrange them in reading order.
+**Publish profile** signs a public update. Earlier versions can remain
+available to readers.
+
+Your follows stay private by default. You can review and share a snapshot
+of the accounts you follow. To update that list, publish a new snapshot.
+**Followers** includes people whose shared lists have synced here.
+**Mutuals** shows accounts you both follow on another person's page and
+people who follow you back on your own page.
+
+Open **Compare** on someone else's page to see shared interests, interests
+unique to each person and answers to the same questions. Filter choice
+answers by agreement or difference. Written answers appear side by side
+so you can decide how they relate. **Answer this too** takes you to a
+question the other person has answered.
+
+### Private interests
+
+On your profile, open **Interests** to see what comes up in your own writing
+and what you engage with. Expand a topic to inspect its sources, compare the
+last two 30-day periods, rename it or hide it from recommendations. Restore
+hidden topics under **Hidden**. Choose **Review on profile** to put selected
+names in a draft. Only **Publish profile** shares them.
+
+Reading history starts off. When enabled, a conversation or reading pane
+must stay in focus for five seconds to count. Scrolling through the feed
+doesn't qualify. **Clear reads** forgets those visits and leaves tracking on.
+Turning tracking off also clears the saved reads.
+
+**Compare** shows related declared interests separately from exact matches.
+**Posts for you** ranks the other person's public writing using your public
+and private topics. In Explore and Morning, open **Interest picks** to try
+the same ranking on the first 128 loaded posts. Choose one topic or use all
+of them. This optional view leaves the feed order and saved recipe intact.
+See [interest files](FILES.md#interest-files) for storage and sampling details.
+
 ## Network
 
 The map and **People** list show accounts you follow and matches from discovery.

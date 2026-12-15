@@ -366,36 +366,6 @@ dialog.questions {
   margin: 2px 0 0;
   font-size: 26px;
 }
-.q-hero .q-primary {
-  margin-left: auto;
-  font-size: 13px;
-}
-.questions .q-feature {
-  width: 100%;
-  justify-content: space-between;
-  padding: 22px 10px;
-  border-radius: 0;
-  border-bottom: 1px solid var(--line);
-}
-.q-feature small {
-  font-size: 15px;
-  color: #b4b6c2;
-  margin-bottom: 6px;
-}
-.q-feature strong {
-  font-size: 19px;
-  font-weight: 550;
-}
-.q-feature p {
-  font-size: 16px;
-  color: #dedee7;
-  margin: 4px 0;
-  white-space: pre-wrap;
-}
-.q-feature svg {
-  color: var(--soft);
-  flex: none;
-}
 .questions .q-tabs {
   border-bottom: 1px solid var(--line);
   margin: 8px 0;
@@ -547,9 +517,6 @@ dialog.questions {
   .q-hero {
     gap: 10px;
   }
-  .q-hero .q-primary {
-    margin: 0;
-  }
   .q-hero .q-avatar {
     width: 42px;
     height: 42px;
@@ -625,8 +592,7 @@ dialog.questions {
   transition: opacity 0.11s;
 }
 .questions fieldset,
-.q-compare,
-.q-feature {
+.q-compare {
   animation: q-enter 0.16s cubic-bezier(0.22, 0.8, 0.23, 1);
 }
 .q-fill {
@@ -873,8 +839,7 @@ dialog.questions {
 .q-pair > div,
 .q-heading h3,
 .q-hero > div,
-.q-submit,
-.questions .q-feature div {
+.q-submit {
   min-width: 0;
 }
 @media (max-width: 500px) {
@@ -894,9 +859,6 @@ dialog.questions {
   }
   .questions .q-hero > div {
     flex: 1;
-  }
-  .q-hero .q-primary {
-    min-width: 100%;
   }
 }
 

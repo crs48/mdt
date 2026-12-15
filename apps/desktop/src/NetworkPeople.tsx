@@ -10,6 +10,7 @@ import {
   Clock3,
   FileText,
   Search,
+  UserRound,
   UserCheck,
   UserPlus,
   X,
@@ -307,12 +308,14 @@ export function NetworkPeople({
 
 export function PersonDetails({
   person: p,
+  profile,
   refresh,
   posts,
   connect,
   discover,
 }: {
   person: Person;
+  profile: () => void;
   refresh: () => Promise<void>;
   posts: () => void;
   connect: () => void;
@@ -424,9 +427,12 @@ export function PersonDetails({
           {following ? <UserCheck /> : <UserPlus />}
           {following ? (confirm ? "Confirm unfollow" : "Unfollow") : "Follow"}
         </Button>
-        <Button variant="primary" onClick={posts}>
+        <Button onClick={posts}>
           <FileText />
           View posts
+        </Button>
+        <Button variant="primary" onClick={profile}>
+          <UserRound /> View profile
         </Button>
       </footer>
     </div>

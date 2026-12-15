@@ -1,0 +1,84 @@
+.interest-picks {
+  padding: 0 clamp(14px, 3vw, 24px);
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.interest-picks header,
+.interest-picks .picks-filter,
+.interest-picks header > *,
+.interest-picks-author {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.interest-picks header,
+.interest-picks .picks-filter {
+  justify-content: space-between;
+  min-height: 38px;
+  flex-wrap: wrap;
+}
+.interest-picks header button {
+  min-height: 36px;
+}
+.interest-picks button:hover,
+.interest-picks [aria-expanded="true"] {
+  color: var(--foreground);
+}
+.interest-picks [aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.interest-picks p,
+.interest-picks .picks-filter {
+  padding-bottom: 12px;
+}
+.interest-picks select {
+  max-width: 100%;
+  padding: 4px 6px;
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+}
+.interest-picks .picks-row {
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(96px, 25%) 1fr;
+  gap: 12px;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+  align-items: start;
+}
+.interest-picks .picks-row button {
+  text-align: left;
+  min-width: 0;
+}
+.interest-picks-author .avatar {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.interest-picks .picks-open span {
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.interest-picks .picks-open:hover span,
+.interest-picks .picks-open small {
+  color: var(--ring);
+}
+.interest-picks .picks-open small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .interest-picks .picks-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}

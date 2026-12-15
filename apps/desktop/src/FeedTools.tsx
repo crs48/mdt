@@ -286,7 +286,16 @@ export function Conversation({
           >
             <Seal id={p.metadata.author} />
             <div>
-              <strong>{p.metadata.name}</strong>
+              <button
+                className="byline"
+                data-tip="View profile"
+                disabled={!!draft}
+                onClick={() =>
+                  tools.profile(p.metadata.author, p.metadata.name)
+                }
+              >
+                <strong>{p.metadata.name}</strong>
+              </button>
               <AiBadge ai={p.metadata.ai} feedback={p.metadata.feedback} />
               <time>{timeLabel(p.metadata.created_at)}</time>
               {chain.length > 1 && i < chain.length && (

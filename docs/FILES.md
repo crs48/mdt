@@ -105,7 +105,9 @@ A signature proves the signing key and exact content. Imported source fields rem
 | Context, explanation, readable fallback | Markdown body, up to 256 KiB | Ordinary readers can follow the conversation. |
 | Prompt, scope, choice IDs, labels, selections and report counts | Signed TOML, up to 64 KiB | Clients can validate, compare and count without interpreting prose. |
 | Survey dataset, original chart, custom HTML view | File under `media/` referenced by hash | Peers can verify the post before downloading large assets. |
-| Current tally, profile, comparison | Rebuildable local index | A new answer changes no one else's file. A signed report can share a snapshot. |
+| Public profile and declared interests | Signed profile post and revisions | The author controls which details they publish. |
+| Inferred interests and corrections | Private JSON files | You can inspect the evidence and edit or hide a suggestion locally. |
+| Current tally, comparison and learned topic vectors | Rebuildable local index | A new answer changes no one else's file. A signed report can share a snapshot. |
 
 ```mermaid
 flowchart LR
@@ -180,6 +182,7 @@ PROFILE/
 │   ├── media/...
 │   └── .ready
 ├── .mdt/
+│   ├── private/interests/         # Editable local topics, optional reads and disposable vectors
 │   ├── private/imports/...        # Legacy import locations, still readable
 │   ├── private/witnesses/receipts.sqlite  # Retained receipts and signed checkpoints
 │   ├── private/state/contacts/    # Private versioned contact records
@@ -269,6 +272,46 @@ flowchart LR
     Private[Private publication records] --> SQLite
     SQLite --> Feed[Current heads and history]
 ```
+
+## Interest files
+
+The desktop app recomputes suggestions when you open **Interests**, **Compare**
+or **Interest picks**. Your declared interests are in your signed
+[public profile](PROTOCOL.md#public-profiles). Everything below is local to
+one identity in `.mdt/private/interests/`. Treat these files and their
+backups as private. They are plaintext and never enter the public log.
+
+| File | Contents |
+| --- | --- |
+| `expressed.json` | Topics from your public writing, replies, questions and answers |
+| `engaged.json` | Topics from posts you liked, saved, reposted, replied to or opted to record as read |
+| `reads.json` | Consent and up to 128 distinct post roots with last read times |
+| `vectors.json` | Disposable 128-dimensional word vectors learned from the local sample and a cache fingerprint |
+
+Back up both topic files to retain corrections. With MDT closed, you can
+edit `label` and `hidden` in a topic, leaving `key` and `original` intact.
+Names use up to 32 characters without commas. Set the label back to its
+original value and hidden to false to reset a suggestion. Inactive edits
+survive when sources leave the sample. A refresh replaces computed fields
+and rebuilds the vector index. A malformed editable file stops the update
+so you can repair it. **Copy JSON** copies a portable snapshot including
+hidden labels, source IDs and dates. Review it before sharing.
+
+The model considers the latest 384 author events, with up to 128 authored
+posts, 128 signed actions, 96 local bookmarks and 128 recorded reads, within
+a 4 MiB sample. The analysis uses current verified public documents available
+here. It excludes circles, private imports, profile records, feedback,
+withdrawals and blocked authors. Clearing or disabling reading history
+removes read records and refreshes suggestions. An independent like or
+bookmark can still contribute. Undated bookmarks have a timestamp of zero
+and do not contribute to either 30-day count.
+
+Each group shows up to 24 ranked terms with up to eight recent examples per
+term. The score weights recency, the type of interaction and how the term
+was found. Tags and recognized phrases count immediately. Unfamiliar words
+need at least two distinct posts. Related terms come from English aliases
+and cosine similarity between learned context vectors. Small libraries
+may have few learned matches. No model download or remote analysis is needed.
 
 ## Editable settings and migration
 

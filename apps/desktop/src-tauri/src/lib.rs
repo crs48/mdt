@@ -611,6 +611,15 @@ async fn import_history(
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
+async fn profile_connections(
+    state: State<'_, AppState>,
+    author: String,
+) -> CommandResult<mdt_core::profile_connections::ProfileConnections> {
+    let store = state.store.clone();
+    blocking(move || store.profile_connections(&author)).await
+}
+
+#[tauri::command]
 async fn contacts_status(
     state: State<'_, AppState>,
 ) -> CommandResult<mdt_social::contacts::Summary> {
@@ -710,6 +719,86 @@ async fn attach(
     })
     .await
 }
+#[tauri::command]
+async fn public_profile(
+    state: State<'_, AppState>,
+    author: String,
+    cursor: Option<FeedCursor>,
+    summary: Option<bool>,
+) -> CommandResult<mdt_core::public_profile::PublicProfile> {
+    let store = state.store.clone();
+    blocking(move || {
+        if summary.unwrap_or(false) {
+            store.profile_summary(&author)
+        } else {
+            store.public_profile(&author, cursor)
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn publish_profile(
+    state: State<'_, AppState>,
+    profile: mdt_core::public_profile::ProfileDraft,
+    previous: Option<String>,
+) -> CommandResult<mdt_core::public_profile::PublicProfile> {
+    let store = state.store.clone();
+    blocking(move || store.publish_profile(profile, previous.as_deref())).await
+}
+
+#[tauri::command]
+async fn private_interests(
+    state: State<'_, AppState>,
+    bookmarks: Vec<String>,
+    action: Option<mdt_core::interests::Action>,
+) -> CommandResult<mdt_core::interests::Report> {
+    let store = state.store.clone();
+    blocking(move || store.private_interests(&bookmarks, action)).await
+}
+
+#[tauri::command]
+async fn interest_comparison(
+    state: State<'_, AppState>,
+    author: String,
+    bookmarks: Vec<String>,
+) -> CommandResult<mdt_core::interests::Comparison> {
+    let store = state.store.clone();
+    blocking(move || store.interest_comparison(&author, &bookmarks)).await
+}
+
+#[tauri::command]
+async fn interest_picks(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    bookmarks: Vec<String>,
+    topic: Option<String>,
+) -> CommandResult<mdt_core::interests::Picks> {
+    let store = state.store.clone();
+    blocking(move || store.interest_picks(&ids, &bookmarks, topic.as_deref())).await
+}
+
+#[tauri::command]
+async fn interest_post(
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<mdt_core::Document> {
+    let store = state.store.clone();
+    blocking(move || store.interest_post(&id)).await
+}
+
+#[tauri::command]
+async fn interest_read_enabled(state: State<'_, AppState>) -> CommandResult<bool> {
+    let store = state.store.clone();
+    blocking(move || store.interest_read_enabled()).await
+}
+
+#[tauri::command]
+async fn record_interest_read(state: State<'_, AppState>, id: String) -> CommandResult<bool> {
+    let store = state.store.clone();
+    blocking(move || store.record_interest_read(&id)).await
+}
+
 #[tauri::command]
 async fn site_settings(state: State<'_, AppState>) -> CommandResult<serde_json::Value> {
     let store = state.store.clone();
@@ -1349,6 +1438,14 @@ pub fn run() {
                     deliver_post,
                     retry_delivery,
                     attach,
+                    public_profile,
+                    publish_profile,
+                    private_interests,
+                    interest_comparison,
+                    interest_picks,
+                    interest_post,
+                    interest_read_enabled,
+                    record_interest_read,
                     site_settings,
                     save_site,
                     export_post,
@@ -1370,6 +1467,7 @@ pub fn run() {
                     import_connections,
                     import_contacts,
                     contacts_status,
+                    profile_connections,
                     import_x_archive,
                     disconnect_social,
                     cancel_social,

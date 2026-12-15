@@ -4,7 +4,7 @@ mod matches;
 mod page;
 use crate::{Document, Store, poll_report::Snapshot};
 use anyhow::{Context, Result, bail, ensure};
-pub(crate) use index::initialize;
+pub(crate) use index::{initialize, refresh};
 pub use matches::QuestionMatch;
 pub use page::{Comparison, Filter, QuestionPage, QuestionQuery, Scope};
 use serde::{Deserialize, Serialize};

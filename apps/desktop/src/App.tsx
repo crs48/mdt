@@ -1,3 +1,6 @@
+import { InterestPicks } from "./InterestPicks";
+import { useInterestReading } from "./useInterestReading";
+import { ProfilePage, type ProfileLocation } from "./ProfilePage";
 import { Network } from "./Network";
 import { Questions, type Destination } from "./Questions";
 import { QuestionFormats, questionCommands, useQuestionPosts } from "./QuestionPost";
@@ -36,6 +39,7 @@ import {
 } from "./Social";
 import { motion, useReducedMotion, AnimatePresence } from "motion/react";
 import {
+  ArrowLeft,
   Bell,
   Settings,
   Copy,
@@ -188,7 +192,11 @@ export function App({
   const [inCall, setInCall] = useState("");
   const [view, setView] = useState<View>("feed");
   const [data, setData] = useState<Snapshot>();
+  const [profilePath, setProfilePath] = useState<ProfileLocation[]>([]);
+  const profileOrigin = useRef<View>("feed");
+  const currentProfile = profilePath.at(-1);
   const [live, setLive] = useState<LiveRoom>();
+  const [questionVersion, updateQuestions] = useState(0);
   const [questions, showQuestions] = useState<Destination>();
   useEffect(() => () => live?.stop(), [live]);
   const [body, setBody] = useState("");
@@ -442,6 +450,13 @@ export function App({
   const reading = split ? (inlineReader ? readerThread : target) : undefined;
   const thread =
     peek ?? (composing && parent && !inlineReader ? source : undefined);
+  useInterestReading(
+    data?.author,
+    !composing && !questions && !help && !activity && !searching &&
+      (view === "feed" || view === "profile")
+      ? (peek ?? reading)?.id
+      : undefined,
+  );
   function capture(): Place {
     return {
       view,
@@ -793,7 +808,7 @@ export function App({
       )
         return;
       if (peek) {
-        if (e.key === "j" || e.key === "k")
+        if (view === "feed" && (e.key === "j" || e.key === "k"))
           move(e.key === "j" ? 1 : -1, "peek");
         else if (e.key === "r") compose(peek.id);
         else if (e.key === "l" && peek && !e.repeat) react(peek, "like");
@@ -804,7 +819,9 @@ export function App({
         e.preventDefault();
         return;
       }
-      if (e.key === "c") compose();
+      if (view === "profile" && document.querySelector("dialog[open]")) return;
+      if (view === "profile" && e.key === "Escape") profileBack();
+      else if (e.key === "c") compose();
       else if (e.key === "v" && wide && view === "feed" && !e.repeat)
         toggleReader();
       else if (e.key === "d" && view === "feed") toggleDensity();
@@ -937,7 +954,35 @@ export function App({
       stop();
     };
   }, [desktop, setError]);
-  function navigate(next: View) {
+  function visitProfile(
+    author: string,
+    name?: string,
+    tab?: ProfileLocation["tab"],
+  ) {
+    navigate("profile", { author, name, tab });
+  }
+  function profileBack() {
+    if (profilePath.length < 2) navigate(profileOrigin.current);
+    else {
+      setProfilePath(profilePath.slice(0, -1));
+      window.scrollTo(0, 0);
+    }
+  }
+  function accountSettings() {
+    if (data) visitProfile(data.author, data.name, "Account");
+  }
+  function navigate(next: View, location?: ProfileLocation) {
+    if (next === "profile") {
+      if (view !== "profile") profileOrigin.current = view;
+      const dest = location ?? { author: data?.author ?? "" };
+      const stack = location && view === "profile" ? profilePath.slice(-19) : [];
+      setProfilePath([...stack, dest]);
+      scrollPositions.current.profile = 0;
+      if (view === "profile") {
+        setTrail([]);
+        window.scrollTo(0, 0);
+      }
+    }
     setVisit(undefined);
     if (composing) rememberSelection();
     if (next !== view) setTrail([]);
@@ -1072,9 +1117,21 @@ export function App({
     () => ({ ...social.context.media, ...data?.media }),
     [social.context.media, data?.media],
   );
-  const questionTools = useQuestionPosts(data, showQuestions, [...postIndex.values()]);
+  const questionTools = useQuestionPosts(
+    data,
+    (destination) => {
+      if (!destination.person) return showQuestions(destination);
+      visitProfile(
+        destination.person,
+        undefined,
+        destination.section === "asked" ? "Questions" : "Answers",
+      );
+    },
+    [...postIndex.values()],
+  );
   const tools: Tools = {
     questionTools,
+    profile: visitProfile,
     groupName: audienceName,
     counts: social.counts,
     saved: bookmarks,
@@ -1943,7 +2000,7 @@ export function App({
             onValid={setCrosspostValid}
             refreshKey={data}
             disabled={busy}
-            onConnect={() => navigate("profile")}
+            onConnect={accountSettings}
           />
         )}
         {composeError && (
@@ -2014,8 +2071,13 @@ export function App({
           initial={questions}
           me={data.author}
           known={questionTools.known}
+          openProfile={(id, label) => {
+            showQuestions(undefined);
+            visitProfile(id, label);
+          }}
           close={() => showQuestions(undefined)}
           refresh={() => {
+            updateQuestions(v => v + 1);
             if (!body && !attachments.length && !destinations.length && questions.ask) {
               setComposing(false);
               setReplyTo(null);
@@ -2229,13 +2291,13 @@ export function App({
         </Button>
         <Directory
           state={directory}
-          person={person}
-          tag={tag}
+          person={view === "profile" ? currentProfile?.author ?? "" : person}
+          tag={view === "profile" ? "" : tag}
           choose={(kind, id) => {
+            if (kind === "People") return visitProfile(id);
             setSavedOnly(false);
             setFollowing(false);
-            if (kind === "Tags") filter("", tag === id ? "" : id);
-            else filter(person === id ? "" : id);
+            filter("", tag === id ? "" : id);
           }}
         />
         <div className="sidebar-bottom">
@@ -2287,7 +2349,18 @@ export function App({
         <header className="page-header">
           <div>
             <h1>
-              <Icon name={view} />
+              {view === "profile" ? (
+                <Button
+                  variant="ghost"
+                  aria-label="Back"
+                  data-tip="Back|Esc"
+                  onClick={profileBack}
+                >
+                  <ArrowLeft />
+                </Button>
+              ) : (
+                <Icon name={view} />
+              )}
               {view === "clips"
                 ? "Clips"
                 : tabs.find((tab) => tab.view === view)?.label}
@@ -2812,6 +2885,17 @@ export function App({
                 </Button>
               </div>
             )}
+            {data && (explore || morning) && !searching && !showingDraft &&
+              !person && !tag && !savedOnly && !liveQuery && visible.length > 0 && (
+                <InterestPicks
+                  key={"picks-" + scope}
+                  posts={visible}
+                  bookmarks={bookmarks}
+                  visit={visitProfile}
+                  open={drillInto}
+                  manage={() => visitProfile(data.author, data.name, "Interests")}
+                />
+              )}
             {lens && visit && (draft || liveQuery || visit.working) && (
               <div className="live-strip" role="status">
                 <div>
@@ -2910,12 +2994,22 @@ export function App({
                     }}
                   >
                     <div className="post-heading">
-                      <Seal id={post.metadata.author} />
+                      <button
+                        className="profile-seal"
+                        aria-label={`View ${post.metadata.name}’s profile`}
+                        onClick={() => visitProfile(post.metadata.author, post.metadata.name)}
+                      >
+                        <Seal id={post.metadata.author} />
+                      </button>
                       <div>
                         <button
                           className="byline"
-                          data-tip="Filter by author"
-                          onClick={() => byAuthor(post.metadata.author)}
+                          data-tip={searching ? "Filter by author" : "View profile"}
+                          onClick={() =>
+                            searching
+                              ? byAuthor(post.metadata.author)
+                              : visitProfile(post.metadata.author, post.metadata.name)
+                          }
                         >
                           {post.metadata.name}
                         </button>
@@ -3144,7 +3238,8 @@ export function App({
             refresh={refresh}
             notice={setNotice}
             transfers={() => navigate("transfers")}
-            profile={() => navigate("profile")}
+            profile={accountSettings}
+            visitProfile={visitProfile}
             posts={(id) => {
               setSavedOnly(false);
               setFollowing(false);
@@ -3160,7 +3255,7 @@ export function App({
                 circles={data.circles}
                 mailAddress={data.mail_address}
                 identity={data.circle_identity}
-                onConnect={() => navigate("profile")}
+                onConnect={accountSettings}
                 refresh={refresh}
               />
             )}
@@ -3207,69 +3302,109 @@ export function App({
           </section>
         ) : null}
 
-        {view === "profile" ? (
-          <section className="panel">
-            <h2>Profile details</h2>
-            {!onboarding?.setup.provider && (
-              <Button variant="primary" onClick={onSetup}>
-                Connect an account and join MDT
+        {view === "profile" && data ? (
+          <ProfilePage
+            key={[data.author, profilePath.length, currentProfile?.author, currentProfile?.tab].join(":")}
+            location={currentProfile?.author ? currentProfile : { author: data.author }}
+            snapshot={data}
+            bookmarks={bookmarks}
+            known={people}
+            visit={visitProfile}
+            question={showQuestions}
+            post={setPeek}
+            feed={(id) => {
+              setSavedOnly(false);
+              setFollowing(false);
+              setMorning(false);
+              setExplore(false);
+              filter(id);
+              scrollPositions.current.feed = 0;
+            }}
+            refresh={refresh}
+            notice={setNotice}
+            report={setError}
+            questionVersion={questionVersion}
+            published={() => {
+              void invoke<string>("peer_ticket")
+                .then(setTicket)
+                .catch((e) =>
+                  setError("Profile saved. Peer networking unavailable. " + String(e)),
+                );
+            }}
+            website={desktop && <WebsiteSettings data={data} />}
+          >
+            <section className="panel">
+              <h2>Account settings</h2>
+              {!onboarding?.setup.provider && (
+                <Button variant="primary" onClick={onSetup}>
+                  Connect an account and join MDT
+                </Button>
+              )}
+              <Field>
+                <FieldLabel>Display name</FieldLabel>
+                <Input
+                  id="display-name"
+                  value={name}
+                  maxLength={80}
+                  onValueChange={setName}
+                />
+              </Field>
+              <Button
+                variant="primary"
+                disabled={busy || !name.trim()}
+                onClick={() =>
+                  action(async () => {
+                    await invoke("save_setting", { key: "name", value: name });
+                    await refresh();
+                    setNotice(
+                      "Name saved for future posts. Publish your profile again to update its name.",
+                    );
+                  })
+                }
+              >
+                Save name
               </Button>
-            )}
-            <Field>
-              <FieldLabel>Display name</FieldLabel>
-              <Input
-                id="display-name"
-                value={name}
-                maxLength={80}
-                onValueChange={setName}
+              <Separator />
+              <h3>Your public key</h3>
+              <p>
+                Each post carries your signature. Anyone can verify it, even
+                without MDT.
+              </p>
+              <code className="public-key">{data?.author}</code>
+              <p className="small">
+                This prototype stores your private key on this device in a
+                restricted file. Key recovery and multi-device identity are still
+                in development.
+              </p>
+              <Separator />
+              <Contacts />
+              <Separator />
+              <ConnectedPlatforms
+                onChanged={refresh}
+                onError={setError}
+                onNotice={setNotice}
               />
-            </Field>
-            <Button
-              variant="primary"
-              disabled={busy || !name.trim()}
-              onClick={() =>
-                action(async () => {
-                  await invoke("save_setting", { key: "name", value: name });
-                  await refresh();
-                  setNotice(
-                    "Profile updated. Your new name will appear on future posts.",
-                  );
-                })
-              }
-            >
-              Save profile
-            </Button>
-            <Separator />
-            {desktop && data && (
-              <>
-                <WebsiteSettings data={data} />
-                <Separator />
-              </>
-            )}
-            <h3>Your public key</h3>
-            <p>
-              Each post carries your signature. Anyone can verify it, even
-              without MDT.
-            </p>
-            <code className="public-key">{data?.author}</code>
-            <p className="small">
-              This prototype stores your private key on this device in a
-              restricted file. Key recovery and multi-device identity are still
-              in development.
-            </p>
-            <Separator />
-            <Button onClick={() => showQuestions({ person: data?.author })}>
-              My questions & featured answers
-            </Button>
-            <Contacts />
-            <Separator />
-            <ConnectedPlatforms
-              onChanged={refresh}
-              onError={setError}
-              onNotice={setNotice}
-            />
-          </section>
+            </section>
+          </ProfilePage>
         ) : null}
+        {view === "profile" && peek && (
+          <Sheet
+            title="Conversation"
+            close={closePeek}
+            back={trail.length ? backToThread : undefined}
+          >
+            <Conversation
+              key={peek.id}
+              post={peek}
+              tools={tools}
+              posts={threadPosts}
+              phrase=""
+              open={drillInto}
+              reply={compose}
+              replyWithAI={replyWithAI}
+            />
+          </Sheet>
+        )}
       </main>
       {split && (
         <aside className="reader" aria-label="Reading pane">

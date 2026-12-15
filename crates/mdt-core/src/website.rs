@@ -180,6 +180,7 @@ impl Store {
                 "[Like](mdt://post/",
                 "[Bookmark](mdt://post/",
                 "[Repost](mdt://post/",
+                crate::public_profile::PREFIX,
             ]
             .iter()
             .any(|s| cached.body.starts_with(s))
