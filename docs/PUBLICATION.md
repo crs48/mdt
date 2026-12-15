@@ -44,3 +44,28 @@ serving decisions. An independent active public reference can still make
 the same previously published bytes available. See [withdrawals](WITHDRAWALS.md).
 For a public mirror use the default collection export. An archive that
 includes local imports can contain unpublished material.
+
+### Choosing which bytes to publish
+
+In the native composer, choose **Attach** for each new selection. **Keep
+originals** includes the filename and all embedded information. **Remove
+common metadata** creates renamed copies locally before hashing them. The
+original files on disk stay unchanged. The choice applies to new attachments
+only. To replace a previous attachment, remove it and attach a new copy.
+
+- For still JPEG, PNG and WebP images, MDT reads the pixels, applies the
+  orientation and re-encodes the image without the original EXIF, thumbnails,
+  profiles or comments. Check the copy for changes in color and JPEG quality.
+  Both source and copy must fit the preview limits of 10 MiB, 16 million
+  pixels and 8192 pixels per side.
+- For standard MP4 video up to 50 MiB, MDT clears movie, track and media
+  [metadata boxes](https://developer.apple.com/documentation/quicktime-file-format/metadata_atoms_and_types),
+  user data, header dates and handler names. It rejects fragmented files
+  and tracks other than audio and video, including timed location tracks.
+  Encoded streams, codec details and sample tables remain intact and can
+  still identify a recording or device.
+- If a copy cannot be made, the selection is rejected. No original is
+  substituted. Review what people can see and hear before publishing.
+
+The CLI, signed file imports and already published posts retain their existing
+bytes. Removing tags from a later copy cannot recall the original from peers.

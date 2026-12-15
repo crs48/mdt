@@ -357,13 +357,45 @@ impl Postgres {
             .query_one("SELECT EXISTS(SELECT 1 FROM pending_publications)", &[])?
             .get(0))
     }
-    pub(crate) fn finish_replay(&self) -> Result<()> {
+    pub(crate) fn initialize_media(&self, archived: i64) -> Result<()> {
+        self.pool()
+            .get()?
+            .execute(limits::INITIALIZE_MEDIA, &[&archived])?;
+        Ok(())
+    }
+    pub(crate) fn media_usage(&self) -> Result<i64> {
+        Ok(self
+            .pool()
+            .get()?
+            .query_one(limits::MEDIA_USAGE, &[])?
+            .get(0))
+    }
+    pub(crate) fn reserve_media(&self, hash: &str, bytes: i64) -> Result<()> {
+        let mut db = self.pool().get()?;
+        let mut tx = db.transaction()?;
+        lock(&mut tx)?;
+        serving(&mut tx)?;
+        if tx.execute(limits::RESERVE_MEDIA, &[&hash])? == 1 {
+            ensure!(
+                tx.execute(limits::CHARGE_MEDIA, &[&bytes, &self.limits.s3_media_bytes])? == 1,
+                "S3 media capacity reached"
+            );
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub(crate) fn finish_replay(&self, archived: Option<i64>) -> Result<()> {
         let mut db = self.pool().get()?;
         let mut tx = db.transaction()?;
         lock(&mut tx)?;
         let row = tx.query_one(limits::RESTORED_USAGE, &[])?;
         self.limits.check_usage(row.get(0), row.get(1))?;
         tx.execute("DELETE FROM pending_publications", &[])?;
+        if let Some(bytes) = archived {
+            tx.execute("DELETE FROM s3_media_reservations", &[])?;
+            tx.execute("DELETE FROM s3_media_usage", &[])?;
+            tx.execute(limits::INITIALIZE_MEDIA, &[&bytes])?;
+        }
         tx.execute("UPDATE tracker_control SET ready=true", &[])?;
         tx.commit()?;
         Ok(())

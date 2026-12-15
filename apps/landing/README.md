@@ -13,14 +13,10 @@ Node 24 is required. This app has its own lockfile so the desktop dependency gra
 
 ## Content
 
-- `src/pages/index.astro` follows the First Light group from online posts to a weekend in Manzanita.
-- `src/components/Tour.astro` opens the screenshots in page order. The tour uses the same images as the reading experience.
-- `src/components/FeedExample.astro` illustrates how changing feed rules reorders three posts.
-- `src/components/VibeExample.astro` presents three example chats about the group’s plans. The examples run entirely in the page without contacting a model. The tour also shows the Vibe chat inside MDT.
-- `public/images/` includes desktop and narrow-layout captures with fictional data, an illustrated landscape for each end of the story, and the link preview image.
+- `src/pages/index.astro`: value proposition, download, and FAQ.
 - `src/components/ThreadDemo.tsx`: one conversation shown as posts or files.
-- `src/data/thread.json`: three genuine signed v3 MDT files, made with disposable identities.
-- `public/examples/`: full files and a ZIP containing the three .mdt files. No private keys are included.
+- `src/data/thread.json`: three genuine signed v2 MDT files, made with disposable identities.
+- `public/examples/`: full files and a ZIP containing their canonical library paths. No private keys are included.
 - `src/pages/format.astro`: concise guide to the implemented format.
 - `src/data/downloads.json` lists the stable GitHub release filenames used by both the website and the build scripts.
 
@@ -32,13 +28,13 @@ Every push to `main` runs [Desktop releases and website](../../.github/workflows
 
 | Download | Build |
 | --- | --- |
-| macOS | Universal ZIP for Apple silicon and Intel, ad-hoc signed without Apple notarization |
-| Windows | Unsigned x64 NSIS installer |
+| macOS | Universal ZIP for Apple silicon and Intel, ad-hoc signed in preview mode |
+| Windows | x64 NSIS installer, unsigned in preview mode |
 | Linux | x86_64 AppImage and amd64 Debian package |
 
 The [builder](../../scripts/build-desktop.sh) runs once on each OS. The Mac job unpacks the ZIP into a temporary folder, checks both architectures, the signature and invitation metadata, then runs the app against a disposable profile. The website job runs the detection tests, Astro checks and a production build, and verifies the download URLs.
 
-The [publisher](../../scripts/publish-desktop.sh) waits for all four packages and the website build. It checks the tip of `main`, publishes the assets and `SHA256SUMS.txt` together, and downloads them anonymously to verify their hashes. Superseded builds cannot displace a newer release. A retry reuses published files. Only the publishing job gets repository write access.
+The [publisher](../../scripts/publish-desktop.sh) waits for all four packages, the website build, tests, native credential recovery and security checks on the same commit. [Release mode](../../docs/SECURITY_REVIEW.md#desktop-release-gates) controls platform signing. Both modes attest all four packages before publishing. It checks the tip of `main`, publishes the assets and `SHA256SUMS.txt` together, and downloads them anonymously to verify their hashes. Superseded builds cannot displace a newer release. A retry reuses published files. Only the publishing job gets repository write access.
 
 [mdt.sh](https://mdt.sh/#download) uses GitHub's public `releases/latest/download/<filename>` links. Desktop previews are regular releases marked Latest, so reserve that slot for complete desktop releases. Publish other products as prereleases or with `--latest=false`. Pages deploys after verification and uses the custom domain configured in GitHub. No binaries are checked into Git or copied into the site. If a platform fails, the previous working release stays available.
 

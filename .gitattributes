@@ -1,3 +1,8 @@
 # Signed files must survive checkout byte for byte, including mixed line endings.
 *.mdt -text -whitespace
 examples/portable-post/post.md -text -whitespace
+vendor/jacquard-common/** -text -whitespace linguist-vendored
+vendor/jacquard-oauth/** -text -whitespace linguist-vendored
+vendor/jose-jwk/** -text -whitespace linguist-vendored
+vendor/crypto_box/** -text -whitespace linguist-vendored
+vendor/rustcrypto.patch -text -whitespace

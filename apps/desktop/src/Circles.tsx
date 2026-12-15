@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PairedDevices } from "./PairedDevices";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Field, FieldLabel, Input, Textarea } from "./components/ui";
 import type { Circle, Snapshot } from "./types";
@@ -31,10 +32,6 @@ export function Circles({
     [sealed, setSealed] = useState(""),
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState("");
-  const [device, setDevice] = useState(""),
-    [account, setAccount] = useState(""),
-    [capsule, setCapsule] = useState(""),
-    [verified, verify] = useState(false);
   const group = circles.find((c) => c.owner + c.id === id);
   const canManage =
     !!identity && group?.admin && group.handle === identity.handle;
@@ -405,67 +402,7 @@ export function Circles({
               Apply update
             </Button>
           </details>
-          <details>
-            <summary>Pair my devices</summary>
-            <p>
-              A paired device can sign posts as you and read your circle inbox.
-              It gets a copy of your signing key. You cannot revoke this device
-              separately. Verify both keys and pair only devices you control.
-            </p>
-            <p>
-              This device’s key <code>{author}</code>
-            </p>
-            <Field>
-              <FieldLabel>New device’s key</FieldLabel>
-              <Input
-                value={device}
-                onValueChange={(v) => {
-                  setDevice(v);
-                  verify(false);
-                  setCapsule("");
-                }}
-              />
-            </Field>
-            <label>
-              <input
-                type="checkbox"
-                checked={verified}
-                onChange={(e) => verify(e.target.checked)}
-              />{" "}
-              I verified this key on my new device.
-            </label>
-            <Button
-              disabled={!verified || !/^[0-9a-f]{64}$/.test(device)}
-              onClick={() =>
-                act(
-                  async () =>
-                    setCapsule(await invoke<string>("pair_device", { device })),
-                  "Transfer the encrypted pairing code to your new device.",
-                )
-              }
-            >
-              Authorize device
-            </Button>
-            <Field>
-              <FieldLabel>Encrypted pairing code</FieldLabel>
-              <Textarea value={capsule} onValueChange={setCapsule} />
-            </Field>
-            <Field>
-              <FieldLabel>Primary account key (on new device)</FieldLabel>
-              <Input value={account} onValueChange={setAccount} />
-            </Field>
-            <Button
-              disabled={!capsule || !/^[a-f0-9]{64}$/.test(account)}
-              onClick={() =>
-                act(
-                  () => invoke("finish_pairing", { capsule, account }),
-                  "Paired. Restart MDT, then sync the circle inbox.",
-                )
-              }
-            >
-              Link this fresh profile
-            </Button>
-          </details>
+          <PairedDevices author={author} act={act} refresh={refresh} />
         </fieldset>
         {status && <p role="status">{status}</p>}
       </div>
