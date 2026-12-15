@@ -8,15 +8,33 @@ fn draft_media_and_bundle_round_trip_preserve_signed_bytes() {
     let folder = root.path().join("working");
     fs::create_dir_all(folder.join("media")).unwrap();
     fs::write(folder.join("media/photo.png"), b"some image bytes").unwrap();
-    fs::write(folder.join("media/file.txt"), b"some file bytes").unwrap();
+    // Large data and custom views remain ordinary hashed media, never parsed as metadata.
+    let dataset = format!("[0{}]", ",1".repeat(mdt_core::document::MAX_FILE));
+    fs::write(folder.join("media/data.json"), dataset.as_bytes()).unwrap();
+    fs::write(
+        folder.join("media/view.html"),
+        b"<html><body>Read me</body></html>",
+    )
+    .unwrap();
     let file = folder.join("draft.md");
     fs::write(
         &file,
-        "Unicode 世界\n\n![A diagram](media/photo.png)\n\n[Source][s]\n\n[s]: media/file.txt\n",
+        "Unicode 世界\n\n![A diagram](media/photo.png)\n\n[Source][s] and [Source again][s] and [Help][help]\n\n[s]: media/data.json\n[help]: https://example.org/docs\n\n[Custom view](media/view.html)\n",
     )
     .unwrap();
     let prepared = draft::prepare(&file, store.blobs(), &store.identity().public_key()).unwrap();
-    assert_eq!(prepared.attachments.len(), 2);
+    assert_eq!(prepared.attachments.len(), 3);
+    assert!(prepared.body.contains("[Custom view](media/"));
+    assert!(prepared.body.len() < 1024);
+    assert!(!prepared.body.contains("data.json"));
+    assert!(prepared.body.contains("[help]: https://example.org/docs"));
+    let data = prepared
+        .attachments
+        .iter()
+        .find(|a| a.name == "data.json")
+        .unwrap();
+    assert_eq!(data.size as usize, dataset.len());
+    assert_eq!(prepared.body.matches(&data.hash).count(), 2);
     assert!(prepared.body.contains("![A diagram](media/"));
     assert!(prepared.body.contains("[Source](media/"));
     let post = store
@@ -154,7 +172,7 @@ fn drafts_bind_account_and_cannot_read_files_outside_their_media_directory() {
 }
 
 #[test]
-fn toml_and_legacy_json_drafts_prepare_the_same_request_and_media() {
+fn toml_drafts_keep_the_request_and_reject_ambiguous_or_obsolete_headers() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(root.path()).unwrap();
     let file = store.create_draft(None).unwrap();
@@ -188,11 +206,19 @@ fn toml_and_legacy_json_drafts_prepare_the_same_request_and_media() {
         ),
     )
     .unwrap();
-    let json = draft::prepare(&file, store.blobs(), &store.identity().public_key()).unwrap();
-    assert_eq!(
-        serde_json::to_value(toml).unwrap(),
-        serde_json::to_value(json).unwrap()
-    );
+    assert_eq!(toml.request_id, header.request_id);
+    assert_eq!(toml.attachments.len(), 1);
+    assert!(toml.body.starts_with(body));
+    assert!(draft::prepare(&file, store.blobs(), &store.identity().public_key()).is_err());
+    for invalid in [
+        raw.replace("mdt.draft.v3", "mdt.draft.v2"),
+        raw.replace('\n', "\r\n"),
+        format!("\u{feff}{raw}"),
+        format!(" {raw}"),
+    ] {
+        fs::write(&file, invalid).unwrap();
+        assert!(draft::prepare(&file, store.blobs(), &store.identity().public_key()).is_err());
+    }
     fs::write(
         &file,
         format!(

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub data: PathBuf,
-    /// Keep pre-hybrid public links readable on upgraded single-writer trackers.
+    /// Keep public links from earlier formats readable on upgraded single-writer trackers.
     pub preserve_classic: bool,
     pub host: std::net::IpAddr,
     pub port: u16,
@@ -104,7 +104,7 @@ impl Config {
     }
     pub fn archive_path(&self) -> PathBuf {
         self.data.join(if self.preserve_classic {
-            "archive-v4"
+            "archive-v5"
         } else {
             "archive"
         })

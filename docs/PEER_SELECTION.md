@@ -31,7 +31,7 @@ Ratios reported by remote peers are advisory. Authentication proves which endpoi
 
 Tracker-assisted `fetch` samples up to eight unique transport endpoints from the tracker's bounded list of at most twenty providers. Randomizing the sample and close scores avoids consistently selecting the first inventory entry. Sources reporting that they no longer have the public document are removed. Unknown or older peers remain eligible.
 
-The optional `mdt/selection/1` ALPN accepts a 64-byte content ID and returns at most 256 bytes containing public availability, a smoothed ratio, and a dedicated-seeder flag. Signed tickets and the `mdt/posts/3` document protocol remain separate. The probe uses the existing serving admission, request, byte, mobile, and power limits. Unsupported or malformed hints fall back to ordinary retrieval. No precise totals, private inventory, IP-derived geography, contacts, or follower data are advertised.
+The optional `mdt/selection/1` ALPN accepts a 64-byte content ID and returns at most 256 bytes containing public availability, a smoothed ratio, and a dedicated-seeder flag. Signed tickets and the `mdt/posts/4` document protocol remain separate. The probe uses the existing serving admission, request, byte, mobile, and power limits. Unsupported or malformed hints fall back to ordinary retrieval. No precise totals, private inventory, IP-derived geography, contacts, or follower data are advertised.
 
 Response time is measured locally across connection establishment and the availability response. It is an indication of useful responsiveness, not a claim of geographic distance or a throughput measurement. The score is:
 

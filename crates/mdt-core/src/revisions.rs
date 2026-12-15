@@ -256,7 +256,18 @@ impl Store {
         attachments: Vec<crate::Attachment>,
         request: Option<(&str, &str)>,
     ) -> Result<Document> {
-        self.revise_visibility(parents, body, attachments, request, true)
+        self.revise_interactive(parents, body, attachments, request, None)
+    }
+
+    pub fn revise_interactive(
+        &self,
+        parents: Vec<String>,
+        body: String,
+        attachments: Vec<crate::Attachment>,
+        request: Option<(&str, &str)>,
+        interaction: Option<crate::questions::Interaction>,
+    ) -> Result<Document> {
+        self.revise_visibility(parents, body, attachments, request, true, interaction)
     }
 
     /// Imported updates stay private even when an earlier version was shared.
@@ -266,7 +277,7 @@ impl Store {
         body: String,
         attachments: Vec<crate::Attachment>,
     ) -> Result<Document> {
-        self.revise_visibility(parents, body, attachments, None, false)
+        self.revise_visibility(parents, body, attachments, None, false, None)
     }
 
     fn revise_visibility(
@@ -276,6 +287,7 @@ impl Store {
         attachments: Vec<crate::Attachment>,
         request: Option<(&str, &str)>,
         allow_public: bool,
+        interaction: Option<crate::questions::Interaction>,
     ) -> Result<Document> {
         parents.sort();
         ensure!(
@@ -319,13 +331,14 @@ impl Store {
                 body
             }
         };
-        let post = Document::create_revision(
+        let post = Document::create_interactive_revision(
             self.identity(),
             &self.name()?,
             crate::draft::embed_attachments(body, &attachments),
             &original,
             parents,
             attachments,
+            interaction,
         )?;
         for attachment in &post.metadata.attachments {
             ensure!(

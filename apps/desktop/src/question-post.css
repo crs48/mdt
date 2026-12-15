@@ -3,10 +3,16 @@
   margin-top: 4px;
   container-type: inline-size;
 }
+.question-post .question-title,
 .question-post .article-content .markdown h1 {
   font-size: 16px;
   line-height: 1.3;
   letter-spacing: -0.025em;
+}
+.question-post .question-title {
+  font-weight: 600;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
 }
 .question-post button,
 .question-excerpt button {

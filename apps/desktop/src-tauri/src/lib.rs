@@ -252,13 +252,19 @@ async fn morning_status(
 
 #[tauri::command]
 async fn publish_question_post(
+    interaction: mdt_core::questions::Interaction,
     state: State<'_, AppState>,
     body: String,
     parent: Option<String>,
     idempotency_key: String,
 ) -> CommandResult<mdt_core::Document> {
+    state
+        .agent
+        .check_circle_post(&body, parent.as_deref())
+        .await
+        .map_err(|error| format!("{error:#}"))?;
     let store = state.store.clone();
-    blocking(move || store.publish_question_post(body, parent, &idempotency_key)).await
+    blocking(move || store.publish_question_post(body, parent, interaction, &idempotency_key)).await
 }
 
 #[tauri::command]
@@ -268,6 +274,17 @@ async fn question_page(
 ) -> CommandResult<mdt_core::questions::QuestionPage> {
     let store = state.store.clone();
     blocking(move || store.question_page(query)).await
+}
+
+#[tauri::command]
+async fn question_matches(
+    state: State<'_, AppState>,
+    prompt: String,
+    mode: String,
+    options: Vec<mdt_core::questions::OptionLabel>,
+) -> CommandResult<Vec<mdt_core::questions::QuestionMatch>> {
+    let store = state.store.clone();
+    blocking(move || store.question_matches(&prompt, &mode, options)).await
 }
 
 #[tauri::command]
@@ -294,6 +311,11 @@ async fn publish_poll_report(
     question_id: String,
     idempotency_key: String,
 ) -> CommandResult<mdt_core::Document> {
+    state
+        .agent
+        .check_circle_post("", Some(&question_id))
+        .await
+        .map_err(|error| format!("{error:#}"))?;
     let store = state.store.clone();
     blocking(move || store.publish_poll_report(&question_id, &idempotency_key)).await
 }
@@ -1291,6 +1313,7 @@ pub fn run() {
                     publish_question_post,
                     question_page,
                     question_badges,
+                    question_matches,
                     sign_poll_report,
                     files::save_poll_report,
                     publish_poll_report,

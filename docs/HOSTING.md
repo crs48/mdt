@@ -229,7 +229,8 @@ PostgreSQL and S3 deployments cannot enable this mode.
 | Data | Purpose with classic links enabled |
 | --- | --- |
 | `tracker.sqlite`, `archive/` and existing blobs | Serve eligible classic posts and media by their original IDs, preserving withdrawal checks |
-| `archive-v4/` | Receive new hybrid records, publication receipts, certificates and media using the layout above |
+| `archive-v4/` | Retain earlier hybrid receipts and serve verified v4 media by hash |
+| `archive-v5/` | Receive new records, publication receipts, certificates and media using the layout above |
 | `witness/` | Retain the independent signing key, observations, latest signed checkpoint and peer heads |
 
 The public viewer verifies `mdt.post.v1`, `mdt.post.v2` and
@@ -239,10 +240,14 @@ community feeds. A failed hybrid proof is always rejected. Serving an old URL
 does not upgrade the signature, issue a timestamp or make the post eligible
 for hybrid import.
 
+Keep existing v4 records in place when upgrading to v5. Media reads try
+`archive-v5/`, `archive-v4/` and then `archive/`. Only a missing object
+allows another attempt. A failed digest or read error stops the lookup.
+
 Back up and restore the complete stopped volume for this mode. Offline
-replay reads only the active hybrid archive. It cannot rebuild classic
-links or witness history. Verify a known classic link, its media, a new
-hybrid post and a withdrawn ID on the restored copy before serving traffic.
+replay reads only `archive-v5/`. It cannot rebuild older links or witness
+history. Verify a known classic link, a v4 link, their media, a v5 post
+and a withdrawn ID on the restored copy before serving traffic.
 Follow the [witness backup procedure](WITNESSES.md#cost-and-backups) to
 avoid rolling a signed log back.
 

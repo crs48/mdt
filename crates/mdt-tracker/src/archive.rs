@@ -66,6 +66,11 @@ impl Receipt {
 impl Archive {
     pub fn local(root: &std::path::Path) -> Result<Self> {
         mdt_core::identity::private_directory(root)?;
+        Self::existing_local(root)
+    }
+
+    // Opening a read-only archive must not create or chmod its directory.
+    pub(crate) fn existing_local(root: &std::path::Path) -> Result<Self> {
         Ok(Self {
             store: Arc::new(object_store::local::LocalFileSystem::new_with_prefix(root)?),
             local: Some(root.into()),

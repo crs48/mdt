@@ -15,8 +15,8 @@ Node 24 is required. This app has its own lockfile so the desktop dependency gra
 
 - `src/pages/index.astro`: value proposition, download, and FAQ.
 - `src/components/ThreadDemo.tsx`: one conversation shown as posts or files.
-- `src/data/thread.json`: three genuine signed v2 MDT files, made with disposable identities.
-- `public/examples/`: full files and a ZIP containing their canonical library paths. No private keys are included.
+- `src/data/thread.json` contains three signed v5 MDT files made with disposable identities.
+- `public/examples/` contains the full files and a ZIP with one entry per signed post. No private keys are included.
 - `src/pages/format.astro`: concise guide to the implemented format.
 - `src/data/downloads.json` lists the stable GitHub release filenames used by both the website and the build scripts.
 

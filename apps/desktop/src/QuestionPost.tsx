@@ -15,10 +15,10 @@ import type { Question } from "./questionPages";
 import { PostContent } from "./PostContent";
 import { Button } from "./components/ui";
 import {
-  interactionMarker,
   promptProse,
   questionContent,
   questionLink,
+  stripPromptHeading,
 } from "./questionMarker";
 import type { Post, Snapshot } from "./types";
 import "./question-post.css";
@@ -28,6 +28,8 @@ type Badge = {
   total: number;
   answered: boolean;
   prompt: Question["prompt"];
+  askers: number;
+  instances: number;
 };
 type Badges = Record<string, Badge>;
 
@@ -153,8 +155,13 @@ export function QuestionPost({
   if (!id) return children;
   const badge = badges[id];
   const answer = id !== post.id;
-  const report = answer && interactionMarker(post.body)?.[1] === "poll-report";
-  const poll = badge && badge.prompt.mode !== "text";
+  const report = answer && post.metadata.interaction?.kind === "poll_report";
+  const prompt =
+    post.metadata.interaction?.kind === "question"
+      ? post.metadata.interaction
+      : undefined;
+  const mode = (prompt ?? badge?.prompt)?.mode;
+  const poll = !!mode && mode !== "text";
   const Icon =
     report || (!answer && poll)
       ? ChartNoAxesColumn
@@ -180,23 +187,23 @@ export function QuestionPost({
       </div>
     );
 
-  // Show interactive options only for the exact fallback list printed by the
-  // composer. Preserve custom Markdown, display settings and media verbatim.
-  const options = badge?.prompt.options ?? [];
-  const text = questionContent(post);
-  const prose = promptProse(post, options);
-  const heading = text.split("\n", 1)[0];
-  const choices =
-    !answer &&
-    poll &&
+  // A hand-written draft may omit the readable list. The signed options
+  // still render, and promptProse removes only an exact duplicate list.
+  const options = prompt?.options ?? [];
+  const plain =
+    prompt &&
+    !!badge &&
     !post.metadata.attachments.length &&
-    !post.body.startsWith("<!--mdt-display:") &&
-    /^# .+/.test(heading) &&
-    heading.length <= 302 &&
-    prose !== text;
-  const multiple = badge?.prompt.mode === "multiple";
+    !post.body.startsWith("<!--mdt-display:");
+  const body = prompt ? questionContent(post) : "";
+  const heading =
+    prompt && (plain || stripPromptHeading(body, prompt.prompt) === body);
+  const prose =
+    plain && stripPromptHeading(promptProse(post, options), prompt.prompt);
+  const choices = plain && badge && options.length > 0;
+  const multiple = prompt?.mode === "multiple";
   const Mark = multiple ? Square : Circle;
-  const context = answer && badge?.title;
+  const context = answer && badge?.prompt.prompt;
   const { name, author } = post.metadata;
 
   return (
@@ -206,39 +213,53 @@ export function QuestionPost({
           <Icon size={14} />
           {kind}
           {context ? (
-            <span>{context.replace(/^# /, "")}</span>
-          ) : choices && !badge.answered ? (
-            <span>{multiple ? "Pick several" : "Pick one"}</span>
-          ) : null}
+            <span>{context}</span>
+          ) : (
+            prompt && (
+              <span>
+                {prompt.scope === "independent"
+                  ? "Separate answers"
+                  : badge && badge.instances > 1
+                    ? "Shared across " +
+                      badge.instances.toLocaleString() +
+                      " posts"
+                    : "Shared"}
+                {choices && !badge.answered
+                  ? multiple
+                    ? " · Pick several"
+                    : " · Pick one"
+                  : ""}
+              </span>
+            )
+          )}
         </button>
       </div>
-      {choices ? (
-        <>
-          <PostContent body={prose} attachments={[]} full={full} />
-          <div className="question-options">
-            {options.slice(0, full ? undefined : 4).map((option) => (
-              <button
-                className="question-option"
-                key={option.id}
-                aria-label={option.label}
-                aria-haspopup="dialog"
-                onClick={() =>
-                  open(badge.answered ? { id } : { id, choice: option.id })
-                }
-              >
-                {!badge.answered && <Mark size={13} />}
-                {option.label}
-              </button>
-            ))}
-            {!full && options.length > 4 && (
-              <button className="question-more" onClick={view}>
-                +{options.length - 4} more
-              </button>
-            )}
-          </div>
-        </>
-      ) : (
-        children
+      {heading && <h3 className="question-title">{prompt.prompt}</h3>}
+      {plain
+        ? prose && <PostContent body={prose} attachments={[]} full={full} />
+        : children}
+      {choices && (
+        <div className="question-options">
+          {options.slice(0, full ? undefined : 4).map((option) => (
+            <button
+              className="question-option"
+              key={option.id}
+              aria-label={option.label}
+              aria-haspopup="dialog"
+              onClick={() =>
+                open(badge.answered ? { id } : { id, choice: option.id })
+              }
+            >
+              {!badge.answered && <Mark size={13} />}
+              {option.label}
+            </button>
+          ))}
+          {!full && options.length > 4 && (
+            <button className="question-more" onClick={view}>
+              +{options.length - 4} more
+            </button>
+          )}
+        </div>
       )}
       <div className="question-links">
         <button onClick={view}>

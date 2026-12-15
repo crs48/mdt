@@ -39,6 +39,69 @@ async fn transfer_activity_tracks_sync_and_direct_fetch_without_idle_rows() -> a
     for private in [&ticket, &post.id, &post.metadata.author] {
         assert!(!json.contains(private));
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn incompatible_readers_are_rejected_during_negotiation() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let node = Node::start(Arc::new(Store::open(root.path())?), true).await?;
+    let address = decode_ticket(&node.ticket()?)?.address;
+    let probe = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+        .relay_mode(iroh::RelayMode::Disabled)
+        .bind()
+        .await?;
+    assert!(
+        probe
+            .connect(address.clone(), b"mdt/posts/3")
+            .await
+            .is_err()
+    );
+    let accepted = probe.connect(address, mdt_net::ALPN).await?;
+    accepted.close(0u32.into(), b"protocol checked");
+    probe.close().await;
+    node.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_full_wire_budget_advances_the_cursor_and_round_trips() -> anyhow::Result<()> {
+    use mdt_core::{document::MAX_FILE, proof::MAX_PROOF_TEXT};
+
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    let source = Arc::new(Store::open(a.path())?);
+    let replica = Arc::new(Store::open(b.path())?);
+    // The fixed-length nonce and proof make it possible to fill the exact
+    // byte allowance with escaped Markdown without exceeding the body limit.
+    let first = source.publish("x".into(), None)?;
+    let overhead = serde_json::to_vec(&first)?.len() - first.signature.len() - 1 + MAX_PROOF_TEXT;
+    let room = MAX_FILE - overhead;
+    let body = "\\".repeat(room / 2) + &"x".repeat(room % 2);
+    let large = source.publish(body, None)?;
+    let last = source.publish("next page".into(), None)?;
+    let bytes = serde_json::to_vec(&large)?.len();
+    assert!(bytes > 300 * 1024);
+    assert_eq!(bytes - large.signature.len() + MAX_PROOF_TEXT, MAX_FILE);
+    let page = source.public_page(0)?;
+    assert_eq!(page.posts, [first]);
+    assert!(page.more);
+    let middle = source.public_page(page.next)?;
+    assert_eq!(middle.posts.as_slice(), std::slice::from_ref(&large));
+    assert!(middle.more && middle.next > page.next);
+    let end = source.public_page(middle.next)?;
+    assert_eq!(end.posts, [last]);
+    assert!(!end.more);
+
+    let writer = Node::start(source.clone(), true).await?;
+    let reader = Node::start(replica.clone(), true).await?;
+    let ticket = writer.ticket()?;
+    let result = reader.sync(&ticket).await?;
+    assert_eq!(result.received, 3);
+    assert!(result.caught_up);
+    assert_eq!(reader.sync(&ticket).await?.received, 0);
+    assert_eq!(reader.fetch(&ticket, &large.id).await?.0, large);
+    assert_eq!(replica.get(&large.id)?.unwrap(), large);
     reader.close().await;
     writer.close().await;
     Ok(())
@@ -125,7 +188,9 @@ async fn mobile_downloads_on_battery_and_only_seeds_on_powered_wifi() {
         .await
         .unwrap();
     send.finish().unwrap();
-    recv.read_to_end(600 * 1024).await.unwrap();
+    recv.read_to_end(mdt_core::store::MAX_SYNC_FRAME)
+        .await
+        .unwrap();
     device.observe(Conditions {
         connection: Connection::Cellular,
         ..good

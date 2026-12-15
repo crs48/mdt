@@ -355,3 +355,25 @@ fn missing_file_manifest_cannot_promote_cached_state_to_authority() {
         .expect("Missing source manifest must fail");
     assert!(error.to_string().contains("manifest is missing"));
 }
+
+#[test]
+fn incompatible_profiles_stop_before_replaying_the_journal() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path())?;
+    let post = store.publish("Keep the old library intact".into(), None)?;
+    drop(store);
+    let manifest = root.path().join(".mdt/state/journal/ready.json");
+    let current = fs::read(&manifest)?;
+    let old = br#"{"format":"mdt.library.v1"}"#;
+    fs::write(&manifest, old)?;
+    assert!(Catalog::open(root.path()).is_err());
+    let cache = root.path().join("mdt.sqlite");
+    fs::remove_file(&cache)?;
+    let error = Store::open(root.path()).err().expect("old profile");
+    assert!(error.to_string().contains("fresh profile"));
+    assert!(!cache.exists());
+    assert_eq!(fs::read(&manifest)?, old);
+    fs::write(manifest, current)?;
+    assert_eq!(Store::open(root.path())?.get(&post.id)?, Some(post));
+    Ok(())
+}

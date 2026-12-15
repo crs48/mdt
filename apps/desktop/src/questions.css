@@ -499,10 +499,6 @@ dialog.questions {
 .questions .q-search input:focus {
   outline: none;
 }
-.questions .q-ask > input[aria-label="Question"] {
-  font-size: 19px;
-  font-weight: 500;
-}
 .questions .q-ask > nav {
   padding: 4px;
   background: #121317;
@@ -1220,9 +1216,4 @@ dialog.questions {
 }
 .questions .q-finished button.q-primary {
   margin-top: 22px;
-}
-.questions .q-ask .q-add-context {
-  font-size: 13px;
-  color: var(--soft);
-  padding: 6px 2px;
 }

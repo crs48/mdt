@@ -104,6 +104,7 @@ pub enum Request {
         include_private: bool,
     },
     Revise {
+        interaction: Option<mdt_core::questions::Interaction>,
         parents: Vec<String>,
         /// Optionally submit the public revision to this pinned community after saving.
         witness_policy: Option<PathBuf>,
@@ -331,7 +332,7 @@ fn yes() -> bool {
 }
 
 pub fn schema() -> Value {
-    json!({"schema_version":1,"request":schemars::schema_for!(Request),"limits":{"body_bytes":mdt_core::document::MAX_BODY,"attachments":mdt_core::document::MAX_ATTACHMENTS,"attachment_bytes":52428800,"idempotency_key_bytes":128},"response":{"schema_version":1,"ok":true,"data":{}},"error":{"schema_version":1,"ok":false,"error":{"code":"operation_failed","message":"Description","retryable":false}},"network":"Posts become available locally. Run serve, or leave the desktop app open, for peers to download them. sync pulls the ticket author's public posts and media; set author explicitly to retrieve that author's feed from a replica. seeding configures local upload budgets. network_query searches the configured tracker cache; fetch tries peers, then the cache, and verifies signatures and media. The tracker indexes participating users, not the entire internet."})
+    json!({"schema_version":1,"request":schemars::schema_for!(Request),"limits":{"header_bytes":mdt_core::document::MAX_HEADER,"body_bytes":mdt_core::document::MAX_BODY,"file_bytes":mdt_core::document::MAX_FILE,"wire_bytes":mdt_core::document::MAX_FILE,"header_depth":mdt_core::document::MAX_DEPTH,"header_fields":mdt_core::document::MAX_FIELDS,"header_collection_entries":mdt_core::document::MAX_COLLECTION,"attachments":mdt_core::document::MAX_ATTACHMENTS,"attachment_bytes":52428800,"idempotency_key_bytes":128},"response":{"schema_version":1,"ok":true,"data":{}},"error":{"schema_version":1,"ok":false,"error":{"code":"operation_failed","message":"Description","retryable":false}},"network":"Posts become available locally. Run serve, or leave the desktop app open, for peers to download them. sync pulls the ticket author's public posts and media; set author explicitly to retrieve that author's feed from a replica. seeding configures local upload budgets. network_query searches the configured tracker cache; fetch tries peers, then the cache, and verifies signatures and media. The tracker indexes participating users, not the entire internet."})
 }
 pub fn success(data: Value) -> Value {
     json!({"schema_version":1,"ok":true,"data":data})
@@ -598,6 +599,7 @@ impl Host {
                 )?)
             }
             Request::Revise {
+                interaction,
                 parents,
                 witness_policy,
                 body,
@@ -607,7 +609,14 @@ impl Host {
             } => {
                 let policy = witness::prepare(witness_policy).await?;
                 let saved = self
-                    .revise(parents, body, attachments, keep_media, idempotency_key)
+                    .revise(
+                        parents,
+                        body,
+                        attachments,
+                        keep_media,
+                        idempotency_key,
+                        interaction,
+                    )
                     .await?;
                 Ok(witness::after_publish(&self.store, saved, policy).await)
             }
@@ -1160,6 +1169,14 @@ impl Host {
     }
 
     pub async fn publish(&self, input: PublishInput) -> Result<Value> {
+        self.publish_interactive(input, None).await
+    }
+
+    async fn publish_interactive(
+        &self,
+        input: PublishInput,
+        interaction: Option<mdt_core::questions::Interaction>,
+    ) -> Result<Value> {
         let PublishInput {
             feedback,
             ai,
@@ -1172,6 +1189,9 @@ impl Host {
             destinations,
         } = input;
         let mut payload = json!({"body":body,"reply_to":reply_to,"attachments":attachments,"resolve_mentions":resolve_mentions,"destinations":destinations});
+        if let Some(value) = &interaction {
+            payload["interaction"] = json!(value);
+        }
         if feedback.is_some() {
             payload["feedback"] = json!(&feedback);
         }
@@ -1210,7 +1230,7 @@ impl Host {
         self.check_circle_post(&body, reply_to.as_deref()).await?;
         let store = self.store.clone();
         let post = tokio::task::spawn_blocking(move || {
-            store.publish_with_metadata(
+            store.publish_with_interaction(
                 body,
                 reply_to,
                 attachments,
@@ -1220,6 +1240,7 @@ impl Host {
                 &plans,
                 ai,
                 feedback,
+                interaction,
             )
         })
         .await??;

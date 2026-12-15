@@ -102,6 +102,22 @@ The view API is `window.mdt.search({text,author,limit,cursor})`, `window.mdt.rea
 
 HTML previews can only search local data. They have no access to tracker searches or action proposals. Chat transcripts and view source are saved locally; a connected model provider receives only the configured request context. Signatures establish the signing key and content integrity, not factual truth.
 
+## Visualize a poll report
+
+Choose **Public posts** before pasting the [example HTML](../examples/vibe/poll-reports.html) into **Vibe → View**, then choose **Open / refresh preview**. It displays one peer’s snapshot as bars or a table. A browser outside MDT shows labeled sample data.
+
+Both search and read expose the v5 fields `post.interaction` and `post.reply_to` directly. Ordinary posts can have a null interaction. A reply points to the exact parent post ID.
+
+| Interaction kind | What a view can display |
+| --- | --- |
+| `question` | The signed `prompt`, shared or independent `scope`, optional `reuse_of` reference, response `mode` and ordered `options` |
+| `answer` | The selected `choice_ids` for a poll, the `profile` flag and the readable body |
+| `poll_report` | One device’s `respondents`, `counts` by option ID, `unresolved`, `scope` and covered `question_ids` |
+
+The example searches for the native report heading in pages of up to 20 candidates. It keeps public `poll_report` interactions, reads the selected report and follows `reply_to` to the public question. It pairs each question option with `counts[option.id]`. For a shared poll it shows how many posts the reporter included. Expand the ID list to inspect coverage. An independent poll covers only its parent. If the question is unavailable, the view shows the IDs. The view reads the prompt, labels and totals from the typed fields. It fetches only the selected report and its parent, leaving validation of the full list to the native app.
+
+The bridge exposes neither native tally queries nor signature checks. To check the signer and question, use **Questions → Poll reports → Compare totals** with a trusted signing key and the report ID. Keep snapshots separate because two devices can count the same voters.
+
 ## Models from a phone
 
 Mobile retains Vibe chat, data tools, and generated views. Enable **Allow a model on my local network** to connect to a computer you control by private IPv4 or unique-local IPv6 address. The default remains loopback only; public hosts, link-local addresses, embedded credentials, and redirects remain disallowed. HTTP traffic is unencrypted. Codex and Claude executable adapters require desktop. See [mobile validation](MOBILE.md).

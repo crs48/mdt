@@ -1,7 +1,7 @@
 import { canPreview } from "./verified-media.ts";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import { canonical, verify, verifyBytes } from "./signature.ts";
+import { canonical, maxFile, verify, verifyBytes } from "./signature.ts";
 
 const id = /^[0-9a-f]{64}$/;
 const tracker = new URL(process.env.MDT_TRACKER || "https://tracker.mdt.sh");
@@ -54,7 +54,7 @@ async function request(path, limit, body) {
 function eligible(post, author) {
   const m = post.metadata;
   return (
-    m.format === "mdt.post.v4" &&
+    m.format === "mdt.post.v5" &&
     m.author === author &&
     !m.source &&
     !m.reply_to &&
@@ -111,7 +111,7 @@ export async function loadPosts(profile) {
         // A head may inherit its audience from a root absent from search.
         const root = post.metadata.revision.root;
         const original = JSON.parse(
-          await request("/v1/posts/" + root, 320 * 1024),
+          await request("/v1/posts/" + root, maxFile),
         );
         await verify(original);
         if (

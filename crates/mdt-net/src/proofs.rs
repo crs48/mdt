@@ -4,12 +4,14 @@ use super::activity::{Direction, Kind, Subject};
 use super::{MAX_RESPONSE, Node, Request, TIMEOUT};
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use mdt_core::{Document, ProofUpdate, Store, proof, store::SyncPage};
+use mdt_core::{
+    Document, ProofUpdate, Store, proof,
+    store::{MAX_SYNC_POSTS, SyncPage},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tokio::{task::spawn_blocking, time::timeout};
 
-const MAX_POSTS: usize = 32;
 const MAX_UPDATES: usize = 8;
 
 #[derive(Serialize, Deserialize)]
@@ -100,7 +102,7 @@ pub(super) fn unpack(bytes: &[u8], author: &str, after: u64) -> Result<(SyncPage
         groups,
     } = serde_json::from_slice(bytes)?;
     ensure!(
-        posts.len() <= MAX_POSTS && groups.len() <= posts.len() / 2,
+        posts.len() <= MAX_SYNC_POSTS && groups.len() <= posts.len() / 2,
         "Invalid proof page"
     );
     ensure!(

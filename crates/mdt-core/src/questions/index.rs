@@ -1,28 +1,39 @@
 //! Parse candidate posts once. The dirty queue lets a sync batch, a merge,
 //! or an out-of-order dependency chain invalidate each answer slot only once.
-use super::{Prompt, Selection, Totals, marker, prompt, valid_selection};
+use super::{Interaction, Prompt, Selection, Totals};
 use crate::Document;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
+use sha2::{Digest, Sha256};
 
 pub(crate) fn initialize(db: &Connection) -> Result<()> {
     let tx = db.unchecked_transaction()?;
-    // Earlier indexes resolved availability with a join on every read. Only
-    // discard our derived state when upgrading. Rebuild from the same posts.
+    // Earlier per-document slots cannot represent shared answer pools.
+    // Rebuild the disposable projection from the checked signed documents.
     let initialized: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('question_docs') WHERE name='current')",
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('question_docs') WHERE name='pool')
+          AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name='question_queue_v5')
+          AND EXISTS(SELECT 1 FROM pragma_table_info('question_terms') WHERE name='fingerprint')
+          AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='question_pools')",
         [],
         |row| row.get(0),
     )?;
     if !initialized {
         tx.execute_batch(
             "DROP TRIGGER IF EXISTS question_queue;
+             DROP TRIGGER IF EXISTS question_queue_v5;
              DROP TRIGGER IF EXISTS question_forget;
              DROP TRIGGER IF EXISTS question_revision;
              DROP TRIGGER IF EXISTS question_public;
              DROP TRIGGER IF EXISTS question_private;
              DROP TRIGGER IF EXISTS question_block;
              DROP TRIGGER IF EXISTS question_unblock;
+             DROP TRIGGER IF EXISTS question_terms_add;
+             DROP TRIGGER IF EXISTS question_terms_remove;
+             DROP TRIGGER IF EXISTS question_terms_forget;
+             DROP TRIGGER IF EXISTS question_search_forget;
+             DROP TABLE IF EXISTS question_search;
+             DROP TABLE IF EXISTS question_terms;
              DROP VIEW IF EXISTS available_questions;
              DROP VIEW IF EXISTS question_versions;
              DROP VIEW IF EXISTS question_public_posts;
@@ -30,6 +41,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
              DROP TABLE IF EXISTS question_pending;
              DROP TABLE IF EXISTS question_changed;
              DROP TABLE IF EXISTS question_dirty;
+             DROP TABLE IF EXISTS question_pools;
              DROP TABLE IF EXISTS question_heads;
              DROP TABLE IF EXISTS question_slots;
              DROP TABLE IF EXISTS question_totals;
@@ -37,10 +49,11 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         )?;
     }
     tx.execute_batch(include_str!("schema.sql"))?;
+    tx.execute_batch(include_str!("matches.sql"))?;
     if !initialized {
         tx.execute(
             "INSERT INTO question_pending SELECT id FROM posts
-                    WHERE instr(data,'<!--mdt-question:') OR instr(data,'<!--mdt-answer:')",
+                    WHERE json_extract(data,'$.metadata.interaction.kind') IN ('question','answer')",
             [],
         )?;
     }
@@ -50,7 +63,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
 
 /// Hold the store lock from refresh through the read. An interrupted refresh
 /// leaves the transactional dirty queue intact for the next reader.
-pub(super) fn refresh(db: &Connection) -> Result<()> {
+pub(crate) fn refresh(db: &Connection) -> Result<()> {
     let pending: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM question_pending) OR EXISTS(SELECT 1 FROM question_dirty)
          OR EXISTS(SELECT 1 FROM question_changed)",
@@ -68,40 +81,37 @@ pub(super) fn refresh(db: &Connection) -> Result<()> {
     {
         let mut docs =
             db.prepare("SELECT p.data FROM question_pending m CROSS JOIN posts p ON p.id=m.id")?;
-        let mut insert = db.prepare("INSERT INTO question_docs VALUES(?,?,?,?,?,?,?,?,NULL)")?;
+        let mut insert = db.prepare(
+            "INSERT INTO question_docs(id,author,created,parent,root,title,prompt,ballot,written,fingerprint,pool)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?)"
+        )?;
         for raw in docs.query_map([], |r| r.get::<_, String>(0))? {
             let post: Document = serde_json::from_str(&raw?)?;
             if post.metadata.source.is_some() || post.is_withdrawal() {
                 continue;
             }
-            let ballot = post
-                .metadata
-                .reply_to
-                .as_ref()
-                .and_then(|_| marker(&post.body, "<!--mdt-answer:"))
-                .map(|(json, _)| json);
-            let prompt = prompt(&post.body);
-            if ballot.is_none() && prompt.is_none() {
-                continue;
-            }
-            let title = marker(&post.body, "<!--mdt-question:").map(|(_, text)| {
-                text.trim()
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(300)
-                    .collect::<String>()
-            });
+            let (prompt, ballot) = match &post.metadata.interaction {
+                Some(Interaction::Question(q)) => (Some(q), None),
+                Some(Interaction::Answer(a)) => (None, Some(a)),
+                _ => continue,
+            };
+            // Exact written responses can collapse across distinct parents
+            // without retaining or re-reading Markdown in the projection.
+            let written = ballot
+                .filter(|a| a.choice_ids.is_none())
+                .map(|_| Sha256::digest(post.body.as_bytes()).to_vec());
             insert.execute(params![
                 post.id,
                 post.metadata.author,
                 post.metadata.created_at as i64,
                 post.metadata.reply_to,
                 post.root_id(),
-                title,
-                prompt.as_ref().map(serde_json::to_string).transpose()?,
-                ballot
+                prompt.map(|q| &q.prompt),
+                prompt.map(serde_json::to_string).transpose()?,
+                ballot.map(serde_json::to_string).transpose()?,
+                written,
+                prompt.map(Prompt::fingerprint),
+                prompt.map(|q| q.pool_id(&post.id))
             ])?;
         }
     }
@@ -118,14 +128,16 @@ pub(super) fn refresh(db: &Connection) -> Result<()> {
              SELECT d.id FROM question_changed c CROSS JOIN question_docs d ON d.root=c.root
              WHERE d.prompt IS NOT NULL
          );
-         INSERT OR IGNORE INTO question_dirty SELECT d.parent,d.author
+         INSERT OR IGNORE INTO question_dirty SELECT d.pool,d.author
              FROM question_changed c CROSS JOIN question_docs d ON d.id=c.root
-             WHERE d.id=d.root AND d.ballot IS NOT NULL;
+             WHERE d.id=d.root AND d.ballot IS NOT NULL AND d.pool IS NOT NULL;
          DELETE FROM question_changed;",
     )?;
     {
-        let mut dirty = db.prepare("SELECT d.question,d.author,q.prompt FROM question_dirty d
-                                    LEFT JOIN question_docs q ON q.id=d.question ORDER BY d.question,d.author")?;
+        let mut dirty =
+            db.prepare("SELECT question,author FROM question_dirty ORDER BY question,author")?;
+        let mut lookup =
+            db.prepare("SELECT prompt FROM available_questions WHERE pool=? LIMIT 1")?;
         let mut rows = dirty.query([])?;
         let mut last_question = String::new();
         let mut prompt: Option<Prompt> = None;
@@ -133,8 +145,9 @@ pub(super) fn refresh(db: &Connection) -> Result<()> {
             let question: String = row.get(0)?;
             let author: String = row.get(1)?;
             if question != last_question {
-                prompt = row
-                    .get::<_, Option<String>>(2)?
+                prompt = lookup
+                    .query_row([&question], |r| r.get::<_, String>(0))
+                    .optional()?
                     .as_deref()
                     .map(serde_json::from_str)
                     .transpose()?;
@@ -148,6 +161,25 @@ pub(super) fn refresh(db: &Connection) -> Result<()> {
         tx.commit()?;
     }
     Ok(())
+}
+
+/// One representative for a signing key across independently published
+/// copies. Prefer a copy the author featured, breaking ties by immutable ID.
+struct Response {
+    id: String,
+    choices: Vec<String>,
+    written: Option<Vec<u8>>,
+    featured: bool,
+}
+
+impl Response {
+    fn agrees(&self, other: &Self) -> bool {
+        self.choices == other.choices && self.written == other.written
+    }
+
+    fn preferred_to(&self, other: &Self) -> bool {
+        (!self.featured, &self.id) < (!other.featured, &other.id)
+    }
 }
 
 fn refresh_slot(
@@ -164,46 +196,69 @@ fn refresh_slot(
         return Ok(());
     };
     let mut candidates = db.prepare_cached(
-        "SELECT d.ballot,p.id,h.ballot FROM question_docs d
+        "SELECT d.id,d.ballot,p.id,h.ballot,h.written FROM question_docs d
          JOIN question_public_posts p ON p.root=d.id AND p.author=d.author AND p.current
          LEFT JOIN question_docs h ON h.id=p.id
-         WHERE d.parent=? AND d.author=? AND d.id=d.root AND d.ballot IS NOT NULL",
+         WHERE d.pool=? AND d.author=? AND d.id=d.root AND d.ballot IS NOT NULL
+         ORDER BY d.id",
     )?;
     let mut rows = candidates.query([question, author])?;
     let mut insert = db.prepare_cached("INSERT INTO question_heads VALUES(?,?,?)")?;
-    let mut count = 0;
-    let mut chosen = None;
+    let mut previous_root = None;
+    let mut chosen: Option<Response> = None;
+    let mut conflict = false;
     while let Some(row) = rows.next()? {
-        let root: String = row.get(0)?;
-        if valid_selection(&root, prompt).is_none() {
+        let root: String = row.get(1)?;
+        if !serde_json::from_str::<Selection>(&root)?.matches(prompt) {
             continue;
         }
-        let id: String = row.get(1)?;
+        let root_id: String = row.get(0)?;
+        let id: String = row.get(2)?;
         insert.execute([question, author, &id])?;
-        count += 1;
-        // Never pick a winner by timestamp when two roots or heads collide.
-        chosen = if count == 1 {
-            row.get::<_, Option<String>>(2)?
-                .and_then(|json| valid_selection(&json, prompt))
-                .map(|s| (id, s))
-        } else {
-            None
+        // Multiple devices may reply to the same original via different
+        // reuses. Identical shared responses collapse across signed roots.
+        // Divergent edits of one root still need an explicit resolution.
+        if previous_root
+            .as_ref()
+            .is_some_and(|id| prompt.scope == "independent" || id == &root_id)
+        {
+            conflict = true;
+        }
+        previous_root = Some(root_id);
+        if conflict {
+            continue;
+        }
+        let Some(selection) = row
+            .get::<_, Option<String>>(3)?
+            .as_deref()
+            .map(serde_json::from_str::<Selection>)
+            .transpose()?
+            .filter(|s| s.matches(prompt))
+        else {
+            conflict = true;
+            continue;
         };
+        let mut choices = selection.choice_ids.unwrap_or_default();
+        choices.sort_unstable();
+        let response = Response {
+            id,
+            choices,
+            written: row.get(4)?,
+            featured: selection.profile,
+        };
+        match &chosen {
+            Some(first) if !first.agrees(&response) => conflict = true,
+            Some(first) if !response.preferred_to(first) => {}
+            _ => chosen = Some(response),
+        }
     }
-    if count != 0 {
-        let (id, choices, featured) = match chosen {
-            Some((
-                id,
-                Selection {
-                    profile,
-                    choice_ids,
-                    ..
-                },
-            )) => {
-                let mut ids = choice_ids.unwrap_or_default();
-                ids.sort_unstable();
-                (Some(id), Some(serde_json::to_string(&ids)?), profile)
-            }
+    if previous_root.is_some() {
+        let (id, choices, featured) = match chosen.filter(|_| !conflict) {
+            Some(r) => (
+                Some(r.id),
+                Some(serde_json::to_string(&r.choices)?),
+                r.featured,
+            ),
             None => (None, None, false),
         };
         db.prepare_cached("INSERT INTO question_slots VALUES(?,?,?,?,?)")?
@@ -212,7 +267,7 @@ fn refresh_slot(
     Ok(())
 }
 
-pub(super) fn lookup(db: &Connection, id: &str) -> Result<Prompt> {
+pub(crate) fn lookup(db: &Connection, id: &str) -> Result<Prompt> {
     let json: String = db
         .prepare_cached("SELECT prompt FROM available_questions WHERE id=?")?
         .query_row([id], |r| r.get(0))
@@ -221,15 +276,34 @@ pub(super) fn lookup(db: &Connection, id: &str) -> Result<Prompt> {
     Ok(serde_json::from_str(&json)?)
 }
 
-pub(super) fn totals(db: &Connection, id: &str, prompt: &Prompt) -> Result<Totals> {
+pub(crate) fn pool(db: &Connection, id: &str) -> Result<String> {
+    db.prepare_cached("SELECT pool FROM available_questions WHERE id=?")?
+        .query_row([id], |r| r.get(0))
+        .optional()?
+        .context("Question unavailable")
+}
+
+fn counts(row: &rusqlite::Row<'_>) -> rusqlite::Result<(u64, u64)> {
+    Ok((
+        u64::from(row.get::<_, u32>(0)?),
+        u64::from(row.get::<_, u32>(1)?),
+    ))
+}
+
+pub(crate) fn stats(db: &Connection, id: &str) -> Result<(u64, u64)> {
+    db.prepare_cached(
+        "SELECT askers,instances FROM available_questions JOIN question_pools USING(pool) WHERE id=?",
+    )?
+    .query_row([id], counts)
+    .optional()?
+    .context("Question unavailable")
+}
+
+pub(crate) fn totals(db: &Connection, id: &str, prompt: &Prompt) -> Result<Totals> {
+    let pool = pool(db, id)?;
     let (total, unresolved) = db
         .prepare_cached("SELECT total,unresolved FROM question_totals WHERE question=?")?
-        .query_row([id], |r| {
-            Ok((
-                u64::from(r.get::<_, u32>(0)?),
-                u64::from(r.get::<_, u32>(1)?),
-            ))
-        })
+        .query_row([&pool], counts)
         .optional()?
         .unwrap_or_default();
     let mut counts = prompt
@@ -239,7 +313,7 @@ pub(super) fn totals(db: &Connection, id: &str, prompt: &Prompt) -> Result<Total
         .collect::<std::collections::BTreeMap<_, _>>();
     let mut stmt =
         db.prepare_cached("SELECT choice,votes FROM question_counts WHERE question=?")?;
-    let mut rows = stmt.query([id])?;
+    let mut rows = stmt.query([pool])?;
     while let Some(row) = rows.next()? {
         counts.insert(row.get(0)?, u64::from(row.get::<_, u32>(1)?));
     }

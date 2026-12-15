@@ -4,7 +4,8 @@ use crate::protocol::{
 use crate::witness::{Checkpoint, KNOWN_ROOT, Receipt, Submission, WireCheckpoint};
 use anyhow::{Context, Result, ensure};
 use mdt_core::circle_mail::{Envelope, MailItem, PAGE, ReadInbox, inbox};
-use mdt_social::http::{SafeHttp, decode, public_url, read_limited};
+use mdt_core::document::MAX_FILE;
+use mdt_social::http::{SafeHttp, check_status, decode, public_url, read_limited};
 use serde_json::Value;
 use url::Url;
 
@@ -279,13 +280,14 @@ impl Client {
     }
     pub async fn read_post(&self, id: &str) -> Result<mdt_core::Document> {
         ensure!(mdt_core::document::valid_id(id), "Invalid post ID");
-        let post: mdt_core::Document = decode(
-            self.http
-                .get(self.base.join(&format!("v1/posts/{id}"))?)
-                .send()
-                .await?,
-        )
-        .await?;
+        let response = self
+            .http
+            .get(self.base.join(&format!("v1/posts/{id}"))?)
+            .send()
+            .await?;
+        check_status(&response)?;
+        let post: mdt_core::Document =
+            serde_json::from_slice(&read_limited(response, MAX_FILE).await?)?;
         ensure!(post.id == id, "Tracker returned a different post");
         post.verify()?;
         Ok(post)
@@ -294,15 +296,31 @@ impl Client {
         &self,
         query: mdt_core::catalog::Query,
     ) -> Result<crate::protocol::SearchPage> {
-        let page: crate::protocol::SearchPage = decode(
-            self.http
-                .post(self.base.join("v1/search")?)
-                .json(&query)
-                .send()
-                .await?,
-        )
-        .await?;
-        ensure!(page.posts.len() <= 50, "Search response exceeds limit");
+        let response = self
+            .http
+            .post(self.base.join("v1/search")?)
+            .json(&query)
+            .send()
+            .await?;
+        check_status(&response)?;
+        // The tracker spends one document budget per page, plus a cursor
+        // and up to 50 separators. Bound this before decoding untrusted JSON.
+        let page: crate::protocol::SearchPage =
+            serde_json::from_slice(&read_limited(response, MAX_FILE + 1024).await?)?;
+        ensure!(
+            page.posts.len() <= query.limit.unwrap_or(20).clamp(1, 50),
+            "Search response exceeds limit"
+        );
+        if let Some(next) = &page.next {
+            ensure!(
+                page.posts.last().is_some_and(|post| {
+                    post.id == next.id && post.metadata.created_at == next.created_at
+                }) && query.cursor.as_ref().is_none_or(|previous| {
+                    (next.created_at, &next.id) < (previous.created_at, &previous.id)
+                }),
+                "Invalid search cursor"
+            );
+        }
         for post in &page.posts {
             post.verify()?;
             ensure!(

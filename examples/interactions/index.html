@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <title>Interactions · MDT</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="gallery.css" />
+  </head>
+  <body>
+    <header>
+      <strong class="brand"
+        ><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+          <rect width="24" height="24" rx="6" fill="#9694ff" />
+          <path
+            fill="#171727"
+            d="M4 18V6h3l5 6 5-6h3v12h-3v-7l-5 6-5-6v7z"
+          /></svg
+        >MDT</strong
+      ><span class="slash">/</span>Interaction gallery
+      <span class="space"></span>
+      <span class="demo"><i></i> Sample data</span>
+      <button id="reset">Reset demo</button>
+    </header>
+    <div class="shell">
+      <aside>
+        <nav id="rail" aria-label="Interactions"></nav>
+        <select aria-label="Interaction" id="mobile"></select>
+      </aside>
+      <main>
+        <div class="top">
+          <div id="crumb"></div>
+          <div class="space"></div>
+          <span id="position"></span>
+          <button id="prev" aria-label="Previous interaction"></button>
+          <button id="next" aria-label="Next interaction"></button>
+        </div>
+        <div id="stage"></div>
+        <footer><span id="foot"></span><button id="continue"></button></footer>
+      </main>
+    </div>
+    <dialog id="studio" aria-label="Customize the results">
+      <div class="top">
+        <strong>Customize the results</strong>
+        <div class="space"></div>
+        <button id="close" aria-label="Close">×</button>
+      </div>
+      <div class="studio-inner">
+        <div class="controls">
+          <label
+            >Heading<input type="text" id="heading" maxlength="80"
+          /></label>
+          <label
+            >Display<select id="display">
+              <option value="bars">Bars</option>
+              <option value="dots">Dots</option>
+              <option value="table">Table</option>
+            </select></label
+          >
+          <label
+            >Color<select id="hue">
+              <option value="iris">Iris</option>
+              <option value="jade">Jade</option>
+              <option value="amber">Apricot</option>
+            </select></label
+          >
+          <label><input id="sort" type="checkbox" /> Highest first</label>
+        </div>
+        <div id="preview"></div>
+      </div>
+      <p class="hint">
+        Export a standalone snapshot with the displayed totals. It omits
+        individual answers and stays separate from the signed posts.
+      </p>
+      <div class="actions">
+        <button id="source">Show source</button
+        ><button id="copy">Copy HTML</button
+        ><button class="primary" id="save">Save HTML</button>
+      </div>
+      <textarea id="code" aria-label="View source" readonly hidden></textarea>
+    </dialog>
+    <div role="status" class="toast" id="toast"></div>
+    <script src="gallery.js"></script>
+  </body>
+</html>

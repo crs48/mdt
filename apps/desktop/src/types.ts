@@ -10,6 +10,27 @@ export type FeedbackMetadata = {
   area: string;
   stack_trace?: string;
 };
+export type QuestionMode = "single" | "multiple" | "text";
+export type Prompt = {
+  v: 1;
+  prompt: string;
+  mode: QuestionMode;
+  scope: "shared" | "independent";
+  reuse_of?: string;
+  options: { id: string; label: string }[];
+};
+export type Interaction =
+  | ({ kind: "question" } & Prompt)
+  | { kind: "answer"; v: 1; profile: boolean; choice_ids?: string[] }
+  | {
+      kind: "poll_report";
+      v: 1;
+      scope: "public_local";
+      question_ids: string[];
+      counts: Record<string, number>;
+      respondents: number;
+      unresolved: number;
+    };
 export type Post = {
   id: string;
   signature: string;
@@ -19,6 +40,7 @@ export type Post = {
     ai?: Attribution[];
     feedback?: FeedbackMetadata;
     format: string;
+    interaction?: Interaction;
     author: string;
     name: string;
     created_at: number;

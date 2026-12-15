@@ -25,11 +25,21 @@ import {
   useContext,
 } from "react";
 
-import type { Post } from "./types";
+import type { Interaction, Post, QuestionMode } from "./types";
 import { PostContent } from "./PostContent";
-import { promptProse, questionContent } from "./questionMarker";
+import {
+  QuestionComposer,
+  type QuestionMatch,
+  type QuestionDraft,
+} from "./QuestionComposer";
+import {
+  promptProse,
+  questionContent,
+  stripPromptHeading,
+} from "./questionMarker";
 export { questionLink, questionContent } from "./questionMarker";
 import "./questions.css";
+import "./question-composer.css";
 
 import {
   useQuestionPage,
@@ -47,6 +57,7 @@ export type Destination = {
   id?: string;
   person?: string;
   ask?: boolean;
+  reuse?: QuestionMatch;
   parent?: Post;
   choice?: string;
   mode?: "single" | "multiple" | "text";
@@ -78,23 +89,16 @@ function PageEnd({ pages, noun }: { pages: Pages; noun: string }) {
 }
 const replies = (n: number) => n + " " + (n === 1 ? "answer" : "answers");
 const content = questionContent;
-const title = (q: Question) =>
-  content(q.post).split("\n")[0].replace(/^# /, "");
-// A custom signed prompt may include context beyond the generated list of choices.
+const title = (q: Question) => q.prompt.prompt;
 const description = (q: Question) =>
-  promptProse(q.post, q.prompt.options).split("\n").slice(1).join("\n").trim();
+  stripPromptHeading(promptProse(q.post, q.prompt.options), title(q)).trim();
+const askKey = (page: Destination) =>
+  "ask:" + (page.parent?.id ?? "new") + ":" + (page.reuse?.id ?? "");
+const poolKey = (q: Question) =>
+  q.prompt.scope === "shared" ? q.fingerprint : q.post.id;
 const explanation = (p: Post) =>
   content(p).replace(/^\*\*My answer: .*?\*\*(?:\n\n|$)/, "");
-const encode = (kind: string, value: object, text: string) =>
-  "<!--mdt-" +
-  kind +
-  ":" +
-  JSON.stringify({ v: 1, ...value }).replace(
-    /[<>-]/g,
-    (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
-  ) +
-  "-->\n\n" +
-  text;
+type Submission = { body: string; interaction: Interaction };
 const answer = (q: Question, id: string) =>
   q.answers.find((a) => a.selection && a.post.metadata.author === id);
 const request = (request: object) => invoke("network_request", { request });
@@ -264,7 +268,8 @@ export function Questions({
   useEffect(() => {
     const d = dialog.current!;
     d.showModal();
-    if (initial.ask) d.querySelector<HTMLInputElement>(".q-ask input")?.focus();
+    if (initial.ask)
+      d.querySelector<HTMLElement>(".q-ask input, .q-ask textarea")?.focus();
     else d.focus();
     return () => {
       d.close();
@@ -308,17 +313,18 @@ export function Questions({
   const retryAction = useRef<(() => void) | null>(null);
   const retry = useRef({ input: "", key: "" });
   async function save(
-    body: string,
+    { body, interaction }: Submission,
     parent: string | null,
     parents: string[] = [],
   ) {
-    const input = JSON.stringify([body, parent, parents]);
+    const input = JSON.stringify([body, interaction, parent, parents]);
     if (retry.current.input !== input)
       retry.current = { input, key: crypto.randomUUID() };
     const key = retry.current.key;
     if (parents.length) {
       await request({
         method: "revise",
+        interaction,
         parents,
         body,
         keep_media: true,
@@ -328,6 +334,7 @@ export function Questions({
       return;
     }
     const post = await invoke<Post>("publish_question_post", {
+      interaction,
       body,
       parent,
       idempotencyKey: key,
@@ -354,11 +361,10 @@ export function Questions({
       if (queue) advance((n) => n + 1);
       if (!person && !page.ask && q) pin(queue ? "" : q.post.id);
       if (page.ask) {
-        for (const k of ["labels", "question", "mode", "description"])
-          drafts.delete(me + ":" + (page.parent?.id ?? "new") + ":" + k);
+        drafts.delete(me + ":" + askKey(page));
       } else if (q)
         for (const k of drafts.keys())
-          if (k.startsWith(me + ":" + q.post.id + ":")) drafts.delete(k);
+          if (k.startsWith(me + ":" + poolKey(q) + ":")) drafts.delete(k);
       if (created && page.ask)
         route([...path.slice(0, -1), { id: created.id }]);
       void refresh().catch(() =>
@@ -635,7 +641,7 @@ export function Questions({
                   key={v.post.id}
                   disabled={busy}
                   aria-current={
-                    !person && !page.ask && q?.post.id === v.post.id
+                    !person && !page.ask && !!q && poolKey(q) === poolKey(v)
                   }
                   onClick={() => {
                     if (!busy) select(v.post.id);
@@ -650,8 +656,8 @@ export function Questions({
                     )}
                     {v.post.metadata.author === me
                       ? "You"
-                      : v.post.metadata.name}{" "}
-                    ·{" "}
+                      : v.post.metadata.name}
+                    {v.askers > 1 ? " +" + (v.askers - 1) : ""} ·{" "}
                     {queue
                       ? v.prompt.mode === "text"
                         ? "Written"
@@ -751,16 +757,13 @@ export function Questions({
             }
           >
             {page.ask ? (
-              <div className="q-ask">
-                <Ask
-                  key={page.parent?.id}
-                  parent={page.parent}
-                  mode={page.mode}
-                  submit={(body) =>
-                    run(() => save(body, page.parent?.id ?? null))
-                  }
-                />
-              </div>
+              <Ask
+                key={askKey(page)}
+                page={page}
+                submit={(body) =>
+                  run(() => save(body, page.parent?.id ?? null))
+                }
+              />
             ) : !person ? (
               q ? (
                 <Detail
@@ -797,8 +800,22 @@ export function Questions({
                   me={me}
                   profile={profile}
                   thread={thread}
+                  reuse={() =>
+                    go({
+                      ask: true,
+                      reuse: {
+                        id: q.post.id,
+                        name: name(q.post.metadata.author),
+                        prompt: q.prompt,
+                        total: q.total,
+                        askers: q.askers,
+                        answered: !!answer(q, me),
+                        exact: true,
+                      },
+                    })
+                  }
                   submit={(body, parents) =>
-                    run(() => save(body, q.post.id, parents))
+                    run(() => save(body, q.answer_to, parents))
                   }
                   withdraw={(p) =>
                     run(async () => {
@@ -973,139 +990,29 @@ export function Questions({
   );
 }
 function Ask({
+  page,
   submit,
-  parent,
-  mode: initial,
 }: {
-  submit: (body: string) => void;
-  parent?: Post;
-  mode?: string;
+  page: Destination;
+  submit: (body: Submission) => void;
 }) {
-  const key = (parent?.id ?? "new") + ":";
-  const [mode, choose] = useDraft(key + "mode", initial ?? "single"),
-    [labels, edit] = useDraft(key + "labels", ["", ""]),
-    [question, ask] = useDraft(key + "question", ""),
-    [context, describe] = useDraft(key + "description", "");
-  const [addingContext, addContext] = useState(!!context);
-  const options =
-    mode === "text"
-      ? []
-      : labels.map((s, i) => ({ id: "o" + i, label: s.trim() }));
-  const valid =
-    question.trim() &&
-    options.every(
-      (o) => o.label && new TextEncoder().encode(o.label).length <= 120,
-    ) &&
-    new Set(options.map((o) => o.label)).size === options.length;
+  const [draft, change] = useDraft<QuestionDraft>(askKey(page), {
+    question: page.reuse?.prompt.prompt ?? "",
+    mode: page.reuse?.prompt.mode ?? page.mode ?? "single",
+    labels: page.reuse?.prompt.options.length
+      ? page.reuse.prompt.options.map((o) => o.label)
+      : ["", ""],
+    scope: "shared",
+    context: "",
+    reuse: page.reuse,
+  });
   return (
-    <>
-      <small>
-        <Globe2 size={15} />
-        Public question
-      </small>
-      <h2>Ask a question</h2>
-      {parent && (
-        <blockquote>
-          In reply to {parent.metadata.name}
-          <p>{content(parent).slice(0, 180)}</p>
-        </blockquote>
-      )}
-      <input
-        autoFocus
-        aria-label="Question"
-        placeholder="What are you curious about?"
-        maxLength={300}
-        value={question}
-        onChange={(e) => ask(e.target.value)}
-      />
-      {addingContext ? (
-        <textarea
-          aria-label="Question context"
-          autoFocus={!context}
-          maxLength={6000}
-          placeholder="Add details in Markdown"
-          value={context}
-          onChange={(e) => describe(e.target.value)}
-        />
-      ) : (
-        <button className="q-add-context" onClick={() => addContext(true)}>
-          <AlignLeft size={14} />
-          Add context
-        </button>
-      )}
-      <nav>
-        {[
-          ["text", "Written answer"],
-          ["single", "Pick one"],
-          ["multiple", "Pick several"],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            aria-pressed={mode === id}
-            onClick={() => choose(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-      {options.map((o, i) => (
-        <div className="q-row" key={o.id}>
-          <span>{i + 1}</span>
-          <input
-            aria-label={"Choice " + (i + 1)}
-            maxLength={120}
-            placeholder={"Choice " + (i + 1)}
-            value={labels[i]}
-            onChange={(e) =>
-              edit(labels.map((l, j) => (i === j ? e.target.value : l)))
-            }
-          />
-          {options.length > 2 && (
-            <button
-              aria-label={"Remove choice " + (i + 1)}
-              onClick={() => edit(labels.filter((_, j) => i !== j))}
-            >
-              ×
-            </button>
-          )}
-        </div>
-      ))}
-      {options.length > 0 && options.length < 20 && (
-        <button onClick={() => edit([...labels, ""])}>+ Add choice</button>
-      )}
-      {options.some((o) => new TextEncoder().encode(o.label).length > 120) ? (
-        <p role="alert">Shorten each choice to 120 bytes.</p>
-      ) : options.some(
-          (o, i) =>
-            o.label && options.some((b, j) => i !== j && o.label === b.label),
-        ) ? (
-        <p role="alert">Give each choice a distinct name.</p>
-      ) : (
-        <p>Each account can publish one answer and revise it later.</p>
-      )}
-      <button
-        title="⌘ / Ctrl + Enter"
-        aria-keyshortcuts="Meta+Enter Control+Enter"
-        className="q-primary"
-        disabled={!valid}
-        onClick={() =>
-          submit(
-            encode(
-              "question",
-              options.length ? { mode, options } : { mode },
-              "# " +
-                question.trim() +
-                (context.trim() ? "\n\n" + context.trim() : "") +
-                (options.length
-                  ? "\n\n" + options.map((o) => "- " + o.label).join("\n")
-                  : ""),
-            ),
-          )
-        }
-      >
-        Publish question<kbd aria-hidden="true">⌘ ↵</kbd>
-      </button>
-    </>
+    <QuestionComposer
+      draft={draft}
+      change={change}
+      parent={page.parent}
+      submit={submit}
+    />
   );
 }
 const picks = (q: Question, ids?: string[] | null) =>
@@ -1133,13 +1040,15 @@ function Detail({
   profile,
   thread,
   submit,
+  reuse,
   withdraw,
 }: {
   q: Question;
   me: string;
   profile: (id: string) => React.ReactNode;
   thread: (p: Post) => void;
-  submit: (body: string, parents: string[]) => void;
+  submit: (submission: Submission, parents: string[]) => void;
+  reuse: () => void;
   withdraw: (p: Post) => void;
   end: React.ReactNode;
   queue?: Queue;
@@ -1183,6 +1092,22 @@ function Detail({
         )}
       </div>
       <h2>{title(q)}</h2>
+      <div className="q-scope-note">
+        <small>
+          {q.prompt.scope === "shared"
+            ? q.instances > 1
+              ? "Answers shared across " +
+                q.instances.toLocaleString() +
+                " posts"
+              : "Shared question"
+            : "Separate answers for this post"}
+        </small>
+        {!queue && !results && q.current && q.prompt.scope === "shared" && (
+          <button onClick={reuse}>
+            <Plus size={14} /> Ask this too
+          </button>
+        )}
+      </div>
       {description(q) && (
         <div className="q-context">
           <PostContent
@@ -1199,7 +1124,10 @@ function Detail({
       )}
       {!q.current && (
         <p>
-          This version has been revised. Its answers stay with this version.
+          This version has been revised.{" "}
+          {q.prompt.scope === "shared"
+            ? "Its answers still appear on matching shared questions."
+            : "Its answers stay with this version."}
         </p>
       )}
       {!!q.unresolved && !queue && (
@@ -1215,7 +1143,14 @@ function Detail({
               extra versions in the thread history before merging here.
             </p>
           ) : roots.length > 1 ? (
-            <p>Multiple answers found. Withdraw extra answers to count one.</p>
+            <div className="q-conflicts">
+              <h3>Review your answers</h3>
+              <p>
+                {mine.some((a) => a.selection)
+                  ? "These answers match and count once. Keep one to edit it here."
+                  : "These answers conflict. None count until you withdraw the extras."}
+              </p>
+            </div>
           ) : (
             <Editor
               key={mine.map((a) => a.post.id).join()}
@@ -1229,8 +1164,33 @@ function Detail({
             />
           )}
           {roots.map((p) => (
-            <div key={p.id}>
-              {roots.length > 1 && <p>{content(p)}</p>}
+            <div
+              key={p.id}
+              className={roots.length > 1 ? "q-answer-copy" : undefined}
+            >
+              {roots.length > 1 && (
+                <>
+                  <button className="q-copy-thread" onClick={() => thread(p)}>
+                    {new Date(p.metadata.created_at * 1000).toLocaleString()} ·
+                    Open reply <ArrowUpRight size={13} />
+                  </button>
+                  {mine
+                    .filter((v) => root(v.post) === root(p))
+                    .map(({ post }) => (
+                      <Response
+                        key={post.id}
+                        q={q}
+                        a={{
+                          post,
+                          selection:
+                            post.metadata.interaction?.kind === "answer"
+                              ? post.metadata.interaction
+                              : null,
+                        }}
+                      />
+                    ))}
+                </>
+              )}
               {confirm === p.id ? (
                 <>
                   <p>
@@ -1259,7 +1219,7 @@ function Detail({
         !results && (
           <>
             <div className="q-discussion">
-              <h3>Public answers</h3>
+              <h3>{q.instances > 1 ? "Shared answers" : "Public answers"}</h3>
               <button onClick={() => thread(q.post)}>
                 <MessageCircle size={15} />
                 Open thread
@@ -1298,11 +1258,11 @@ function Editor({
   choice?: string;
   mine: Answer[];
   multiple: boolean;
-  submit: (body: string, parents: string[]) => void;
+  submit: (submission: Submission, parents: string[]) => void;
 }) {
   const a = mine[0],
     written = q.prompt.mode === "text";
-  const draft = q.post.id + ":" + mine.map((v) => v.post.id).join();
+  const draft = poolKey(q) + ":" + mine.map((v) => v.post.id).join();
   const [editing, edit] = useDraft(draft + "editing", !a?.selection),
     [ids, pick] = useDraft<string[]>(
       draft + "ids",
@@ -1453,19 +1413,20 @@ function Editor({
           title="⌘ / Ctrl + Enter"
           aria-keyshortcuts="Meta+Enter Control+Enter"
           className="q-primary"
-          disabled={
-            written
-              ? !text.trim() || text.trim().startsWith("<!--mdt-")
-              : !ids.length
-          }
+          disabled={written ? !text.trim() : !ids.length}
           onClick={() =>
             submit(
-              encode(
-                "answer",
-                { choice_ids: written ? undefined : ids, profile: feature },
-                (written ? "" : "**My answer: " + picks(q, ids) + "**\n\n") +
+              {
+                interaction: {
+                  kind: "answer",
+                  v: 1,
+                  choice_ids: written ? undefined : ids,
+                  profile: feature,
+                },
+                body:
+                  (written ? "" : "**My answer: " + picks(q, ids) + "**\n\n") +
                   text.trim(),
-              ),
+              },
               mine.slice(0, 8).map((v) => v.post.id),
             )
           }
@@ -1482,7 +1443,9 @@ function Editor({
       </div>
       <small className="q-notice">
         <Globe2 size={13} />
-        Public even when unfeatured. Previous answers may remain visible.
+        {q.prompt.scope === "shared"
+          ? "Your public answer appears on all matching shared questions, even when unfeatured."
+          : "Public even when unfeatured. Previous answers may remain visible."}
       </small>
     </article>
   );

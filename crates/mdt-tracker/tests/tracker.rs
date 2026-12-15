@@ -8,6 +8,61 @@ use mdt_tracker::{
 };
 use std::sync::Arc;
 
+#[tokio::test]
+async fn large_verified_documents_use_separate_search_pages() -> anyhow::Result<()> {
+    use mdt_core::{
+        Document,
+        document::{MAX_BODY, MAX_HEADER},
+        proof,
+    };
+    use sha2::{Digest, Sha256};
+
+    let profile = tempfile::tempdir()?;
+    let data = tempfile::tempdir()?;
+    let store = Store::open(profile.path())?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let client = Client::new(&format!("http://{}", listener.local_addr()?))?;
+    let app = router(Server::open(data.path())?, data.path().join("web"));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    // Sign an exact-limit TOML header. The archive must preserve the comment
+    // byte for byte even though it doesn't appear in the metadata projection.
+    let mut full = Document::create(store.identity(), "Full", "x".repeat(MAX_BODY), None, None)?;
+    let padding = MAX_HEADER - full.header.len() - 2;
+    full.header.push_str(&format!("#{}\n", "x".repeat(padding)));
+    full.id = hex::encode(Sha256::digest(full.canonical_markdown()?));
+    full.signature = proof::sign(store.identity(), std::slice::from_ref(&full.id))?.remove(0);
+    assert!(full.to_markdown()?.len() > 300 * 1024);
+    // JSON escaping makes a second, smaller file nearly fill the wire budget.
+    let escaped = store.publish("\\".repeat(250 * 1024), None)?;
+    let mut ids = Vec::new();
+    for post in [full, escaped] {
+        assert!(serde_json::to_vec(&post)?.len() > 300 * 1024);
+        client
+            .cache_post(&PublicPost::create(store.identity(), post.clone())?)
+            .await?;
+        assert_eq!(client.read_post(&post.id).await?, post);
+        ids.push(post.id);
+    }
+    let first = client.search(Default::default()).await?;
+    assert_eq!(first.posts.len(), 1);
+    assert!(first.next.is_some());
+    let second = client
+        .search(mdt_core::catalog::Query {
+            cursor: first.next,
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(second.posts.len(), 1);
+    assert!(second.next.is_none());
+    let mut received = vec![first.posts[0].id.clone(), second.posts[0].id.clone()];
+    received.sort();
+    ids.sort();
+    assert_eq!(ids, received);
+    server.abort();
+    Ok(())
+}
+
 #[test]
 fn tracker_cache_converges_on_revision_heads_when_documents_arrive_out_of_order() {
     let root = tempfile::tempdir().unwrap();

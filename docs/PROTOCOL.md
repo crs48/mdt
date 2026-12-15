@@ -6,7 +6,7 @@ implemented, including autonomous publication by delegated devices and account p
 
 ## Sealed Markdown files
 
-New profiles use `mdt.post.v4` and `mdt.withdrawal.v3`. Earlier documents and
+New profiles use `mdt.post.v5` and `mdt.withdrawal.v3`. Earlier documents and
 Ed25519-only profiles are incompatible. The public viewer can separately
 verify [archived links](HOSTING.md#preserve-existing-classic-links) under
 their original format. A failed hybrid check never falls back to Ed25519.
@@ -30,7 +30,7 @@ The TOML header has one root table, `metadata`. It contains:
 
 | Field | Encoding |
 | --- | --- |
-| `format` | `mdt.post.v4` or `mdt.withdrawal.v3`; included in the signed bytes |
+| `format` | `mdt.post.v5` or `mdt.withdrawal.v3`; included in the signed bytes |
 | `author` | Commitment to both public keys, 32 bytes as lowercase hex |
 | `name` | Nonblank display name, at most 80 UTF-8 bytes |
 | `created_at` | Positive integer Unix seconds within JavaScript's safe integer range |
@@ -40,13 +40,35 @@ The TOML header has one root table, `metadata`. It contains:
 | `attachments` | Array of `{hash, name, mime, size}` descriptors |
 | `ai` | Optional array of up to eight credits with provider, optional model ID, reported flag and optional reviewed chat history |
 | `feedback` | Optional version, area and optional stack trace for feedback posts |
+| `interaction` | Optional [question, answer or poll report](QUESTIONS.md#how-the-files-fit-together) on a native post |
 | `revision` | Optional `{root, parents}` referencing earlier immutable file hashes |
 | `withdrawal` | Required only on withdrawals: `{root, scope: "post"}` |
 
 Duplicate/unknown fields and incorrect types are rejected. Missing `reply_to`
-and `source` become null in the JSON projection. Missing `revision` and
+and `source` become null in the JSON projection. Missing `interaction`, `revision` and
 `withdrawal` stay omitted. Header parsing handles delimiter lines inside TOML
 multiline strings. Native dates and floats do not substitute for strings or integers.
+
+A native post can carry one interaction. `reply_to` identifies an exact signed
+version, including when a question is itself a reply. Validate the shape of an
+answer on receipt. Check its choices against the matching question once that
+version is available. Only typed answer replies can enter the tally. Changing
+the signed metadata changes the post ID even if the prose is identical.
+
+## Shared question identity
+
+A `kind = "question"` interaction has `v = 1`, a single-line `prompt` (1–1,200 UTF-8 bytes, no leading or trailing whitespace, control characters or Unicode line/paragraph separators), a `scope`, a response `mode` and an ordered array of `options`. Text questions may omit the array, which defaults to empty. These fields are required for the current question schema. Earlier experimental question files without a prompt or scope cannot be inferred from Markdown.
+
+Compute the lowercase hexadecimal SHA-256 of the ASCII domain `MDT question definition v1`, one zero byte and the UTF-8 JCS serialization of `[v, prompt, mode, options]`. Each option has exactly `id` and `label` keys. Preserve all case, punctuation, spacing, option order and Unicode code points. Use the following tally keys.
+
+| Signed scope | Local tally key |
+| --- | --- |
+| `shared` | `shared:` followed by the definition fingerprint |
+| `independent` | Exact signed document ID |
+
+The optional `reuse_of` field on shared questions names a source document. It is signed attribution. Comparing the definitions establishes equivalence. A client may direct a reply to that source only if it can verify availability and a matching shared tally key. `reply_to` on the question remains available for ordinary threading. Each answer's exact parent determines its eligibility.
+
+A poll report includes `question_ids`, a sorted list of 1–128 distinct hashes covering all locally visible question versions in the tally, including its reply parent. The verifier checks that every referenced question belongs to the same tally and that the selected version is covered. A signed claim does not establish global completeness. See [response resolution and report validation](QUESTIONS.md#what-counts).
 
 ## Hybrid proofs and compaction
 
@@ -104,7 +126,7 @@ archived links separately. New profiles do not ingest earlier formats.
 
 ## Public posts addressed to circles
 
-Circle posts use the same sealed `mdt.post.v4` files as other posts. The unversioned `mdt.audience` directive is part of the signed Markdown body. Readers that understand the file format can verify its bytes even if they ignore the audience hint. Changing the circle ID requires a new signature and a new file ID. Readers ignore unknown optional audience fields.
+Circle posts use the same sealed `mdt.post.v5` files as other posts. The unversioned `mdt.audience` directive is part of the signed Markdown body. Readers that understand the file format can verify its bytes even if they ignore the audience hint. Changing the circle ID requires a new signature and a new file ID. Readers ignore unknown optional audience fields.
 
 ```markdown
 <!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x"} -->
@@ -136,7 +158,7 @@ An invitation address is `mdt-mail-v1:` followed by the unpadded base64url encod
 
 Each device signs a `device_post_v1` message within the existing encrypted inbox protocol. It binds the primary account, grant signature, increasing positive revision and exact proposed Markdown (up to 8 KiB). Each grant has one relay slot and one pending request. Only a newer signed revision for the same active grant can replace a pending request. The relay can delay or drop requests. A recipient can revoke a device without contacting the relay.
 
-The primary checks the grant, request signature and reviewed revision again in the transaction that publishes a new, ordinary `mdt.post.v4` file. Approval signs only the reviewed text using the primary account's key, display name and publication time. No attachment, crosspost, revision, withdrawal, membership or other account authority is transferred. A dismissed or approved revision stays consumed. Offline peers verify the published file normally and need no device list. See [device operation and recovery](SIGNING_KEYS.md).
+The primary checks the grant, request signature and reviewed revision again in the transaction that publishes a new, ordinary `mdt.post.v5` file. Approval signs only the reviewed text using the primary account's key, display name and publication time. No attachment, crosspost, revision, withdrawal, membership or other account authority is transferred. A dismissed or approved revision stays consumed. Offline peers verify the published file normally and need no device list. See [device operation and recovery](SIGNING_KEYS.md).
 
 
 **Feed behavior.** The home feed matches the opaque ID against locally joined rosters and checks the original poster against the current member list. The Following tab additionally applies its author filter. Signed replies and revisions inherit the thread's circle. Ancestry can arrive out of order. Direct reads and public replication remain available, and older clients may show the post in any feed. Circle posts cannot cross-post through MDT to destinations that lack this audience convention.
@@ -245,7 +267,7 @@ in the feed; it does not promise full media retention forever.
 
 ## Peer exchange
 
-The iroh ALPN is `mdt/posts/3`. Transport keys are distinct from author signing
+The iroh ALPN is `mdt/posts/4`. Transport keys are distinct from author signing
 keys. `mdt1:` tickets contain base64url JSON with an endpoint address, author key,
 name, and persistent database epoch; the author signs the typed JSON encoding
 prefixed by `MDT peer ticket v1` and NUL. The ticket signature binds the endpoint
@@ -268,9 +290,10 @@ Local imports stay out of the public log until explicitly shared.
 
 | Bound | Current value |
 | --- | --- |
-| Body / imported body / `.mdt` file | 256 / 256 / 300 KiB |
-| Header | 16 KiB |
-| JSON document envelope | 300 KiB, including the retained header and JSON escaping |
+| Body / imported body / `.mdt` file | 256 / 256 / 512 KiB |
+| Signed TOML header | 64 KiB including final LF, excluding fences and detachable proof |
+| Header structure | 8 nested containers including root, 1,024 table keys total, 256 entries per array or table |
+| JSON document envelope | 512 KiB, including the retained header and JSON escaping |
 | Attachments | 32; 50 MiB each; 100 MiB total per post |
 | Local post data / media data | 512 MiB each; at most 100,000 posts |
 | Peer ticket / request | 16 KiB / 1 KiB |
@@ -279,6 +302,14 @@ Local imports stay out of the public log until explicitly shared.
 | Incoming connections | 2 light / 16 full, maximum 120 seconds each; off refuses new sessions |
 | Network operation timeout | 20 seconds; 90 seconds for one media stream |
 | Feed page | 50 posts, keyset pagination |
+
+Both byte limits apply independently. The file and wire budgets reserve room
+for the longest standalone proof, including after compaction. The JSON projection
+repeats some header values and escapes control characters. A valid-sized Markdown
+body can therefore still be too expensive to transmit. Validate these budgets
+before publishing. The TOML lexer looks only in the bounded header window and
+recognizes a closing fence outside strings. The decoder checks structural bounds
+before applying schema defaults. Field-specific bounds can be smaller.
 
 The post quota reserves the maximum standalone proof length per entry, even
 when physical proof storage is shared. Quota exhaustion stops acceptance with an error. Automatic retention/eviction,
@@ -304,7 +335,7 @@ control signature contains the Ed25519 key, the ML-DSA public key digest and a
 64-byte Ed25519 signature over `"MDT control v1\0" || raw author ID || typed message`.
 Control signatures cannot substitute for document proofs.
 
-The `mdt/posts/3` request set includes `{"request":"pull_author","author":"<64 hex author ID>","after":0}`. Responses filter global sequence values through an `(author, seq)` index. A receiver checks that **every** returned post has the requested author before verifying/committing the page. Cursor keys include the requested author, transport endpoint and epoch. Gaps in a global sequence are normal; an empty terminal page leaves the cursor unchanged.
+The `mdt/posts/4` request set includes `{"request":"pull_author","author":"<64 hex author ID>","after":0}`. Responses filter global sequence values through an `(author, seq)` index. A receiver checks that **every** returned post has the requested author before verifying/committing the page. Cursor keys include the requested author, transport endpoint and epoch. Gaps in a global sequence are normal; an empty terminal page leaves the cursor unchanged.
 
 Legacy `pull` is still served within local budgets. Current clients always send `pull_author` and require updated servers; unsupported requests fail rather than falling back to a broad replica dump. Normal sync requests the ticket owner's author key; explicit replica retrieval supplies the original author's key. Media repair during sync is limited to that author. Targeted `get`/`blob` remain available for content-addressed retrieval.
 
@@ -312,7 +343,7 @@ Uploads share node-wide request and byte token buckets, plus per-session byte li
 
 ## Optional contribution-aware retrieval
 
-`mdt/selection/1` provides a bounded availability and contribution-hint probe alongside the `mdt/posts/3` document protocol. New clients rank a randomized provider sample by measured response time and a bounded ratio preference, hedge stalled document requests, and distribute independent attachments across peers. Unknown hints fall back to ordinary retrieval; neither hints nor a positive ratio grant serving permissions or replace signature/hash checks. Local traffic counters are checkpointed to private TOML. See [wire bounds, accounting semantics, and validation](PEER_SELECTION.md).
+`mdt/selection/1` provides a bounded availability and contribution-hint probe alongside the `mdt/posts/4` document protocol. New clients rank a randomized provider sample by measured response time and a bounded ratio preference, hedge stalled document requests, and distribute independent attachments across peers. Unknown hints fall back to ordinary retrieval; neither hints nor a positive ratio grant serving permissions or replace signature/hash checks. Local traffic counters are checkpointed to private TOML. See [wire bounds, accounting semantics, and validation](PEER_SELECTION.md).
 
 ## Long-form and Substack imports
 
@@ -322,7 +353,7 @@ publication origin; `post_id` is the source article slug, and `url` and
 changes can create a separate import; a connection does not prove ownership.
 
 Article titles/subtitles are ordinary signed Markdown, not a separate body format.
-Long articles use the same sealed-file format, 16 KiB header cap and 300 KiB
+Long articles use the same sealed-file format, 64 KiB header cap and 512 KiB
 file/wire budget. Any format upgrade creates new signed bytes and a new file ID.
 
 Public-feed copies include an excerpt notice. A later full export can create a
@@ -334,7 +365,7 @@ Mobile serving additionally requires fresh native power, Wi-Fi, cost, and foregr
 
 ## Signed social references
 
-The desktop client uses these Markdown conventions within `mdt.post.v4`.
+The desktop client uses these Markdown conventions within `mdt.post.v5`.
 The existing file signature covers the entire reference. Angle-bracket terms
 below stand for lowercase 64-digit hex values. The brackets around the link
 labels are literal Markdown.

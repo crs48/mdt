@@ -1,5 +1,5 @@
 //! Read-only, paginated access for AI clients. Never opens identity or token files.
-use crate::{Attachment, Document, FeedCursor, Source};
+use crate::{Attachment, Document, FeedCursor, Source, document::MAX_FILE, questions::Interaction};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,8 @@ pub struct Entry {
     pub created_at: u64,
     pub body: String,
     pub body_truncated: bool,
+    pub reply_to: Option<String>,
+    pub interaction: Option<Interaction>,
     pub source: Option<Source>,
     pub attachments: Vec<Attachment>,
     pub revision: Option<crate::document::Revision>,
@@ -61,6 +63,7 @@ pub struct Stats {
 pub struct Catalog(Connection, PathBuf);
 impl Catalog {
     pub fn open(root: &Path) -> Result<Self> {
+        crate::journal::check_profile_format(root)?;
         let db = Connection::open_with_flags(
             root.join("mdt.sqlite"),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -105,38 +108,41 @@ impl Catalog {
              AND p.created>=?6 AND p.created<?7
              ORDER BY created DESC,id DESC LIMIT ?8"
         ))?;
-        let rows = stmt
-            .query_map(
-                params![
-                    include_private,
-                    cursor.created_at.min(i64::MAX as u64) as i64,
-                    cursor.id,
-                    query.author,
-                    text,
-                    since,
-                    before,
-                    (limit + 1) as i64
-                ],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let more = rows.len() > limit;
-        let posts = rows
-            .into_iter()
-            .take(limit)
-            .map(|(raw, public)| {
-                let post: Document = serde_json::from_str(&raw)?;
-                Ok(entry(post, public, 4000))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let next = more
-            .then(|| {
-                posts.last().map(|p| FeedCursor {
-                    created_at: p.created_at,
-                    id: p.id.clone(),
-                })
-            })
-            .flatten();
+        let mut rows = stmt.query(params![
+            include_private,
+            cursor.created_at.min(i64::MAX as u64) as i64,
+            cursor.id,
+            query.author,
+            text,
+            since,
+            before,
+            (limit + 1) as i64
+        ])?;
+        // Bound the projected JSON, including attachments and interaction
+        // metadata, while leaving room for the agent envelope and cursor.
+        let mut posts = Vec::new();
+        let mut bytes = 0;
+        let mut more = false;
+        while let Some(row) = rows.next()? {
+            if posts.len() == limit {
+                more = true;
+                break;
+            }
+            let post = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
+            let item = entry(post, row.get(1)?, 4000);
+            let size = serde_json::to_vec(&item)?.len();
+            ensure!(size <= MAX_FILE, "Oversized catalog entry");
+            if bytes + size > MAX_FILE {
+                more = true;
+                break;
+            }
+            bytes += size;
+            posts.push(item);
+        }
+        let next = posts.last().filter(|_| more).map(|p| FeedCursor {
+            created_at: p.created_at,
+            id: p.id.clone(),
+        });
         Ok(Page { posts, next })
     }
     pub fn read(&self, id: &str, include_private: bool) -> Result<Option<Entry>> {
@@ -263,6 +269,8 @@ fn entry(post: Document, public: bool, max_body: usize) -> Entry {
         created_at: post.metadata.created_at,
         body: post.body[..length].into(),
         body_truncated: length < post.body.len(),
+        reply_to: post.metadata.reply_to,
+        interaction: post.metadata.interaction,
         source: post.metadata.source,
         attachments: post.metadata.attachments,
         revision: post.metadata.revision,

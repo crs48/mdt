@@ -1,4 +1,5 @@
-use crate::{Attachment, Identity, proof::MAX_PROOF_TEXT};
+pub use crate::frontmatter::{MAX_COLLECTION, MAX_DEPTH, MAX_FIELDS, MAX_HEADER};
+use crate::{Attachment, Identity, proof::MAX_PROOF_TEXT, questions::Interaction};
 use anyhow::{Context, Result, ensure};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -9,8 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const MAX_BODY: usize = 256 * 1024;
 pub const MAX_ATTACHMENTS: usize = 32;
 pub const MAX_IMPORT_BODY: usize = 256 * 1024;
-pub const MAX_FILE: usize = 300 * 1024;
-pub const POST_FORMAT: &str = "mdt.post.v4";
+pub const MAX_FILE: usize = 512 * 1024;
+pub const POST_FORMAT: &str = "mdt.post.v5";
 pub const WITHDRAWAL_FORMAT: &str = "mdt.withdrawal.v3";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,6 +109,8 @@ pub struct Metadata {
     pub source: Option<Source>,
     pub attachments: Vec<Attachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction: Option<Interaction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<Revision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawal: Option<Withdrawal>,
@@ -198,6 +201,41 @@ impl Document {
             now(),
             vec![],
             None,
+            None,
+            None,
+        )
+    }
+
+    pub fn create_interactive(
+        identity: &Identity,
+        name: &str,
+        body: String,
+        reply_to: Option<String>,
+        interaction: Interaction,
+    ) -> Result<Self> {
+        Self::create_post(identity, name, body, reply_to, vec![], Some(interaction))
+    }
+
+    pub(crate) fn create_post(
+        identity: &Identity,
+        name: &str,
+        body: String,
+        reply_to: Option<String>,
+        attachments: Vec<Attachment>,
+        interaction: Option<Interaction>,
+    ) -> Result<Self> {
+        Self::create_at(
+            identity,
+            name,
+            body,
+            reply_to,
+            None,
+            attachments,
+            now(),
+            vec![],
+            None,
+            interaction,
+            None,
         )
     }
 
@@ -219,6 +257,8 @@ impl Document {
             created_at,
             vec![],
             None,
+            None,
+            None,
         )
     }
 
@@ -233,6 +273,8 @@ impl Document {
         created_at: u64,
         ai: Vec<AiCredit>,
         feedback: Option<FeedbackMetadata>,
+        interaction: Option<Interaction>,
+        revision: Option<Revision>,
     ) -> Result<Self> {
         let mut nonce = [0; 16];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
@@ -246,7 +288,8 @@ impl Document {
                 reply_to,
                 source,
                 attachments,
-                revision: None,
+                interaction,
+                revision,
                 withdrawal: None,
                 ai,
                 feedback,
@@ -292,6 +335,25 @@ impl Document {
                 m.format == POST_FORMAT && m.ai.len() <= 8 && m.ai.iter().all(AiCredit::valid),
                 "Invalid AI attribution"
             );
+        }
+        if let Some(interaction) = &m.interaction {
+            ensure!(
+                m.withdrawal.is_none() && m.source.is_none(),
+                "Only native posts support interactions"
+            );
+            if let Interaction::Question(prompt) = interaction {
+                ensure!(
+                    prompt.reuse_of.as_deref() != Some(self.id.as_str()),
+                    "A question cannot reuse itself"
+                );
+            }
+            if matches!(interaction, Interaction::PollReport(_)) {
+                ensure!(
+                    m.attachments.is_empty() && m.revision.is_none(),
+                    "Reports must be original and attachment-free"
+                );
+            }
+            interaction.validate(&self.body, m.reply_to.as_deref())?;
         }
         if let Some(withdrawal) = &m.withdrawal {
             ensure!(
@@ -417,9 +479,10 @@ impl Document {
         self.header = toml::to_string_pretty(&Header {
             metadata: self.metadata.clone(),
         })?;
-        self.id = hex::encode(Sha256::digest(self.canonical_markdown()?));
+        let file = self.canonical_markdown()?;
+        self.id = hex::encode(Sha256::digest(file.as_bytes()));
         self.signature = crate::proof::sign(identity, std::slice::from_ref(&self.id))?.remove(0);
-        self.verify()
+        self.verify_evidence(file.len())
     }
 
     pub fn root_id(&self) -> &str {
@@ -465,8 +528,28 @@ impl Document {
         name: &str,
         body: String,
         original: &Document,
+        parents: Vec<String>,
+        attachments: Vec<Attachment>,
+    ) -> Result<Self> {
+        Self::create_interactive_revision(
+            identity,
+            name,
+            body,
+            original,
+            parents,
+            attachments,
+            None,
+        )
+    }
+
+    pub fn create_interactive_revision(
+        identity: &Identity,
+        name: &str,
+        body: String,
+        original: &Document,
         mut parents: Vec<String>,
         attachments: Vec<Attachment>,
+        interaction: Option<Interaction>,
     ) -> Result<Self> {
         original.verify()?;
         ensure!(
@@ -480,40 +563,44 @@ impl Document {
             "Only the original author can revise this post"
         );
         parents.sort();
-        let mut post = Self::create_with_attachments(
+        Self::create_at(
             identity,
             name,
             body,
             original.metadata.reply_to.clone(),
             original.metadata.source.clone(),
             attachments,
-        )?;
-        post.metadata
-            .feedback
-            .clone_from(&original.metadata.feedback);
-        post.metadata.ai.clone_from(&original.metadata.ai);
-        post.metadata.revision = Some(Revision {
-            root: original.id.clone(),
-            parents,
-        });
-        post.seal(identity)?;
-        Ok(post)
+            now(),
+            original.metadata.ai.clone(),
+            original.metadata.feedback.clone(),
+            interaction,
+            Some(Revision {
+                root: original.id.clone(),
+                parents,
+            }),
+        )
     }
 
     pub fn verify(&self) -> Result<()> {
         ensure!(valid_id(&self.id), "Invalid event ID");
-        ensure!(self.signature.len() <= MAX_PROOF_TEXT, "Oversized proof");
         let file = self.canonical_markdown()?;
-        // Reserve the longest archive path now, even for a one-leaf certificate.
-        ensure!(
-            file.len() + MAX_PROOF_TEXT + 15 <= MAX_FILE
-                && serde_json::to_vec(self)?.len() - self.signature.len() + MAX_PROOF_TEXT
-                    <= MAX_FILE,
-            "Document exceeds the file or wire limit"
-        );
         ensure!(
             hex::encode(Sha256::digest(file.as_bytes())) == self.id,
             "File bytes do not match the document ID"
+        );
+        self.verify_evidence(file.len())
+    }
+
+    // Call only after validating the payload and deriving or checking the ID
+    // against the exact bytes. A freshly parsed file needs no second TOML pass.
+    fn verify_evidence(&self, canonical_len: usize) -> Result<()> {
+        ensure!(self.signature.len() <= MAX_PROOF_TEXT, "Oversized proof");
+        // Reserve the longest archive path now, even for a one-leaf certificate.
+        ensure!(
+            canonical_len + MAX_PROOF_TEXT + 15 <= MAX_FILE
+                && serde_json::to_vec(self)?.len() - self.signature.len() + MAX_PROOF_TEXT
+                    <= MAX_FILE,
+            "Document exceeds the file or wire limit"
         );
         crate::proof::verify(&self.metadata.author, &self.id, &self.signature)
     }
@@ -551,7 +638,8 @@ impl Document {
             signature,
             header: file[4..file.len() - body.len() - 4].into(),
         };
-        document.verify()?;
+        document.validate_payload()?;
+        document.verify_evidence(file.len())?;
         Ok(document)
     }
 }

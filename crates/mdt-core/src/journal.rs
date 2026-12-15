@@ -589,6 +589,21 @@ fn replay(
     Ok(())
 }
 
+/// Check the durable manifest before opening keys, replaying the journal or
+/// writing a new index. A v4 cache may share the current signing key format.
+pub(crate) fn check_profile_format(root: &Path) -> Result<()> {
+    let path = library::checked_path(root, &Path::new(ROOT).join("ready.json"))?;
+    if path.try_exists()? {
+        let manifest: Value = serde_json::from_slice(&library::read_bounded(&path, 4096)?)?;
+        ensure!(
+            manifest["format"] == "mdt.library.v1"
+                && manifest["document_format"] == crate::document::POST_FORMAT,
+            "This profile uses an incompatible post format. Open it with its original reader and choose a fresh profile for MDT v5."
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn initialize(root: &Path, db: &mut Connection) -> Result<()> {
     directory(root)?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS library_cursor(singleton INTEGER PRIMARY KEY,sequence INTEGER NOT NULL,checksum TEXT NOT NULL); INSERT OR IGNORE INTO library_cursor VALUES(1,0,'');")?;
@@ -655,7 +670,11 @@ pub(crate) fn initialize(root: &Path, db: &mut Connection) -> Result<()> {
             last = append(root, last, pending)?;
         }
         set_cursor(db, &last)?;
-        library::atomic_write(&marker, b"{\"format\":\"mdt.library.v1\"}\n", false)?;
+        let manifest = serde_json::json!({
+            "format": "mdt.library.v1",
+            "document_format": crate::document::POST_FORMAT,
+        });
+        library::atomic_write(&marker, &serde_json::to_vec(&manifest)?, false)?;
     } else {
         let mut report = Report::default();
         replay(root, db, None, &mut report)?;

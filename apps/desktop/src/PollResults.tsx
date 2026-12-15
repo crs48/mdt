@@ -12,7 +12,10 @@ type Report = {
   respondents: number;
   counts: Record<string, number>;
   unresolved: number;
+  question_ids: string[];
 };
+
+const reportBytes = 32 * 1024;
 
 export const shareOf = (count: number, total: number) =>
   total ? Math.round((100 * count) / total) + "%" : "—";
@@ -100,6 +103,15 @@ export function PollResults({
                 <time>{displayDate?.toLocaleString()}</time>
               </div>
               <code>{result.author}</code>
+              <details className="q-identity">
+                <summary>
+                  Report covers {result.question_ids.length}{" "}
+                  {result.question_ids.length === 1 ? "post" : "posts"}
+                </summary>
+                {result.question_ids.map((id) => (
+                  <code key={id}>{id}</code>
+                ))}
+              </details>
               <table>
                 <thead>
                   <tr>
@@ -162,7 +174,7 @@ export function PollResults({
               <textarea
                 aria-label="Signed report"
                 placeholder="Paste a signed .mdt report or a synced report ID"
-                maxLength={16384}
+                maxLength={reportBytes}
                 disabled={pending}
                 value={file}
                 onChange={(e) => paste(e.target.value)}
@@ -179,8 +191,8 @@ export function PollResults({
                       e.target.value = "";
                       if (f)
                         void run(async () => {
-                          if (f.size > 16384)
-                            throw Error("Report exceeds 16 KiB");
+                          if (f.size > reportBytes)
+                            throw Error("Report exceeds 32 KiB");
                           paste(await f.text());
                         });
                     }}
@@ -200,8 +212,11 @@ export function PollResults({
       ) : (
         <>
           <p>
-            Share counts from this device, your name and public key, and the
-            time of signing. Individual answers stay out of the report.
+            {q.prompt.scope === "shared"
+              ? `Count each respondent once across ${q.instances} matching ${q.instances === 1 ? "post" : "posts"} on this device.`
+              : "Count only answers to this post on this device."}{" "}
+            The report includes the post IDs, counts, your name, public key and
+            signing time. Individual answers stay out of the report.
           </p>
           <code>{me}</code>
           <div className="q-report-actions">
