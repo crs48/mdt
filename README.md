@@ -10,12 +10,14 @@ Rust core, a command-line client, and a hosted public tracker/viewer. Posts are 
 its author key and signature; images, videos, and other attachments travel between
 peers as verified, content-addressed files.
 
-## Tracker communities
+## Community trackers
 
 In **Your network**, open **Community trackers** to explore
 [tracker.mdt.sh](https://tracker.mdt.sh/v1/communities) or another operator's
 directory. Check the full witness key through a trusted channel before
 subscribing. You choose which public posts to send to each community.
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/9O4A66)
 
 [Host a lightweight community on Railway](deploy/railway/README.md) ·
 [CLI and desktop subscriptions](docs/TRACKER.md#community-trackers) ·

@@ -8,9 +8,12 @@ quorum.
 
 ## Deploy
 
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/9O4A66)
+
 Choose a permanent `MDT_COMMUNITY` name such as `garden`. Use 1–63 lowercase
 letters, digits or interior hyphens. Keep one replica and one private persistent
-volume at `/data`. The first start creates a new witness key on that volume.
+volume at `/data`. The template requests 2,000 MB of storage, subject to the
+operator's plan. The first start creates a new witness key on that volume.
 Use a separate volume and key for every independent operator.
 
 The default profile serves signed public text with a separate author grant.
@@ -48,6 +51,19 @@ subscribers to verify it again. Independent operators must generate their own
 keys. Two observations from a chosen set of three independent witnesses are
 needed for a verified deadline.
 
+## Verify the template package
+
+The one-click deployment downloads the [Linux AMD64 release](https://github.com/crs48/mdt/releases/tag/community-c3a5ef3)
+on first start. It caches the package on the volume and checks the pinned
+SHA-256 on every start. The current digest is
+
+```text
+988aca3fd3a062a996dfbfc3bb7f9e38435085fbaa5e3d697cd20ebdb56818a0
+```
+
+Railway supplies the port automatically. Leave the template's public route
+on port 8080. See [release and verification instructions](RELEASING.md).
+
 ## Build directly from the MDT repository
 
 Select the [release branch](https://github.com/crs48/mdt/tree/release/mdt-tracker)
@@ -59,10 +75,3 @@ archive at tracker.mdt.sh.
 
 See [community subscriptions](https://github.com/crs48/mdt/blob/release/mdt-tracker/docs/TRACKER.md#community-trackers)
 and [witness operation and recovery](https://github.com/crs48/mdt/blob/release/mdt-tracker/docs/WITNESSES.md).
-
-The one-click deployment downloads a versioned Linux AMD64 package from
-the MDT repository on first start. The template checks its pinned SHA-256,
-caches the package on the volume and rechecks it on every start. Railway
-supplies the port automatically. Leave the public route on port 8080 for
-the template. The direct Dockerfile instructions above use a separate
-explicit port.

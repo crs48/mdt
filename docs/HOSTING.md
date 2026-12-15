@@ -25,6 +25,10 @@ The tracker is a directory and optional content custodian. It is not an Iroh tra
 
 ## Community timestamp witnesses
 
+[Deploy a small community tracker on Railway](https://railway.com/new/template/9O4A66)
+with a single replica and a private volume. Choose a permanent community
+name at deployment and follow the [backup and verification guide](../deploy/railway/README.md).
+
 A small tracker can [witness a selected community](WITNESSES.md) without
 hosting posts or media. The [witness-only configuration](../deploy/witness/tracker.toml)
 limits admission by author and topic, signs checkpoint batches and keeps a

@@ -33,7 +33,7 @@ flowchart LR
    extracts a verified package and drops privileges before accepting traffic.
 4. In a separate Railway test project select the image from
    `community-image.txt`, set the printed start command and provide a test
-   slug. Attach one persistent volume at `/data`, keep a single replica,
+   slug. Attach one 2,000 MB volume at `/data`, keep a single replica,
    assign a public domain to port 8080 and set the health check to `/ready`.
    Leave Railway's automatic port assignment enabled. Verify the public
    directory and at least one signed receipt across a restart.
@@ -42,6 +42,19 @@ flowchart LR
    `MDT_COMMUNITY`. Do not include the test slug, key, volume contents or
    any credentials. Verify a new deployment has its own key and an empty feed
    before publishing or linking the template.
+
+## Check the shared template
+
+Set the template volume size to 2,000 MB explicitly. A generated template
+may otherwise inherit the operator's plan default. Inspect the publicly
+readable template using the Railway CLI. The verifier rejects an unexpected
+source, checksum, prompt, route, health check or mount.
+
+```sh
+cd deploy/railway
+railway api 'query {template(code:"9O4A66"){code serializedConfig}}' |
+  python3 verify-template.py community-c3a5ef3 988aca3fd3a062a996dfbfc3bb7f9e38435085fbaa5e3d697cd20ebdb56818a0
+```
 
 ## Recovery
 
