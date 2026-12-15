@@ -1,6 +1,7 @@
 use crate::{
     archive::Archive,
     backend::Backend,
+    circle_mail::{Envelope, MailItem, ReadInbox},
     config::Config,
     protocol::{Announcement, BlueskyLink, Lookup, PublicPost},
     registry::Registry,
@@ -22,6 +23,8 @@ use tokio::sync::Semaphore;
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 pub struct Server {
+    pub(crate) rooms: crate::drafts::Rooms,
+    pub witness: Option<crate::witness::gossip::Witness>,
     _directory_lock: std::fs::File,
     pub registry: Backend,
     pub archive: Archive,
@@ -67,7 +70,13 @@ impl Server {
         directory_lock
             .try_lock()
             .context("Tracker data directory is already in use")?;
+        let witness = config
+            .witness
+            .as_ref()
+            .map(|scope| crate::witness::gossip::Witness::open(&config.data, scope))
+            .transpose()?;
         Ok(Arc::new(Self {
+            witness,
             _directory_lock: directory_lock,
             registry: Backend::open(&config, database_url)?,
             http: mdt_social::http::SafeHttp::new()?,
@@ -75,6 +84,7 @@ impl Server {
             expensive: Arc::new(Semaphore::new(4)),
             uploads: Semaphore::new(config.uploads),
             database_jobs: Arc::new(Semaphore::new(config.database_jobs)),
+            rooms: Default::default(),
             budget: std::sync::Mutex::new((mdt_core::now(), 0)),
             write_token: std::env::var("MDT_WRITE_TOKEN")
                 .ok()
@@ -166,7 +176,7 @@ impl Server {
         .await?
     }
 
-    async fn write_budget(self: &Arc<Self>) -> anyhow::Result<()> {
+    pub(crate) async fn write_budget(self: &Arc<Self>) -> anyhow::Result<()> {
         if matches!(self.registry, Backend::Postgres(_)) {
             return self
                 .database(|db| match db {
@@ -219,7 +229,16 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .route("/health",get(||async {Json(json!({"status":"ok"}))}))
         .route("/ready",get(ready))
         .route("/metrics",get(metrics))
-        .route("/v1/info",get(||async {Json(json!({"protocol":"mdt.tracker/1","presence_ttl_seconds":900,"account_ttl_seconds":86400,"private_contact_discovery":false,"x_oauth_configured":false}))}))
+        .route("/v1/info",get(info))
+        .route("/v1/communities",get(communities))
+        .route("/v1/communities/{community}/posts",get(community_posts))
+        .route("/v1/witness",post(observe_post))
+        .route("/v1/witness/heads",get(witness_heads))
+        .route("/v1/witness/receipts/{id}",get(witness_receipt))
+        .route("/v1/witness/consistency/{from}/{to}",get(consistency))
+        .route("/v1/drafts",post(crate::drafts::exchange))
+        .route("/v1/circle-mail/put",post(put_mail))
+        .route("/v1/circle-mail/read",post(read_mail))
         .route("/v1/announce",post(announce))
         .route("/v1/accounts/bluesky",post(link_bluesky))
         .route("/v1/lookup",post(lookup))
@@ -235,10 +254,138 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .layer(DefaultBodyLimit::max(600*1024))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::X_CONTENT_TYPE_OPTIONS,HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::REFERRER_POLICY,HeaderValue::from_static("no-referrer")))
-        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
+        .layer(SetResponseHeaderLayer::if_not_present(axum::http::header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://open.spotify.com https://platform.twitter.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")))
         .layer(axum::middleware::from_fn_with_state(state.clone(), observe))
         .with_state(state)
 }
+async fn communities(State(state): State<Arc<Server>>) -> Json<Vec<crate::communities::Community>> {
+    Json(crate::communities::directory(&state))
+}
+
+async fn community_posts(
+    State(state): State<Arc<Server>>,
+    Path(community): Path<String>,
+) -> Result<Vec<crate::communities::Item>> {
+    let permit = state
+        .expensive
+        .clone()
+        .try_acquire_owned()
+        .context("Tracker busy")?;
+    let reader = state.clone();
+    Ok(Json(
+        state
+            .database(move |db| {
+                let _permit = permit;
+                crate::communities::page(&reader, db, &community)
+            })
+            .await?,
+    ))
+}
+
+async fn info(State(state): State<Arc<Server>>) -> Json<Value> {
+    let witness = state.witness.as_ref().map(|w| w.descriptor());
+    Json(
+        json!({"protocol":"mdt.tracker/1","presence_ttl_seconds":900,"account_ttl_seconds":86400,
+        "private_contact_discovery":false,"x_oauth_configured":false,"witness":witness}),
+    )
+}
+
+async fn observe_post(
+    State(state): State<Arc<Server>>,
+    Json(request): Json<crate::witness::Submission>,
+) -> Result<Value> {
+    let witness = state.witness.as_ref().context("Witness disabled")?;
+    witness
+        .scope
+        .accepts(&request.post)
+        .then_some(())
+        .context("Outside this community's admission policy")?;
+    state.write_budget().await?;
+    let permit = state
+        .expensive
+        .clone()
+        .try_acquire_owned()
+        .context("Witness verification busy")?;
+    let writer = state.clone();
+    let observed_at = state
+        .database(move |_| {
+            let _permit = permit;
+            let witness = writer.witness.as_ref().context("Witness disabled")?;
+            request.verify(
+                &witness.log.key(),
+                &witness.scope.community,
+                mdt_core::now(),
+            )?;
+            // Sample only after both proofs pass. No body or media enters custody.
+            witness.log.record(&request.post, mdt_core::now())
+        })
+        .await?;
+    Ok(Json(json!({"observed_at":observed_at})))
+}
+
+async fn witness_heads(
+    State(state): State<Arc<Server>>,
+) -> Result<Vec<crate::witness::Checkpoint>> {
+    let reader = state.clone();
+    Ok(Json(
+        state
+            .database(move |_| {
+                reader
+                    .witness
+                    .as_ref()
+                    .context("Witness disabled")?
+                    .heads(mdt_core::now())
+            })
+            .await?,
+    ))
+}
+
+async fn witness_receipt(
+    State(state): State<Arc<Server>>,
+    Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Result<Option<crate::witness::Receipt<crate::witness::WireCheckpoint>>> {
+    mdt_core::document::valid_id(&id)
+        .then_some(())
+        .context("Invalid post ID")?;
+    let known = headers
+        .get(crate::witness::KNOWN_ROOT)
+        .and_then(|h| h.to_str().ok());
+    let reader = state.clone();
+    Ok(Json(
+        state
+            .database(move |_| {
+                reader
+                    .witness
+                    .as_ref()
+                    .context("Witness disabled")?
+                    .log
+                    .receipt(&id, mdt_core::now())
+            })
+            .await?
+            .map(|receipt| receipt.for_wire(known)),
+    ))
+}
+
+async fn consistency(
+    State(state): State<Arc<Server>>,
+    Path((from, to)): Path<(u64, u64)>,
+) -> Result<Vec<String>> {
+    let reader = state.clone();
+    Ok(Json(
+        state
+            .database(move |_| {
+                reader
+                    .witness
+                    .as_ref()
+                    .context("Witness disabled")?
+                    .log
+                    .consistency(from, to)
+            })
+            .await?,
+    ))
+}
+
 async fn announce(
     State(state): State<Arc<Server>>,
     Json(value): Json<Announcement>,
@@ -268,6 +415,17 @@ async fn link_bluesky(
             })
             .await?,
     ))
+}
+async fn put_mail(State(state): State<Arc<Server>>, Json(m): Json<Envelope>) -> Result<()> {
+    state.write_budget().await?;
+    state.database(move |db| db.put_mail(&m)).await?;
+    Ok(Json(()))
+}
+async fn read_mail(
+    State(state): State<Arc<Server>>,
+    Json(r): Json<ReadInbox>,
+) -> Result<Vec<MailItem>> {
+    Ok(Json(state.database(move |db| db.read_mail(&r)).await?))
 }
 async fn lookup(
     State(state): State<Arc<Server>>,
@@ -506,12 +664,20 @@ async fn ready(State(state): State<Arc<Server>>) -> Response {
 }
 async fn metrics(State(state): State<Arc<Server>>) -> Response {
     use std::sync::atomic::Ordering::Relaxed;
-    let text = format!(
+    let mut text = format!(
         "# TYPE mdt_http_requests_total counter\nmdt_http_requests_total {}\n# TYPE mdt_http_errors_total counter\nmdt_http_errors_total {}\n# TYPE mdt_database_available_jobs gauge\nmdt_database_available_jobs {}\n",
         state.requests.load(Relaxed),
         state.failures.load(Relaxed),
         state.database_jobs.available_permits()
     );
+    if let Some(witness) = &state.witness
+        && let Ok((size, signed)) = witness.log.usage()
+    {
+        text.push_str(&format!(
+            "mdt_witness_entries {size}\nmdt_witness_signed_entries {signed}\nmdt_witness_capacity {}\n",
+            witness.scope.max_entries
+        ));
+    }
     (
         [(
             axum::http::header::CONTENT_TYPE,
@@ -538,8 +704,31 @@ async fn observe(
             .into_response();
     }
     let path = request.uri().path();
-    let write = matches!(path, "/v1/announce" | "/v1/accounts/bluesky" | "/v1/posts")
-        && request.method() == axum::http::Method::POST
+    if state
+        .config
+        .witness
+        .as_ref()
+        .is_some_and(|scope| scope.only)
+        && !matches!(
+            path,
+            "/health" | "/ready" | "/metrics" | "/v1/info" | "/v1/witness" | "/v1/communities"
+        )
+        && !path.starts_with("/v1/witness/")
+    {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error":{"message":"Witness-only tracker"}})),
+        )
+            .into_response();
+    }
+    let write = matches!(
+        path,
+        "/v1/announce"
+            | "/v1/accounts/bluesky"
+            | "/v1/posts"
+            | "/v1/witness"
+            | "/v1/circle-mail/put"
+    ) && request.method() == axum::http::Method::POST
         || path.starts_with("/v1/media/") && request.method() == axum::http::Method::PUT;
     if write && let Some(expected) = &state.write_token {
         use sha2::Digest;

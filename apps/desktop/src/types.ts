@@ -7,6 +7,7 @@ export type Attachment = {
 export type Post = {
   id: string;
   signature: string;
+  header: string;
   body: string;
   metadata: {
     format: string;

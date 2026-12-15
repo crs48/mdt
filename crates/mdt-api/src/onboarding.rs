@@ -52,6 +52,7 @@ impl Host {
         let _guard = self.onboarding.lock().await;
         Ok(json!({
             "setup": self.setup()?,
+            "community": self.store.community_status()?,
             "social": self.social.snapshot()?,
             "network": self.discovery.snapshot()?,
             "name": self.store.name()?,

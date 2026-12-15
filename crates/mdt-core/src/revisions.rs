@@ -352,6 +352,10 @@ impl Store {
             )?;
         }
         self.finish(tx)?;
+        drop(db);
+        if public {
+            let _ = self.compact_batch(false);
+        }
         Ok(post)
     }
 }

@@ -1,8 +1,8 @@
 # Portable MDT files
 
-MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private JSON journals and editable TOML configuration are the system of record. All four local SQLite databases are rebuildable query indexes. Existing v1 signatures and post IDs remain unchanged.
+MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private JSON journals and editable TOML configuration are the system of record. The four top-level SQLite databases are rebuildable query indexes. The optional [witness log for this profile](WITNESSES.md#publish-and-verify) holds durable receipts and checkpoint history. Each document ID is the SHA-256 of the canonical Markdown bytes. Keep the detached proofs with the library.
 
-New posts use **`mdt.post.v2`**, with signed revision metadata and TOML front matter. Signed withdrawal notices use **`mdt.withdrawal.v1`** and suppress public availability while retaining local content by default; see [withdrawal and retention](WITHDRAWALS.md). Existing `mdt.post.v1` files remain valid. Legacy JSON front matter remains readable. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
+New posts use **`mdt.post.v4`**, with signed revision metadata and TOML front matter. Signed withdrawal notices use **`mdt.withdrawal.v3`** and suppress public availability while retaining local content by default; see [withdrawal and retention](WITHDRAWALS.md). Earlier prototype document formats are not supported. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
 
 A [genuine signed example](../examples/portable-post/post.md) and [complete ZIP bundle](../examples/portable-post.mdt.zip) are included in the repository. Their disposable signing key makes no social identity claim.
 
@@ -21,6 +21,7 @@ mdt export POST_ID /absolute/path/to/post.mdt.zip
 mdt verify /absolute/path/to/post.mdt.zip
 mdt ingest /absolute/path/to/post.mdt.zip
 mdt index rebuild
+mdt library compact
 ```
 
 `--literal` keeps mentions unchanged and avoids identity lookups. Omit it to use normal Bluesky mention resolution. `publish --to bluesky --to x` uses explicitly selected connected accounts and the existing durable delivery pipeline. Inspect the returned `deliveries`; saving a post does not guarantee remote delivery.
@@ -29,9 +30,47 @@ For a separate agent library, use `mdt library init /absolute/path/to/MDT --name
 
 ## Signed documents and drafts
 
-A new signed file contains `+++`, a TOML header, another `+++`, and the exact Markdown body. The header carries `id`, `signature`, a `[metadata]` table, and optional `[metadata.revision]`, `[metadata.source]` and `[[metadata.attachments]]` sections. All delimiters use LF. Legacy `---` / JSON / `---` files still verify and ingest. [The protocol](PROTOCOL.md) defines canonical JSON signing bytes for each document version. Formatting and comments in the header do not change the signature; comments are not authenticated. Changing body whitespace, line endings or Unicode changes the signed content. The ID hashes canonical signed content, rather than the raw file bytes, so harmless header formatting cannot produce a different post.
+Start with a fresh profile. The new signing key format rejects legacy seeds
+without replacing them. Keep backups of existing profiles with their original reader.
 
-TOML has no `null`: omit absent `reply_to` and `source`. The decoder restores their canonical JSON null values. `created_at` stays integer Unix seconds, and imported source timestamps stay quoted strings. Duplicate or unknown fields, native TOML dates in string/integer fields, and incorrect value types are rejected. Header size remains limited to 16 KiB. The parser handles multiline metadata strings without mistaking their contents for the closing delimiter.
+The authoritative `.mdt` file starts with `+++` and contains exact TOML and
+Markdown bytes. Its SHA-256 is stable across changes of proof. Single exports
+carry a detachable proof line so they can be verified on their own. Archived
+collections can refer to a shared `proofs/<digest>.pack` instead. Keep that
+directory with the collection. See the [proof format](PROTOCOL.md#hybrid-proofs-and-compaction).
+
+Run `mdt library compact` to sign batches of 2–128 eligible public posts.
+Opening a profile, publishing a post or public revision, and sharing a local
+import also check for 128 eligible records or at least eight with a week-old
+pending record. There is no timer running while MDT is closed. The author verifies the prior
+signatures and source files first. Compaction never changes a reply, revision
+or withdrawal target. A replica can accept a verified update from another peer.
+Approval to publish or cache remains separate.
+
+### Proof size for 128 posts
+
+These byte counts follow from the [binary layout](PROTOCOL.md#hybrid-proofs-and-compaction).
+They include both public keys. They exclude Markdown, attachments, filesystem
+metadata, indexes, JSON framing and group indices.
+
+| Evidence | At publication | After compaction |
+| --- | ---: | ---: |
+| Binary proof storage with hardlinks | 505,088 | 8,010 |
+| Base64url proof fields in four aligned 32-post pages | 667,904 | 21,212 |
+| Base64url proof field in a single offline export | 5,218 | 5,516 |
+
+The full pack stores the shared evidence once plus 128 raw IDs. Each page
+needs two sibling hashes to prove its 32 posts. A single export needs seven,
+so it grows by 298 encoded bytes. Sparse timelines and mixed authors save
+less. A reader who already fetched the original posts pays for one more
+proof transfer, without downloading those bodies again.
+
+TOML has no `null`: omit absent `reply_to` and `source`. The decoder restores null
+only in the JSON metadata projection. The transport also carries the original
+header bytes and rejects any mismatch with that projection. Import, export,
+replication and index rebuild preserve sealed bytes instead of reformatting TOML.
+Unknown document versions fail closed. Future metadata upgrades use new signed
+revisions, leaving earlier files unchanged.
 
 A plain Markdown file can be passed directly to `publish`. `draft new` creates an editable file with this unsigned header (illustrative placeholders):
 
@@ -39,7 +78,7 @@ A plain Markdown file can be passed directly to `publish`. `draft new` creates a
 +++
 format = "mdt.draft.v2"
 request_id = "generated-stable-request-id"
-account = "your-64-character-signing-public-key"
+account = "your-64-character-author-id"
 attachments = []
 # Optional: reply_to = "64-character-post-id"
 +++
@@ -54,18 +93,17 @@ The generated request ID makes retries return the original post. Changing conten
 
 New posts made through the composer, CLI or provider importer also gain relative Markdown links for attachments that are not already linked. Existing signed files are never rewritten to add those links.
 
-A signature proves the signing key and exact content. Imported source fields remain the importer's attribution, not the provider author's cryptographic signature. The current account directory uses the signing public key. Bluesky handles remain independently verified social labels; renaming a handle does not move these files.
+A signature proves the signing key and exact content. Imported source fields remain the importer's attribution, not the provider author's cryptographic signature. The account directory uses the commitment to both signing keys. Bluesky handles remain independently verified social labels; renaming a handle does not move these files.
 
 ## On disk
 
 ```text
 PROFILE/
+├── library/proofs/<id>.proof      # Shared binary packs, one link per member
 ├── library/accounts/<author-key>/posts/<original-id>/
-│   ├── post.mdt
+│   ├── <original-id>.mdt
+│   ├── <revision-id>.mdt
 │   ├── media/<sha256>
-│   ├── revisions/<revision-id>/
-│   │   ├── post.mdt
-│   │   └── media/<sha256>
 │   └── withdrawals/<withdrawal-id>.mdt
 ├── drafts/<author-key>/<request-id>.md
 ├── outbox/<request-id>/
@@ -74,6 +112,7 @@ PROFILE/
 │   └── .ready
 ├── .mdt/
 │   ├── private/imports/...        # Legacy import locations, still readable
+│   ├── private/witnesses/receipts.sqlite  # Retained receipts and signed checkpoints
 │   ├── private/state/contacts/    # Private versioned contact records
 │   ├── private/state/social_graph/ # Relationship pages and resumable jobs
 │   ├── private/state/discovery/   # Tracker settings, matches and progress
@@ -94,7 +133,7 @@ PROFILE/
 └── transport.key                 # Private transport identity, when created
 ```
 
-All new locations derive from author, original ID and version ID. Dates and handles do not affect placement. Each version directory can be copied independently. Files arriving under `library/` become visible after `index rebuild` (`index refresh` is an alias). Legacy dated and private-import directories remain readable. Basenames and locations are not trusted: `.md`/`.mdt` extensions are recognized case-insensitively, and other regular files with an MDT front-matter prefix are inspected too.
+All new locations derive from author, original ID and version ID. Dates and handles do not affect placement. Versions share the original's directory and adjacent media; back up the entire library including `proofs/`. Use a hardlink-preserving backup to keep the space savings. On filesystems without hardlinks, members retain individual proofs. Use a collection export to share only approved posts. Files arriving under `library/` become visible after `index rebuild` (`index refresh` is an alias). Legacy dated and private-import directories remain readable. Basenames and locations are not trusted: `.md`/`.mdt` extensions are recognized case-insensitively, and other regular files with an MDT front-matter prefix are inspected too.
 
 **The content library now contains both public and private records.** Use `library export` for a public-only collection; copying the entire profile/library directory may include private imports. Visibility is retained only in the private journal.
 
@@ -104,12 +143,12 @@ The app reads SQLite during normal feed/search operations. It does not traverse 
 
 ## Flat collections and immutable history
 
-All the following represent the same records:
+These locations represent the same records when accompanied by their proofs.
 
 ```text
 flat/<any-name>.mdt + flat/media/<hash>
-accounts/<author>/posts/<root>/post.mdt + adjacent media/
-accounts/<author>/posts/<root>/revisions/<id>/post.mdt + adjacent media/
+accounts/<author>/posts/<root>/<root>.mdt + adjacent media/
+accounts/<author>/posts/<root>/<id>.mdt + adjacent media/
 ```
 
 ```sh
@@ -169,14 +208,14 @@ Opening the upgraded app/profile migrates `social.json` to `social.toml`. Openin
 
 Once present, TOML is authoritative. A malformed file fails explicitly rather than loading stale JSON. A missing TOML file with a migration backup also fails; restore the desired data explicitly. Keep backups private: they may contain social connections, import cursors, or AI conversations. OAuth secrets stay in the OS credential store.
 
-Edit settings with the app/daemon closed, then reopen it to load changes. TOML comments are accepted; app saves regenerate formatting and do not preserve comments. Signed posts and drafts accept both encodings, but new exports/drafts use TOML. Existing signed library files remain untouched; upgrading or rebuilding never re-signs them. Older apps must be upgraded to read TOML files. Peer exchange, CLI JSON output, and sealed private transaction histories retain their existing JSON formats.
+Edit settings with the app/daemon closed, then reopen it to load changes. TOML comments are accepted; app saves regenerate formatting and do not preserve comments. Signed posts use TOML. Unsigned drafts can also use legacy JSON. Rebuilding preserves the exact canonical bytes. Upgraded peers exchange JSON envelopes with hybrid proofs. CLI output and private transaction histories also use JSON.
 
 ## Visibility and recovery
 
 ```mermaid
 sequenceDiagram
     participant Writer as App / CLI / peer importer
-    participant Files as Signed files and media
+    participant Files as Canonical files, proofs and media
     participant Journal as Private journal
     participant Index as SQLite index
     Writer->>Index: Validate and stage transaction
@@ -190,13 +229,13 @@ Only after the durable transaction commits does normal publication offer the pos
 
 The journal records public visibility, publication order, follows, blocks, name/draft settings, import deduplication, request IDs, peer cursors and provider delivery plans/receipts. It contains private information and is never included in an ordinary post export. A lost index is automatically reconstructed when the app/daemon opens the profile. A corrupt index is preserved in quarantine before reconstruction. Journal checksum/sequence damage causes an explicit failure rather than an invented partial history.
 
-`index rebuild` verifies retained documents and media and returns counts plus bounded diagnostics for invalid or missing content. Invalid posts are excluded from the rebuilt feed and public serving. Missing-media counts are per post attachment reference. Existing private imports remain private. Arbitrarily copied documents are indexed locally even if placed under `library/`; v1 public distribution decisions come from the durable local journal.
+`index rebuild` verifies retained documents and media and returns counts plus bounded diagnostics for invalid or missing content. Invalid posts are excluded from the rebuilt feed and public serving. Missing-media counts are per post attachment reference. Existing private imports remain private. Arbitrarily copied documents are indexed locally even if placed under `library/`; public distribution decisions come from the durable local journal.
 
 Rebuild retains publication request IDs and delivery receipts even when a post file is missing. Retrying that request fails until the file is restored; it never signs another copy. Restart changes interrupted pre-send delivery attempts to `failed` and interrupted sends to `uncertain`. Rebuilding never initiates provider sends. A new peer-sync epoch prevents stale cursors from skipping entries after reconstruction.
 
-Back up `library/` **and `.mdt/`**, drafts/outbox work, and the authoritative TOML configuration files listed above (JSON settings until migrated). Keep `author.key` and `transport.key` securely with a complete private profile backup if you intend to retain the same identities. SQLite databases and their WAL/SHM companions are optional caches after migration. Adjacent media can rebuild `blobs/`; if an attachment is missing from every retained post directory, a blob-pool copy or another peer is still needed. Copying only signed files preserves content, not signing authority, publication permission, private preferences or crosspost history.
+Back up `library/` **and `.mdt/`**, drafts/outbox work, and the authoritative TOML configuration files listed above (JSON settings until migrated). Keep `author.key` and `transport.key` securely with a complete private profile backup if you intend to retain the same identities. The four top-level SQLite indexes and their WAL/SHM companions are optional caches after migration. Stop MDT before copying the private witness database and its companion files. Index rebuild cannot reconstruct verified witness history. Adjacent media can rebuild `blobs/`; if an attachment is missing from every retained post directory, a blob-pool copy or another peer is still needed. Copying only signed files preserves content, not signing authority, publication permission, private preferences or crosspost history.
 
-OAuth grants, refresh tokens and some provider signing material remain in the OS credential store. A filesystem backup retains their account references, not those secrets; restoring on another device may require signing in again. This does not make SQLite authoritative. `agent-endpoint.json`, locks and temporary files are runtime state and must not be treated as transferable credentials.
+OAuth grants, refresh tokens and some provider signing material remain in the OS credential store. A filesystem backup retains their account references, not those secrets; restoring on another device may require signing in again. `agent-endpoint.json`, locks and temporary files are runtime state and must not be treated as transferable credentials.
 
 Do not publish the whole profile or its raw `library/` tree as a Git repository: the library contains private imports too. Use `mdt library export DIR` to produce a public-only collection first. A repository of exported documents can use `*.md -text` and `*.mdt -text` in `.gitattributes` to disable automatic line-ending conversion. Never format sealed bodies in place.
 
@@ -251,7 +290,7 @@ Transactions are limited to 32 MiB and histories to four million transactions pe
 - Public visibility and local intent live in the private journal. Copying a document into a public-looking folder alone does not authorize publication, crossposting or plugin execution.
 - Use CLI/RPC operations to modify private state. Editing a sealed transaction in place breaks its checksum chain; this is not a general editable JSON configuration directory.
 
-The source of truth is therefore the **complete file layout**, not one public Markdown file containing every private account detail. Public posts remain independently readable and portable. The public tracker's SQLite database remains a disposable network cache of expiring claims and authorized public copies; it does not establish authorship or replace participating libraries.
+The source of truth is therefore the **complete file layout**, not one public Markdown file containing every private account detail. Public posts remain independently readable and portable. The tracker directory caches expiring claims and authorized public copies. A community witness keeps its own durable `witness/log.sqlite3` and key. See [witness backups](WITNESSES.md#cost-and-backups).
 
 ## Bundles
 
@@ -262,9 +301,9 @@ post.md
 media/<sha256>
 ```
 
-`export ID post.md` writes adjacent `media/`. `export ID post.mdt.zip` packages the same data. Export never overwrites a different signed document or an existing ZIP. `ingest` accepts a Markdown file, a post directory or a ZIP; legacy adjacent `name.media/<sha256>` exports remain readable. Missing media is reported, while present media must match its signed digest and length. Ingest does not publish or crosspost, and re-importing an already public post does not make it private.
+`export ID post.md` writes adjacent `media/`. `export ID post.mdt.zip` packages the same data. Export never overwrites a different signed document or an existing ZIP. `ingest` accepts a Markdown file, a post directory or a ZIP; a retained root directory selects its `<root>.mdt` original. Use `library import` to import every version in a directory. Legacy adjacent `name.media/<sha256>` exports remain readable. Missing media is reported, while present media must match its signed digest and length. Ingest does not publish or crosspost, and re-importing an already public post does not make it private.
 
-Limits are 32 attachments for v2 (eight for v1), 50 MiB per attachment, 100 MiB total media and a 300 KiB document. ZIP input is bounded, single-volume, non-ZIP64, with at most 34 entries including an optional `media/` directory. Duplicate names, overlapping entries, unexpected files, special files, symlinks and unsafe paths are rejected. Collection bundles are not implemented.
+Limits are 32 attachments, 50 MiB per attachment, 100 MiB total media and a 300 KiB document. ZIP input is bounded, single-volume, non-ZIP64, with at most 34 entries including an optional `media/` directory. Duplicate names, overlapping entries, unexpected files, special files, symlinks and unsafe paths are rejected. Collection bundles are not implemented.
 
 ## Opt-in outbox watcher
 

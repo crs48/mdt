@@ -22,6 +22,10 @@ fn draft_media_and_bundle_round_trip_preserve_signed_bytes() {
     let post = store
         .publish_with_attachments(prepared.body, None, prepared.attachments)
         .unwrap();
+    let retained = store.post_path(&post.id).unwrap();
+    let from_directory = portable::load(retained.parent().unwrap()).unwrap();
+    assert_eq!(from_directory.post, post);
+    assert!(from_directory.verify_media().unwrap().is_empty());
     let bundle = root.path().join("post.mdt.zip");
     assert!(
         store

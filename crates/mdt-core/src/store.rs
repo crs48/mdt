@@ -20,6 +20,7 @@ pub struct Store {
     identity: Identity,
     root: PathBuf,
     blobs: crate::BlobStore,
+    pub(crate) community: Mutex<Option<crate::community::Profile>>,
     _lock: File,
     recovery_required: AtomicBool,
 }
@@ -102,6 +103,7 @@ impl Store {
             identity,
             root: root.into(),
             blobs,
+            community: Mutex::new(None),
             _lock: lock,
             recovery_required: AtomicBool::new(false),
         };
@@ -109,6 +111,8 @@ impl Store {
             store.rebuild_index()?;
         }
         store.write(crate::outbox::recover)?;
+        // Maintenance is optional. A damaged old file must not prevent startup.
+        let _ = store.compact_batch(false);
         Ok(store)
     }
 
@@ -156,8 +160,10 @@ impl Store {
             "INSERT OR IGNORE INTO settings VALUES('sync_epoch',?)",
             [hex::encode(rand::random::<[u8; 16]>())],
         )?;
+        crate::archive::schema(db)?;
         crate::outbox::initialize(db)?;
         crate::revisions::initialize(db)?;
+        crate::questions::initialize(db)?;
         Ok(())
     }
 
@@ -252,13 +258,14 @@ impl Store {
             |r| r.get(0),
         )?;
         if !exists {
-            let raw = serde_json::to_string(post)?;
+            let raw = crate::archive::stage(db, post)?;
+            let reserved = raw.len() + crate::proof::MAX_PROOF_TEXT;
             let (count, bytes): (i64, i64) =
                 db.query_row("SELECT posts,bytes FROM usage WHERE singleton=1", [], |r| {
                     Ok((r.get(0)?, r.get(1)?))
                 })?;
             ensure!(
-                count < MAX_POSTS && bytes + raw.len() as i64 <= MAX_STORED_BYTES,
+                count < MAX_POSTS && bytes + reserved as i64 <= MAX_STORED_BYTES,
                 "Local post storage limit reached"
             );
             db.execute(
@@ -268,7 +275,7 @@ impl Store {
                     post.metadata.author,
                     post.metadata.created_at as i64,
                     raw,
-                    raw.len() as i64
+                    reserved as i64
                 ],
             )?;
             for attachment in &post.metadata.attachments {
@@ -393,6 +400,8 @@ impl Store {
         tx.execute("DELETE FROM settings WHERE key='draft'", [])?;
         crate::outbox::enqueue(&tx, &post.id, destinations)?;
         self.finish(tx)?;
+        drop(db);
+        let _ = self.compact_batch(false);
         Ok(post)
     }
 
@@ -523,6 +532,8 @@ impl Store {
             [id],
         )?;
         self.finish(tx)?;
+        drop(db);
+        let _ = self.compact_batch(false);
         Ok(())
     }
 
@@ -572,8 +583,8 @@ impl Store {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut posts: Vec<Document> = raw
             .iter()
-            .map(|v| serde_json::from_str(v))
-            .collect::<std::result::Result<_, _>>()?;
+            .map(|v| crate::archive::hydrate(self.root(), &db, serde_json::from_str(v)?))
+            .collect::<Result<_>>()?;
         let more = posts.len() > 50;
         posts.truncate(50);
         let next = if more {
@@ -716,10 +727,10 @@ impl Store {
         let mut next = after;
         let available = rows.len();
         for (seq, raw, id) in rows {
-            if posts.len() == 32 || bytes + raw.len() > 512 * 1024 {
+            if posts.len() == 32 || bytes + raw.len() + crate::proof::MAX_PROOF_TEXT > 512 * 1024 {
                 break;
             }
-            bytes += raw.len();
+            bytes += raw.len() + crate::proof::MAX_PROOF_TEXT;
             next = seq;
             posts.push(crate::library::indexed_document(
                 self.root(),

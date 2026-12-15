@@ -160,6 +160,7 @@ async fn revision_drafts_and_flat_collections_work_through_the_agent_bridge() {
     fs::write(&path, text).unwrap();
     let publish = || Request::PublishFile {
         path: path.clone(),
+        witness_policy: None,
         idempotency_key: None,
         resolve_mentions: false,
         destinations: vec![],
@@ -281,6 +282,7 @@ async fn file_commands_work_through_the_running_app_bridge() {
     fs::write(&path, "From a standalone Markdown file\n").unwrap();
     let request = Request::PublishFile {
         path,
+        witness_policy: None,
         idempotency_key: Some("file-test".into()),
         resolve_mentions: false,
         destinations: vec![],

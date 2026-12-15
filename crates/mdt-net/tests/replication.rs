@@ -470,3 +470,118 @@ async fn long_form_articles_and_more_than_eight_inline_files_replicate_over_quic
     reader_node.close().await;
     author_node.close().await;
 }
+
+#[tokio::test]
+async fn replication_preserves_canonical_file_and_portable_proof() {
+    let bytes = include_str!("../../mdt-core/tests/fixtures/sealed-post.mdt");
+    let post = mdt_core::Document::from_markdown(bytes).unwrap();
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let source = Arc::new(Store::open(a.path()).unwrap());
+    let replica = Arc::new(Store::open(b.path()).unwrap());
+    source.receive_public(&post).unwrap();
+    let serving = Node::start(source, true).await.unwrap();
+    let receiving = Node::start(replica.clone(), true).await.unwrap();
+    receiving
+        .sync_author(&serving.ticket().unwrap(), &post.metadata.author)
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read(replica.post_path(&post.id).unwrap()).unwrap(),
+        post.canonical_markdown().unwrap().as_bytes()
+    );
+    assert_eq!(
+        replica
+            .get(&post.id)
+            .unwrap()
+            .unwrap()
+            .to_markdown()
+            .unwrap(),
+        bytes
+    );
+    assert_eq!(
+        receiving
+            .fetch(&serving.ticket().unwrap(), &post.id)
+            .await
+            .unwrap()
+            .0,
+        post
+    );
+    receiving.close().await;
+    serving.close().await;
+}
+
+#[tokio::test]
+async fn compaction_reaches_idle_and_new_replicas_without_republishing() -> anyhow::Result<()> {
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    let c = tempfile::tempdir()?;
+    let author = Arc::new(Store::open(a.path())?);
+    let replica = Arc::new(Store::open(b.path())?);
+    let newcomer = Arc::new(Store::open(c.path())?);
+    let posts = (0..8)
+        .map(|i| author.publish(format!("Page member {i}"), None))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let serving = Node::start(author.clone(), true).await?;
+    let reader = Node::start(replica.clone(), true).await?;
+    let fresh = Node::start(newcomer.clone(), true).await?;
+    let ticket = serving.ticket()?;
+    assert_eq!(reader.sync(&ticket).await?.received, posts.len());
+    let initial = reader.transfer_status().traffic.downloaded_bytes;
+
+    assert_eq!(author.compact_proofs()?, posts.len());
+    let update = reader.sync(&ticket).await?;
+    assert!(update.caught_up);
+    assert_eq!(update.received, 0);
+    let updated = reader.transfer_status().traffic.downloaded_bytes;
+    assert!(updated > initial && updated - initial < initial / 2);
+    for original in &posts {
+        let archived = replica.get(&original.id)?.unwrap();
+        archived.verify()?;
+        assert_eq!(archived.id, original.id);
+        assert_ne!(archived.signature, original.signature);
+        assert_eq!(
+            archived.signature,
+            author.get(&original.id)?.unwrap().signature
+        );
+    }
+    assert_eq!(reader.sync(&ticket).await?.received, 0);
+    assert_eq!(reader.transfer_status().traffic.downloaded_bytes, updated);
+    serving.close().await;
+
+    // A replica can relay a compressed page with the author offline.
+    let relay = reader.ticket()?;
+    let author_id = author.identity().public_key();
+    assert_eq!(
+        fresh.sync_author(&relay, &author_id).await?.received,
+        posts.len()
+    );
+    // Includes *all* payload traffic. Replaying the proofs immediately after
+    // the initial compact page would push this short fixture above a third.
+    assert!(fresh.transfer_status().traffic.downloaded_bytes < initial / 3);
+    for original in &posts {
+        let received = newcomer.get(&original.id)?.unwrap();
+        received.verify()?;
+        assert_eq!(
+            received.signature,
+            replica.get(&original.id)?.unwrap().signature
+        );
+    }
+    // A prior singleton fetch must not be skipped by the fresh-page watermark.
+    let d = tempfile::tempdir()?;
+    let partial = Arc::new(Store::open(d.path())?);
+    partial.receive_public(&posts[0])?;
+    let resumed = Node::start(partial.clone(), true).await?;
+    assert_eq!(
+        resumed.sync_author(&relay, &author_id).await?.received,
+        posts.len() - 1
+    );
+    assert_eq!(
+        partial.get(&posts[0].id)?.unwrap().signature,
+        replica.get(&posts[0].id)?.unwrap().signature
+    );
+    resumed.close().await;
+    fresh.close().await;
+    reader.close().await;
+    Ok(())
+}

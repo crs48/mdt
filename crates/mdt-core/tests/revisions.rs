@@ -7,9 +7,15 @@ use sha2::{Digest, Sha256};
 use std::fs;
 
 fn resign(post: &mut Document, key: &Identity) {
-    let bytes = post.signing_bytes().unwrap();
-    post.id = hex::encode(Sha256::digest(&bytes));
-    post.signature = key.sign(&bytes);
+    post.header = toml::to_string_pretty(&std::collections::BTreeMap::from([(
+        "metadata",
+        &post.metadata,
+    )]))
+    .unwrap();
+    post.id = hex::encode(Sha256::digest(post.canonical_markdown().unwrap()));
+    post.signature = mdt_core::proof::sign(key, std::slice::from_ref(&post.id))
+        .unwrap()
+        .remove(0);
     post.verify().unwrap();
 }
 
@@ -86,7 +92,7 @@ fn revisions_are_signed_immutable_idempotent_and_merge_concurrent_heads() {
         store
             .post_path(&merge.id)
             .unwrap()
-            .ends_with(format!("{}/revisions/{}/post.mdt", original.id, merge.id))
+            .ends_with(format!("{}/{}.mdt", original.id, merge.id))
     );
     let altered = merge
         .to_markdown()
@@ -106,9 +112,7 @@ fn revisions_are_signed_immutable_idempotent_and_merge_concurrent_heads() {
 #[test]
 fn missing_ancestors_resolve_in_any_order_and_private_edits_do_not_hide_public_versions() {
     let key = Identity::from_seed([21; 32]);
-    let mut original = Document::create(&key, "Author", "Legacy root".into(), None, None).unwrap();
-    original.metadata.format = "mdt.post.v1".into();
-    resign(&mut original, &key);
+    let original = Document::create(&key, "Author", "Root".into(), None, None).unwrap();
     let first = Document::create_revision(
         &key,
         "Author",
@@ -128,7 +132,11 @@ fn missing_ancestors_resolve_in_any_order_and_private_edits_do_not_hide_public_v
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("author.key"), [21; 32]).unwrap();
+    fs::write(
+        dir.path().join("author.key"),
+        [b"MDK1".as_slice(), &[21; 32]].concat(),
+    )
+    .unwrap();
     let store = Store::open(dir.path()).unwrap();
     store
         .import_document(&second.to_markdown().unwrap())
@@ -218,4 +226,34 @@ fn unauthorized_or_cross_root_claims_never_supersede_legitimate_posts() {
             .revise(vec![other.id, victim.id], "Cross-root".into(), vec![], None)
             .is_err()
     );
+}
+
+#[test]
+fn metadata_only_revisions_keep_the_original_file_immutable() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let original = store.publish("Unchanged Markdown".into(), None).unwrap();
+    let original_bytes = fs::read(store.post_path(&original.id).unwrap()).unwrap();
+    store.set_setting("name", "Updated author label").unwrap();
+    let revision = store
+        .revise(
+            vec![original.id.clone()],
+            original.body.clone(),
+            vec![],
+            None,
+        )
+        .unwrap();
+    assert_eq!(revision.body, original.body);
+    assert_eq!(revision.metadata.name, "Updated author label");
+    assert_ne!(revision.id, original.id);
+    assert_eq!(
+        revision.metadata.revision.as_ref().unwrap().parents,
+        vec![original.id.clone()]
+    );
+    assert_eq!(
+        fs::read(store.post_path(&original.id).unwrap()).unwrap(),
+        original_bytes
+    );
+    let revision_bytes = fs::read(store.post_path(&revision.id).unwrap()).unwrap();
+    assert_eq!(revision.id, hex::encode(Sha256::digest(revision_bytes)));
 }

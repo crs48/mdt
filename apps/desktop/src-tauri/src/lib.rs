@@ -1,3 +1,4 @@
+mod communities;
 mod files;
 use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
@@ -68,15 +69,88 @@ struct Snapshot {
     media: HashMap<String, String>,
 }
 #[tauri::command]
+async fn publish_question_post(
+    state: State<'_, AppState>,
+    body: String,
+    parent: Option<String>,
+    idempotency_key: String,
+) -> CommandResult<mdt_core::Document> {
+    let store = state.store.clone();
+    blocking(move || store.publish_question_post(body, parent, &idempotency_key)).await
+}
+
+#[tauri::command]
+async fn question_page(
+    state: State<'_, AppState>,
+    query: mdt_core::questions::QuestionQuery,
+) -> CommandResult<mdt_core::questions::QuestionPage> {
+    let store = state.store.clone();
+    blocking(move || store.question_page(query)).await
+}
+
+#[tauri::command]
+async fn question_badges(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CommandResult<std::collections::BTreeMap<String, mdt_core::questions::Badge>> {
+    let store = state.store.clone();
+    blocking(move || store.question_badges(&ids)).await
+}
+
+#[tauri::command]
+async fn sign_poll_report(state: State<'_, AppState>, question_id: String) -> CommandResult<String> {
+    let store = state.store.clone();
+    blocking(move || store.sign_poll_report(&question_id)).await
+}
+
+#[tauri::command]
+async fn publish_poll_report(
+    state: State<'_, AppState>,
+    question_id: String,
+    idempotency_key: String,
+) -> CommandResult<mdt_core::Document> {
+    let store = state.store.clone();
+    blocking(move || store.publish_poll_report(&question_id, &idempotency_key)).await
+}
+
+#[tauri::command]
+async fn verify_poll_report(
+    state: State<'_, AppState>,
+    question_id: String,
+    expected_author: String,
+    file: String,
+) -> CommandResult<mdt_core::poll_report::VerifiedReport> {
+    let store = state.store.clone();
+    blocking(move || store.verify_poll_report(&question_id, &expected_author, &file)).await
+}
+
+#[tauri::command]
+async fn read_poll_report(
+    state: State<'_, AppState>,
+    question_id: String,
+    expected_author: String,
+    report_id: String,
+) -> CommandResult<mdt_core::poll_report::VerifiedReport> {
+    let store = state.store.clone();
+    blocking(move || store.read_poll_report(&question_id, &expected_author, &report_id)).await
+}
+
+#[tauri::command]
 async fn snapshot(
     app: AppHandle,
     state: State<'_, AppState>,
     cursor: Option<FeedCursor>,
     following: bool,
+    community: Option<bool>,
 ) -> CommandResult<Snapshot> {
     let store = state.store.clone();
     blocking(move || {
-        let feed = store.feed(cursor, following, None)?;
+        let page = |cursor| store.feed(cursor, following, None);
+        let feed = if community.unwrap_or(false) && !following {
+            store.community_page(cursor, page)?
+        } else {
+            page(cursor)?
+        };
         let mut media = HashMap::new();
         for attachment in feed.posts.iter().flat_map(|p| &p.metadata.attachments) {
             if store.blobs().available(attachment) {
@@ -559,9 +633,22 @@ pub fn run() {
             let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
                 Box::new(tauri::generate_handler![
                     snapshot,
+                    publish_question_post,
+                    question_page,
+                    question_badges,
+                    sign_poll_report,
+                    files::save_poll_report,
+                    publish_poll_report,
+                    verify_poll_report,
+                    read_poll_report,
                     save_setting,
                     publish,
                     network_request,
+                    communities::tracker_subscriptions,
+                    communities::tracker_discover,
+                    communities::tracker_subscribe,
+                    communities::tracker_unsubscribe,
+                    communities::tracker_refresh,
                     files::mobile_export,
                     delivery_preview,
                     social_outbox,

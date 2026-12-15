@@ -23,6 +23,13 @@ flowchart TB
 
 The tracker is a directory and optional content custodian. It is not an Iroh transport relay and does not enumerate the whole P2P network. A larger deployment does not remove protocol or configured capacity bounds. The repository's existing 10,000-peer synthetic benchmark is not a million-peer production result.
 
+## Community timestamp witnesses
+
+A small tracker can [witness a selected community](WITNESSES.md) without
+hosting posts or media. The [witness-only configuration](../deploy/witness/tracker.toml)
+limits admission by author and topic, signs checkpoint batches and keeps a
+separate durable log. Back up the entire private `witness/` directory.
+
 ## 1. Personal deployment
 
 From the repository root, with Docker Compose installed:
@@ -144,10 +151,20 @@ Local media has a 512 MiB BlobStore cap; archived local copies add disk overhead
 archive/
   records/<author-key>/<root-id>/<record-id>.mdt
   receipts/<record-id>.json
+  certificates/<sha256>
   media/<media-hash>
 ```
 
-The `.mdt` bytes remain portable signed Markdown. A receipt contains the author's original public-cache authorization and the acceptance time. These JSON receipts are tracker custody records, not the MDT document format. Verify receipts at their recorded acceptance time during recovery; new HTTP uploads still require fresh author authorization. A bare MDT file in the archive never authorizes public publication. The archive must be private, including retained withdrawals and media. Object keys derive from signed metadata.
+The `.mdt` file contains canonical Markdown. A `mdt.tracker.receipt/2` record
+stores the author's public-cache authorization, acceptance time and either a
+standalone hybrid proof or a certificate digest with its inclusion path.
+Keep **all three** of records, receipts and certificates. Replay reassembles
+the proof, checks the file ID and verifies both signatures and the authorization
+at the recorded acceptance time. New HTTP uploads require fresh authorization.
+The archive deduplicates certificates as it receives batched posts. It does
+not request proof upgrades from authors automatically.
+
+A bare MDT file in the archive never authorizes public publication. The archive must be private, including retained withdrawals and media. Object keys derive from signed metadata.
 
 Records are written before receipts; receipts are written before the index transaction and HTTP success. Files without receipts are uncommitted. A crash or rejected projection can leave a valid receipt without a SQL row; the acceptance may be completed by offline replay. Retrying the original upload is idempotent. There is no atomic distributed transaction between S3 and SQL and no background outbox worker in this release.
 
@@ -165,13 +182,16 @@ For community/cluster deployments, back up the private object archive independen
 To rebuild:
 
 1. Stop **all API replicas** and ingestion into this archive. Back up the old database and archive.
-2. Restore files/receipts/media to a private archive. Use a new, empty dedicated SQLite path or PostgreSQL database. Do not merge unrelated trackers by reusing a database.
+2. Restore records, receipts, certificates and media to a private archive. Use a new, empty dedicated SQLite path or PostgreSQL database. Do not merge unrelated trackers by reusing a database.
 3. Run `mdt-tracker replay` with the same archive configuration and new database. Personal Compose can run `docker compose -f deploy/personal/compose.yaml run --rm --no-deps tracker replay` after replacing only its SQLite cache. Kubernetes can use a one-off Job with the same image and Secret while the Deployment is scaled to zero.
 4. Require successful replay and verify known withdrawn records are absent from search/public reads before resuming clients. Inspect `/ready` and smoke-test a public post plus media.
 
 A nonempty archive with an empty projection refuses normal startup. Interrupted/invalid replay leaves a recovery marker and, for PostgreSQL, a shared maintenance latch. A session advisory lock prevents simultaneous PostgreSQL replays; a filesystem lock prevents two processes from using one local data directory. Fix the reported data problem and rerun replay. Do not simply remove the recovery marker to bypass verification.
 
-**Legacy tracker caches:** older versions stored documents in SQL without retained public authorization receipts. New uploads are archived; old cached rows cannot be fully reconstructed from the new archive until authors reauthorize/resubmit them. Keep a full legacy database/blob backup during migration. MDT client libraries already have their independent portable journals; do not confuse client-profile recovery with tracker recovery or invent author publication signatures for old cache rows.
+**Incompatible archive format** — Start with an empty archive and projection.
+Keep older tracker backups with their original reader. Earlier documents and
+receipts cannot be replayed by this version. Never synthesize publication
+permissions during recovery.
 
 ## Upgrade and validation status
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Avatar, Button, Field, FieldLabel, Input } from "./components/ui";
+import { TrackerCommunities } from "./TrackerCommunities";
 type Config = {
   url: string;
   enabled: boolean;
@@ -109,6 +110,7 @@ export function Discovery({
   }
   return (
     <section className="discovery">
+      <TrackerCommunities configuredUrl={state?.config.url} />
       <h3>Find your people</h3>
       <p>
         Match your imported followers, following, and contacts’ public social

@@ -1,11 +1,17 @@
-//! Portable custody: public authorization receipts and unmodified signed MDT
-//! files. A private archive is never itself a public HTTP origin.
+//! Private custody of exact Markdown bytes, document proofs and independent
+//! cache permissions. A private archive is never itself a public HTTP origin.
 use crate::protocol::PublicPost;
 use anyhow::{Context, Result, ensure};
 use bytes::Bytes;
 use futures_util::TryStreamExt;
+use mdt_core::{
+    Document,
+    document::{MAX_FILE, valid_id},
+    proof,
+};
 use object_store::{ObjectStore, aws::AmazonS3Builder, path::Path};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{path::PathBuf, sync::Arc};
 
 #[derive(Clone)]
@@ -20,11 +26,39 @@ pub struct Receipt {
     pub accepted_at: u64,
     pub publication: PublicPost,
 }
+
+/// Replacing the receipt replaces the evidence, never the document. Keep the
+/// singleton inline so its bytes disappear when an archive batch supersedes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredReceipt {
+    format: String,
+    author: String,
+    root: String,
+    accepted_at: u64,
+    published_at: u64,
+    authorization: String,
+    evidence: Evidence,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Evidence {
+    Single(String),
+    Batch { certificate: String, path: String },
+}
+
+const STORED_FORMAT: &str = "mdt.tracker.receipt/2";
+
 impl Receipt {
     pub fn verify(&self) -> Result<()> {
         ensure!(
             self.format == "mdt.tracker.receipt/1",
             "Unknown archive receipt format"
+        );
+        ensure!(
+            self.accepted_at > 0 && self.accepted_at <= mdt_core::now().saturating_add(60),
+            "Invalid receipt time"
         );
         self.publication.verify(self.accepted_at)
     }
@@ -82,12 +116,10 @@ impl Archive {
         self.local.is_none()
     }
     pub fn document_key(post: &mdt_core::Document) -> String {
-        format!(
-            "records/{}/{}/{}.mdt",
-            post.metadata.author,
-            post.root_id(),
-            post.id
-        )
+        Self::record_key(&post.metadata.author, post.root_id(), &post.id)
+    }
+    fn record_key(author: &str, root: &str, id: &str) -> String {
+        format!("records/{author}/{root}/{id}.mdt")
     }
     async fn put(&self, key: &str, bytes: Bytes) -> Result<()> {
         if let Some(root) = &self.local {
@@ -137,32 +169,86 @@ impl Archive {
         };
         receipt.verify()?;
         let post = &receipt.publication.post;
-        self.put(&Self::document_key(post), post.to_markdown()?.into())
+        self.put(&Self::document_key(post), post.canonical_markdown()?.into())
             .await?;
+        let evidence = match proof::detach(&post.signature)? {
+            None => Evidence::Single(post.signature.clone()),
+            Some((prefix, path)) => {
+                let certificate = hex::encode(Sha256::digest(&prefix));
+                let key = format!("certificates/{certificate}");
+                // Avoid another write (or object version) for each sibling.
+                if !matches!(self.get(&key, prefix.len()).await, Ok(bytes) if bytes.as_ref() == prefix)
+                {
+                    self.put(&key, prefix.into()).await?;
+                }
+                Evidence::Batch { certificate, path }
+            }
+        };
+        let stored = StoredReceipt {
+            format: STORED_FORMAT.into(),
+            author: post.metadata.author.clone(),
+            root: post.root_id().into(),
+            accepted_at: receipt.accepted_at,
+            published_at: receipt.publication.published_at,
+            authorization: receipt.publication.signature,
+            evidence,
+        };
         // Receipt last: files without receipts are uncommitted, never auto-published.
         self.put(
             &format!("receipts/{}.json", post.id),
-            serde_json::to_vec(&receipt)?.into(),
+            serde_json::to_vec(&stored)?.into(),
         )
         .await
     }
     pub async fn receipt(&self, id: &str) -> Result<Receipt> {
-        ensure!(mdt_core::document::valid_id(id), "Invalid receipt ID");
-        let receipt: Receipt =
-            serde_json::from_slice(&self.get(&format!("receipts/{id}.json"), 700 * 1024).await?)?;
-        receipt.verify()?;
+        ensure!(valid_id(id), "Invalid receipt ID");
+        let stored: StoredReceipt =
+            serde_json::from_slice(&self.get(&format!("receipts/{id}.json"), 8 * 1024).await?)?;
         ensure!(
-            receipt.publication.post.id == id,
-            "Receipt filename mismatch"
+            stored.format == STORED_FORMAT && valid_id(&stored.author) && valid_id(&stored.root),
+            "Invalid archive receipt"
         );
+        let signature = match stored.evidence {
+            Evidence::Single(signature) => {
+                ensure!(
+                    proof::position(&signature)?.2 == 1,
+                    "Expected singleton proof"
+                );
+                signature
+            }
+            Evidence::Batch { certificate, path } => {
+                ensure!(valid_id(&certificate), "Invalid certificate locator");
+                let prefix = self
+                    .get(&format!("certificates/{certificate}"), 4096)
+                    .await?;
+                ensure!(
+                    hex::encode(Sha256::digest(&prefix)) == certificate,
+                    "Certificate digest mismatch"
+                );
+                proof::attach(&prefix, &path)?
+            }
+        };
         let bytes = self
-            .get(&Self::document_key(&receipt.publication.post), 300 * 1024)
+            .get(
+                &Self::record_key(&stored.author, &stored.root, id),
+                MAX_FILE,
+            )
             .await?;
-        let post = mdt_core::Document::from_markdown(std::str::from_utf8(&bytes)?)?;
+        let post = Document::from_parts(std::str::from_utf8(&bytes)?, signature)?;
         ensure!(
-            post == receipt.publication.post,
-            "Archive file differs from authorized record"
+            post.id == id && post.metadata.author == stored.author && post.root_id() == stored.root,
+            "Archive record location mismatch"
         );
+        let receipt = Receipt {
+            format: "mdt.tracker.receipt/1".into(),
+            accepted_at: stored.accepted_at,
+            publication: PublicPost {
+                post,
+                published_at: stored.published_at,
+                signature: stored.authorization,
+            },
+        };
+        receipt.verify()?;
         Ok(receipt)
     }
     pub fn receipts(
@@ -199,7 +285,6 @@ impl Archive {
             .await
     }
     pub async fn media(&self, attachment: &mdt_core::Attachment) -> Result<Bytes> {
-        use sha2::Digest;
         let bytes = self
             .get(
                 &format!("media/{}", attachment.hash),

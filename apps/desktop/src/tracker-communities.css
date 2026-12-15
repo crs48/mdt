@@ -1,0 +1,93 @@
+.tracker-communities {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 24px;
+  margin-bottom: 24px;
+  overflow-wrap: anywhere;
+}
+.tracker-communities,
+.tracker-communities form,
+.tracker-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.tracker-communities :is(h3, h4, p, label, input) {
+  margin: 0;
+}
+.tracker-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tracker-line :is(label, h3) {
+  margin-right: auto;
+}
+.tracker-line input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.tracker-communities form,
+.tracker-card {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.tracker-communities form {
+  background: var(--muted);
+}
+.tracker-communities > h4 {
+  margin-top: 8px;
+}
+.tracker-communities [role="alert"] {
+  color: var(--foreground);
+  border-left: 2px solid var(--foreground);
+  padding-left: 10px;
+}
+.tracker-communities :is(code, small, .tracker-tag) {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.tracker-card > code {
+  margin-top: -6px;
+}
+.tracker-card summary {
+  font-size: 13px;
+  cursor: pointer;
+}
+.tracker-card summary svg {
+  vertical-align: -2px;
+}
+.tracker-card details[open] > * + * {
+  margin-top: 10px;
+}
+.tracker-card details code {
+  display: block;
+  color: var(--foreground);
+  background: var(--muted);
+  border-radius: 6px;
+  user-select: all;
+  padding: 8px;
+}
+.tracker-posts {
+  max-height: 55vh;
+  overflow-y: auto;
+}
+.tracker-posts details {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding: 8px 2px;
+}
+.tracker-posts summary span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+}
+.tracker-posts details[open] summary span {
+  display: none;
+}
+.tracker-posts details div {
+  white-space: pre-wrap;
+}

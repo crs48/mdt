@@ -1,49 +1,36 @@
 use mdt_core::{Document, Identity, Store, store::SyncPage};
 
 #[test]
-fn legacy_json_and_toml_have_identical_signing_bytes_and_ids() {
-    let legacy = include_str!("fixtures/legacy-post.md");
-    let post = Document::from_markdown(legacy).unwrap();
+fn file_id_hashes_every_byte_and_header_edits_require_a_new_signature() {
+    use sha2::{Digest, Sha256};
+    let key = Identity::from_seed([7; 32]);
+    let post = Document::create(&key, "Alice", "Exact body\r\n".into(), None, None).unwrap();
+    let file = post.to_markdown().unwrap();
     assert_eq!(
         post.id,
-        "24ab37f6d5ae41a3b8f665bfc31134af1987bd41376b73ebb593a3fb8fcaee2c"
+        hex::encode(Sha256::digest(post.canonical_markdown().unwrap()))
     );
-    let file = post.to_markdown().unwrap();
-    assert!(file.starts_with("+++\n"));
-    assert!(!file.contains("reply_to ="));
-    assert!(!file.contains("source ="));
-    assert!(file.contains("[[metadata.attachments]]"));
-    let decorated = file
-        .replacen("+++\n", "+++\n# Local comment, not signed\n", 1)
-        .replace("[metadata]", "[metadata] # Same data, different formatting");
-    let decoded = Document::from_markdown(&decorated).unwrap();
-    assert_eq!(decoded, post);
-    assert_eq!(
-        decoded.signing_bytes().unwrap(),
-        post.signing_bytes().unwrap()
-    );
-    let json: serde_json::Value =
-        serde_json::from_slice(&post.signing_bytes().unwrap()[19..]).unwrap();
-    assert!(json["metadata"]["reply_to"].is_null());
-    assert!(json["metadata"]["source"].is_null());
-    for invalid in [
-        legacy.replace("\"metadata\":", "\"unexpected\": 1, \"metadata\":"),
-        legacy.replace("\"format\":", "\"format\": \"mdt.post.v1\", \"format\":"),
-        file.replace("created_at = 1795762094", "created_at = 1795762094.0"),
-        file.replace(
-            "created_at = 1795762094",
-            "created_at = 2026-11-27T00:00:00Z",
-        ),
-        file.replace("created_at = 1795762094", "created_at = \"1795762094\""),
-        file.replace("[metadata]", "[metadata]\nreply_to = false"),
-        file.replace(
-            "[[metadata.attachments]]",
-            "[[metadata.attachments]]\nextra = true",
-        ),
-        file.replacen("+++\n", &format!("+++\n#{}\n", "x".repeat(16 * 1024)), 1),
+    assert!(!file.contains(&format!("id = \"{}\"", post.id)));
+    assert_eq!(Document::from_markdown(&file).unwrap(), post);
+    for changed in [
+        file.replace("[metadata]", "# unsigned comment\n[metadata]"),
+        file.replace("[metadata]", "[metadata] # reformatted"),
+        file.replace("name =", "name  ="),
+        file.replace("\r\n", "\n"),
+        format!("{file} "),
+        file.replace("mdt.post.v4", "mdt.post.v99"),
+        file.replace("created_at = ", "created_at = 0.0 #"),
     ] {
-        assert!(Document::from_markdown(&invalid).is_err());
+        assert!(Document::from_markdown(&changed).is_err());
+        assert_ne!(hex::encode(Sha256::digest(changed.as_bytes())), post.id);
     }
+    // Updating the hash after an edit cannot repair the author's signature.
+    let mut changed = post.clone();
+    changed.header = changed
+        .header
+        .replace("[metadata]", "# comment\n[metadata]");
+    changed.id = hex::encode(Sha256::digest(changed.canonical_markdown().unwrap()));
+    assert!(changed.verify().is_err());
 }
 
 #[test]
@@ -91,18 +78,12 @@ fn portable_signature_preserves_exact_markdown_and_rejects_tampering() {
 }
 
 #[test]
-fn ed25519_matches_rfc8032_vector_one() {
-    let seed =
-        hex::decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60").unwrap();
-    let identity = Identity::from_seed(seed.try_into().unwrap());
-    assert_eq!(
-        identity.public_key(),
-        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-    );
-    assert_eq!(
-        identity.sign(b""),
-        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
-    );
+fn control_signatures_cannot_substitute_for_document_proofs() {
+    let identity = Identity::from_seed([8; 32]);
+    let mut doc = Document::create(&identity, "Alice", "Post".into(), None, None).unwrap();
+    doc.signature = identity.sign(doc.id.as_bytes());
+    Identity::verify(&doc.metadata.author, doc.id.as_bytes(), &doc.signature).unwrap();
+    assert!(doc.verify().is_err());
 }
 
 #[test]
@@ -204,7 +185,7 @@ fn keyset_pagination_has_no_gaps_and_follow_filter_is_explicit() {
 }
 
 #[test]
-fn long_form_v2_preserves_markdown_and_keeps_wire_and_legacy_limits() {
+fn long_form_preserves_markdown_and_keeps_file_and_wire_limits() {
     let key = Identity::from_seed([21; 32]);
     let body = format!(
         "# Title\n\nSubtitle\n\n{}",
@@ -217,13 +198,9 @@ fn long_form_v2_preserves_markdown_and_keeps_wire_and_legacy_limits() {
             .body,
         body
     );
-    let mut legacy = article.clone();
-    legacy.metadata.format = "mdt.post.v1".into();
-    let bytes = legacy.signing_bytes().unwrap();
-    use sha2::{Digest, Sha256};
-    legacy.id = hex::encode(Sha256::digest(&bytes));
-    legacy.signature = key.sign(&bytes);
-    assert!(legacy.verify().is_err());
+    let mut future = article.clone();
+    future.metadata.format = "mdt.post.v99".into();
+    assert!(future.verify().is_err());
     assert!(
         Document::create(
             &key,
@@ -244,4 +221,21 @@ fn long_form_v2_preserves_markdown_and_keeps_wire_and_legacy_limits() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn independently_signed_file_preserves_bytes_across_json_exchange() {
+    use sha2::{Digest, Sha256};
+    let file = include_str!("fixtures/sealed-post.mdt");
+    let post = Document::from_markdown(file).unwrap();
+    assert_eq!(
+        post.id,
+        hex::encode(Sha256::digest(post.canonical_markdown().unwrap()))
+    );
+    let wire = serde_json::to_vec(&post).unwrap();
+    let received: Document = serde_json::from_slice(&wire).unwrap();
+    assert_eq!(received.to_markdown().unwrap().as_bytes(), file.as_bytes());
+    let mut mismatched = received;
+    mismatched.metadata.name = "Someone else".into();
+    assert!(mismatched.verify().is_err());
 }

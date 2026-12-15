@@ -31,3 +31,6 @@ CREATE OR REPLACE VIEW withdrawn_posts AS SELECT n.id AS post_id,w.id AS withdra
 CREATE TABLE IF NOT EXISTS registry_usage(singleton integer PRIMARY KEY CHECK(singleton=1), peers bigint NOT NULL DEFAULT 0, providers bigint NOT NULL DEFAULT 0, bindings bigint NOT NULL DEFAULT 0, documents bigint NOT NULL DEFAULT 0, bytes bigint NOT NULL DEFAULT 0, last_gc bigint NOT NULL DEFAULT 0);
 INSERT INTO registry_usage(singleton) VALUES(1) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS provider_usage(author text PRIMARY KEY,entries bigint NOT NULL);
+
+CREATE TABLE IF NOT EXISTS circle_mail(cursor BIGSERIAL PRIMARY KEY, inbox TEXT NOT NULL, slot TEXT NOT NULL, revision BIGINT NOT NULL, data TEXT NOT NULL, UNIQUE(inbox,slot));
+CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);

@@ -1,3 +1,4 @@
+import { interactionMarker, questionContent } from "./questionMarker";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Textarea } from "./components/ui";
@@ -42,6 +43,8 @@ export function Revisions({
   const [opened, setOpened] = useState(initiallyOpen);
   const [history, setHistory] = useState<History>();
   const [selected, setSelected] = useState<Post>(post);
+  const kind = (interactionMarker(post.body) ??
+    interactionMarker(selected.body))?.[1];
   const [body, setBody] = useState(post.body);
   const [merges, setMerges] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -144,7 +147,8 @@ export function Revisions({
           ) : null}
           {history ? (
             <>
-              {history.heads.length > 1 || history.heads_truncated ? (
+              {!kind &&
+              (history.heads.length > 1 || history.heads_truncated) ? (
                 <p className="small">
                   This post has concurrent versions. Choose which versions to
                   combine in a new edit.
@@ -194,11 +198,11 @@ export function Revisions({
               {selected.id !== post.id ? (
                 <Suspense
                   fallback={
-                    <pre className="plain-fallback">{selected.body}</pre>
+                    <pre className="plain-fallback">{questionContent(selected)}</pre>
                   }
                 >
                   <Markdown
-                    body={selected.body}
+                    body={questionContent(selected)}
                     attachments={selected.metadata.attachments}
                   />
                 </Suspense>
@@ -211,7 +215,15 @@ export function Revisions({
               ) : null}
               {author === post.metadata.author && !history.withdrawn ? (
                 <>
-                  {!editing ? (
+                  {kind ? (
+                    <p className="small">
+                      {kind === "answer"
+                        ? "Open the question to edit your answer."
+                        : kind === "poll-report"
+                          ? "Open the poll to share an updated report."
+                          : "Answers belong to this exact question. Ask a new question to change it."}
+                    </p>
+                  ) : !editing ? (
                     <Button
                       disabled={
                         busy ||

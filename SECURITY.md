@@ -2,12 +2,25 @@
 
 MDT is an early prototype, not a security-audited release.
 
-- A valid Ed25519 signature proves that a key signed those exact canonical bytes.
-  It does not prove a person's legal identity, platform account ownership, or the
-  truth of the content. Imported source fields are importer assertions.
+- Posts, revisions and withdrawals require **both Ed25519 and ML-DSA-44**.
+  The author ID commits to both verification keys. A signed Merkle root covers
+  the SHA-256 ID of the exact canonical Markdown, including header comments and
+  whitespace. A new batch can replace a proof while keeping that ID stable.
+  Keep the detached proofs with backups. A later batch proves authorization of
+  the same bytes, without establishing when the first signature was made.
+- [Community witnesses](docs/WITNESSES.md) use hybrid authorizations and
+  checkpoints. Verify pins independently. Two colluding operators can
+  backdate receipts. Author dates and local observation times cannot satisfy a
+  witnessed deadline. Witnesses receive post text and permanently retain the
+  post ID, author ID and observation time.
+- Tickets, presence and cache permissions still rely on Ed25519.
+  Hybrid document proofs confer no additional protection on transport or
+  social accounts. An author's signature cannot establish legal identity or
+  the truth of imported claims.
 - Public posts and their attached media can be copied and retained by anyone who
   obtains them. There is no recall or guaranteed deletion from other devices.
-- Native author and transport keys are separate. This prototype stores them in
+- Native author and transport keys are separate. Exposure of the author master
+  secret compromises both signing keys. This prototype stores secrets in
   profile files (Unix mode `0600`, directory `0700`). OS-keystore integration,
   recovery, revocation, and device delegation remain open work. Windows ACL
   enforcement has not been verified. Do not use a production identity yet.

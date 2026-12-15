@@ -1,3 +1,16 @@
+import { CommunityPanel } from "./Community";
+import {
+  Questions,
+  questionLink,
+  questionContent,
+  type Destination,
+} from "./Questions";
+import {
+  QuestionFormats,
+  QuestionPost,
+  questionCommands,
+  useQuestionPosts,
+} from "./QuestionPost";
 import { Seeding } from "./Seeding";
 import {
   lazy,
@@ -112,8 +125,10 @@ export function App({
   onboarding?: OnboardingState;
   onSetup: () => void;
 }) {
+  const [questions, showQuestions] = useState<Destination>();
   const [view, setView] = useState<View>("feed");
   const [data, setData] = useState<Snapshot>();
+  const questionTools = useQuestionPosts(data, showQuestions);
   const [body, setBody] = useState("");
   const previewBody = useDeferredValue(body);
   const [preview, setPreview] = useState(false);
@@ -122,17 +137,22 @@ export function App({
   const [failedDraft, setFailedDraft] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [replyTo, setReplyTo] = useState<string | null>(null);
+  const parent = data?.feed.posts.find((post) => post.id === replyTo);
   const [following, setFollowing] = useState(false);
+  const [explore, setExplore] = useState(false);
+  const community = onboarding?.community;
+  const membership = community?.members.join(",");
   const [busy, setBusy] = useState(false);
   const [destinations, setDestinations] = useState<string[]>([]);
   const [lastCrosspost, setLastCrosspost] = useState<string>();
   const [crosspostValid, setCrosspostValid] = useState(true);
   const pendingAction = useRef(false);
   const snapshotRequest = useRef(0);
-  const currentFilter = useRef(following);
+  const scope = JSON.stringify([following, explore, membership]);
+  const currentFilter = useRef(scope);
   useLayoutEffect(() => {
-    currentFilter.current = following;
-  }, [following]);
+    currentFilter.current = scope;
+  }, [scope]);
   const scrollPositions = useRef<Partial<Record<View, number>>>({});
   const publishRequest = useRef({ content: "", key: "" });
   const { toaster, setNotice, setError } = useNotifications();
@@ -190,12 +210,12 @@ export function App({
   const refresh = useCallback(
     async (cursor: Cursor | null = null) => {
       // An earlier crosspost may finish after the user switches feed filters.
-      if (following !== currentFilter.current) return;
+      if (scope !== currentFilter.current) return;
       const request = ++snapshotRequest.current;
-      const next = await invoke<Snapshot>("snapshot", { cursor, following });
+      const next = await invoke<Snapshot>("snapshot", { cursor, following, community: !explore });
       if (
         request !== snapshotRequest.current ||
-        following !== currentFilter.current
+        scope !== currentFilter.current
       )
         return;
       setData((current) =>
@@ -224,7 +244,7 @@ export function App({
         initialized.current = true;
       }
     },
-    [following],
+    [following, explore, scope],
   );
   useEffect(() => {
     if (isTauri()) void refresh().catch((e) => setError(String(e)));
@@ -459,6 +479,26 @@ export function App({
 
   return (
     <div className="shell">
+      {questions && data && (
+        <Questions
+          initial={questions}
+          me={data.author}
+          known={questionTools.known}
+          close={() => showQuestions(undefined)}
+          refresh={() => {
+            if (!body && !attachments.length && !destinations.length && questions.ask) {
+              setComposing(false);
+              setReplyTo(null);
+            }
+            return refresh();
+          }}
+          thread={(post) => {
+            showQuestions(undefined);
+            navigate("feed");
+            compose(post.id);
+          }}
+        />
+      )}
       <aside className="sidebar">
         <Button
           className="brand"
@@ -531,6 +571,11 @@ export function App({
             </h1>
           </div>
           <div className="page-actions">
+            {view === "feed" && (
+              <Button variant="ghost" onClick={() => showQuestions({})}>
+                Questions
+              </Button>
+            )}
             <QuickActions
               actions={[
                 {
@@ -540,6 +585,7 @@ export function App({
                   keywords: ["write", "compose", "tweet"],
                   run: () => compose(),
                 },
+                ...questionCommands(showQuestions),
                 ...tabs.map((tab) => ({
                   id: tab.view,
                   label: tab.label,
@@ -571,18 +617,19 @@ export function App({
         {view === "feed" ? (
           <>
             <SetupProgress state={onboarding} />
-            <div className="feed-tabs">
+            <div className="feed-tabs" data-community="">
               <SegmentedControl
                 aria-label="Feed filter"
-                value={following ? "following" : "all"}
-                onValueChange={(value) => setFollowing(value === "following")}
+                value={following ? "following" : explore ? "explore" : "all"}
+                onValueChange={(value) => { setExplore(value === "explore"); setFollowing(value === "following"); }}
               >
                 <SegmentedControlItem value="all">
-                  Your feed
+                  {community?.root ? "Community" : "My posts"}
                 </SegmentedControlItem>
                 <SegmentedControlItem value="following">
                   Following
                 </SegmentedControlItem>
+                <SegmentedControlItem value="explore">Explore</SegmentedControlItem>
               </SegmentedControl>
             </div>
             <section
@@ -635,7 +682,18 @@ export function App({
                     <TabsTab value="write">Write</TabsTab>
                     <TabsTab value="preview">Preview</TabsTab>
                   </TabsList>
-                  <span>Markdown, diagrams & math</span>
+                  {data && !preview && !body && !attachments.length &&
+                  !destinations.length && (!replyTo || parent) ? (
+                    <div className="post-formats">
+                      <QuestionFormats
+                        parent={parent}
+                        open={showQuestions}
+                        disabled={busy}
+                      />
+                    </div>
+                  ) : (
+                    <span>Markdown, diagrams & math</span>
+                  )}
                 </div>
                 <TabsPanel value="write" keepMounted>
                   <Textarea
@@ -775,17 +833,20 @@ export function App({
                         attribution supplied by importer
                       </p>
                     ) : null}
-                    {post.metadata.reply_to ? (
+                    {post.metadata.reply_to &&
+                    questionLink(post) !== post.metadata.reply_to ? (
                       <p className="reply-label">
                         Reply to {short(post.metadata.reply_to)}
                       </p>
                     ) : null}
-                    <PostContent
-                      key={post.id}
-                      body={post.body}
-                      attachments={post.metadata.attachments}
-                      media={mediaUrls}
-                    />
+                    <QuestionPost post={post} questions={questionTools}>
+                      <PostContent
+                        key={post.id}
+                        body={questionLink(post) ? questionContent(post) : post.body}
+                        attachments={post.metadata.attachments}
+                        media={mediaUrls}
+                      />
+                    </QuestionPost>
                     {post.metadata.attachments.map((a) => (
                       <div className="media-item" key={a.hash}>
                         {data.media[a.hash] &&
@@ -902,6 +963,7 @@ export function App({
         ) : null}
         {view === "network" ? (
           <section className="panel">
+            {community && <CommunityPanel community={community} />}
             <Discovery
               onChanged={refresh}
               onError={setError}
@@ -1036,6 +1098,9 @@ export function App({
         {view === "profile" ? (
           <section className="panel">
             <h2>Profile details</h2>
+            <Button onClick={() => showQuestions({ person: data?.author })}>
+              My questions & featured answers
+            </Button>
             {!onboarding?.setup.provider && (
               <Button variant="primary" onClick={onSetup}>
                 Connect an account and join MDT

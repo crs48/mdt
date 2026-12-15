@@ -19,24 +19,24 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 #[test]
-fn rebuilding_a_legacy_profile_preserves_original_signed_files() {
+fn rebuilding_preserves_exact_signed_files() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(root.path()).unwrap();
-    let legacy = include_str!("fixtures/legacy-post.md");
-    let post = Document::from_markdown(legacy).unwrap();
-    store.import_document(legacy).unwrap();
+    let sealed = include_str!("fixtures/sealed-post.mdt").to_owned();
+    let post = Document::from_markdown(&sealed).unwrap();
+    store.import_document(&sealed).unwrap();
     let path = store.post_path(&post.id).unwrap();
-    fs::write(&path, legacy).unwrap();
+    fs::write(&path, &sealed).unwrap();
     drop(store);
     fs::remove_file(root.path().join("mdt.sqlite")).unwrap();
     let store = Store::open(root.path()).unwrap();
     store.rebuild_index().unwrap();
     assert_eq!(store.get(&post.id).unwrap().unwrap(), post);
-    assert_eq!(fs::read_to_string(path).unwrap(), legacy);
+    assert_eq!(fs::read_to_string(path).unwrap(), sealed);
     let export = root.path().join("export/post.md");
     store.export(&post.id, &export).unwrap();
     let text = fs::read_to_string(export).unwrap();
-    assert!(text.starts_with("+++\n"));
+    assert_eq!(text, sealed);
     assert_eq!(Document::from_markdown(&text).unwrap(), post);
 }
 
@@ -83,10 +83,7 @@ fn files_and_private_state_recreate_a_profile_without_its_database_or_keys() {
     let blocked = Identity::generate().public_key();
     store.block(&blocked).unwrap();
     let post_path = store.post_path(&post.id).unwrap();
-    assert_eq!(
-        Document::from_markdown(&fs::read_to_string(&post_path).unwrap()).unwrap(),
-        post
-    );
+    assert_eq!(mdt_core::library::read_post(&post_path).unwrap(), post);
     assert!(
         post_path
             .parent()
@@ -226,26 +223,16 @@ fn journal_damage_is_detected_instead_of_silently_restoring_partial_state() {
 }
 
 #[test]
-fn legacy_sqlite_profiles_migrate_without_changing_signed_posts() {
+fn cached_projection_cannot_recreate_missing_hybrid_signatures() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(root.path()).unwrap();
-    let public = store.publish("Legacy public post".into(), None).unwrap();
-    let private =
-        Document::create(store.identity(), "Legacy", "Local copy".into(), None, None).unwrap();
     store
-        .import_document(&private.to_markdown().unwrap())
+        .publish("No proof in the projection".into(), None)
         .unwrap();
     drop(store);
-    // Only the old database, keys, and blob store remain: the pre-library layout.
     fs::remove_dir_all(root.path().join("library")).unwrap();
     fs::remove_dir_all(root.path().join(".mdt")).unwrap();
-    let migrated = Store::open(root.path()).unwrap();
-    assert_eq!(
-        mdt_core::library::read_post(&migrated.post_path(&public.id).unwrap()).unwrap(),
-        public
-    );
-    assert_eq!(migrated.rebuild_index().unwrap().public, 1);
-    assert_eq!(migrated.get(&private.id).unwrap().unwrap(), private);
+    assert!(Store::open(root.path()).is_err());
 }
 
 #[test]

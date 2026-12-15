@@ -16,6 +16,8 @@ pub struct Config {
     pub database_jobs: usize,
     pub uploads: usize,
     pub limits: Limits,
+    pub witness: Option<WitnessConfig>,
+    pub communities: Vec<crate::communities::Community>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -30,6 +32,8 @@ impl Default for Config {
             database_jobs: 16,
             uploads: 2,
             limits: Limits::default(),
+            witness: None,
+            communities: vec![],
         }
     }
 }
@@ -75,6 +79,10 @@ impl Config {
     }
     pub fn validate(&self) -> Result<()> {
         self.limits.validate()?;
+        crate::communities::validate_directory(&self.communities)?;
+        if let Some(witness) = &self.witness {
+            witness.validate()?;
+        }
         ensure!(
             (1..=64).contains(&self.database_pool),
             "Database pool must be 1–64"
@@ -89,5 +97,85 @@ impl Config {
             "Media custody requires content custody"
         );
         Ok(())
+    }
+}
+
+/// An explicitly selected community. No crawl, discovery, media or custody is
+/// necessary to witness posts. Admission is independent of cache permissions.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WitnessConfig {
+    pub community: String,
+    pub description: String,
+    pub only: bool,
+    pub interval_secs: u64,
+    pub max_entries: u64,
+    pub authors: std::collections::BTreeSet<String>,
+    pub required_tag: Option<String>,
+    pub peers: Vec<crate::witness::Endpoint>,
+}
+impl Default for WitnessConfig {
+    fn default() -> Self {
+        Self {
+            community: String::new(),
+            description: String::new(),
+            only: false,
+            interval_secs: 60,
+            max_entries: 100_000,
+            authors: Default::default(),
+            required_tag: None,
+            peers: Vec::new(),
+        }
+    }
+}
+
+impl WitnessConfig {
+    pub(crate) fn validate(&self) -> Result<()> {
+        use crate::witness::valid_community;
+        crate::communities::validate_description(&self.description)?;
+        ensure!(
+            valid_community(&self.community),
+            "Expected a lowercase witness community slug"
+        );
+        ensure!(
+            (1..=3600).contains(&self.interval_secs)
+                && (1..=1_000_000_000).contains(&self.max_entries),
+            "Invalid witness interval or capacity"
+        );
+        ensure!(
+            self.authors.len() <= 100_000
+                && self
+                    .authors
+                    .iter()
+                    .all(|id| mdt_core::document::valid_id(id)),
+            "Invalid witness author allowlist"
+        );
+        ensure!(
+            self.required_tag.as_deref().is_none_or(valid_community),
+            "Invalid required tag"
+        );
+        ensure!(
+            self.peers.len() <= 2,
+            "Configure up to two checkpoint peers"
+        );
+        let mut keys = std::collections::BTreeSet::new();
+        let mut origins = std::collections::BTreeSet::new();
+        for peer in &self.peers {
+            peer.validate()?;
+            ensure!(
+                keys.insert(&peer.key) && origins.insert(peer.origin.trim_end_matches('/')),
+                "Duplicate checkpoint peer"
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) fn accepts(&self, post: &mdt_core::Document) -> bool {
+        (self.authors.is_empty() || self.authors.contains(&post.metadata.author))
+            && self.required_tag.as_ref().is_none_or(|tag| {
+                post.body
+                    .split_whitespace()
+                    .any(|word| word.strip_prefix('#') == Some(tag.as_str()))
+            })
     }
 }

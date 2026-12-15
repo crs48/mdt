@@ -50,10 +50,8 @@ pub fn relative_path(post: &Document, public: bool) -> PathBuf {
         .join(post.root_id());
     if post.is_withdrawal() {
         root.join("withdrawals").join(format!("{}.mdt", post.id))
-    } else if post.metadata.revision.is_some() {
-        root.join("revisions").join(&post.id).join("post.mdt")
     } else {
-        root.join("post.mdt")
+        root.join(format!("{}.mdt", post.id))
     }
 }
 
@@ -198,7 +196,22 @@ fn indexed_path(root: &Path, db: &rusqlite::Connection, post: &Document) -> Resu
 }
 
 pub fn read_post(path: &Path) -> Result<Document> {
-    Document::from_markdown(std::str::from_utf8(&read_bounded(path, MAX_FILE)?)?)
+    let data = read_bounded(path, MAX_FILE)?;
+    let file = std::str::from_utf8(&data)?;
+    if let Some(rest) = file.strip_prefix("+++\nproof_pack = \"") {
+        return crate::archive::collection_post(path, rest);
+    }
+    if file.starts_with("+++\nsignature = ") {
+        return Document::from_markdown(file);
+    }
+    use sha2::{Digest, Sha256};
+    let id = hex::encode(Sha256::digest(&data));
+    let root = path
+        .ancestors()
+        .find(|p| p.file_name().is_some_and(|v| v == "library" || v == ".mdt"))
+        .and_then(Path::parent)
+        .context("Missing detached proof. Use a portable export.")?;
+    Document::from_parts(file, crate::archive::load(root, &id)?)
 }
 
 pub(crate) fn sync_directory(path: &Path) -> Result<()> {
@@ -264,12 +277,14 @@ pub(crate) fn install(root: &Path, post: &Document, public: bool) -> Result<Path
     create_directories(root, relative.parent().unwrap())?;
     if path.exists() {
         ensure!(
-            read_post(&path)? == *post,
+            read_post(&path)?.id == post.id,
             "Sealed document changed on disk: {}",
             path.display()
         );
     } else {
-        atomic_write(&path, post.to_markdown()?.as_bytes(), false)?;
+        post.verify()?;
+        crate::archive::install(root, post)?;
+        atomic_write(&path, post.canonical_markdown()?.as_bytes(), false)?;
     }
     materialize_media(root, post, &path)?;
     Ok(relative)
