@@ -120,6 +120,8 @@
 .library img { border-radius:11px; }
 .inline-link { display:inline-flex; gap:10px; color:var(--accent); font-size:15px; margin-top:24px; font-weight:500; }
 .inline-link:hover { color:white; }
+.agent-links { display:flex; flex-wrap:wrap; gap:12px 20px; margin-top:24px; }
+.agent-links .inline-link { margin:0; font-size:14px; gap:5px; }
 .vision { position:relative; max-width:none; }
 .vision .preface { position:relative; z-index:1; }
 .vision > img {

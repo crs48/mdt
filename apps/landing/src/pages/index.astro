@@ -1,6 +1,7 @@
 ---
 import Site from '../layouts/Site.astro';
 import FeedExample from '../components/FeedExample.astro';
+import VibeExample from '../components/VibeExample.astro';
 import DownloadLink from '../components/DownloadLink.astro';
 import Downloads from '../components/Downloads.astro';
 import Tour from '../components/Tour.astro';
@@ -44,7 +45,10 @@ const questions = [
   ['Does my computer have to stay on?', 'Your library works offline. For someone else to download a post, a peer with a copy needs to be online. Other peers and optional hosted caches can help.'],
   ['What happens to photos and recordings?', 'They live alongside the Markdown. When you share a bundle, the post and its attachments travel together. MDT checks the files against their original hashes.'],
   ['Can I edit or withdraw a post?', 'An edit creates a signed revision. A withdrawal asks participating apps to stop listing and sharing the post. Someone who already has a copy may keep it.'],
-  ['Can I use AI with my library?', 'You can give a tool of your choice access to files you select. Cloud providers have their own data policies. Public posts can still be copied by others, including for training.'],
+  ['What does Vibe share with my model?', 'A new chat can include excerpts from the page you’re viewing. Check the attachments before you send and remove any you want to leave out. Broader library access is off by default. If you use a cloud model, the provider receives your conversation and attached context. Its own data policies apply.'],
+  ['Can other people tell when I use AI?', 'When you use a Vibe draft, MDT signs an AI badge into the post. You can hide the model name and still keep the badge. Sharing an excerpt of the chat is optional.'],
+  ['Can I connect my own agent?', 'Yes. MDT’s read-only MCP tools let your agent search and read public posts stored on this device by default. Private imports are opt-in. For publishing signed posts, use the separate MDT command-line tool.'],
+  ['Can someone train AI on my public posts?', 'Yes. Anyone who receives a public post can copy it, including for training.'],
 ];
 ---
 <Site>
@@ -118,6 +122,24 @@ const questions = [
         </div>
         <FeedExample />
       </div>
+
+      <section id="agents" class="feature-row" aria-labelledby="agents-heading">
+        <div class="copy">
+          <p class="eyebrow">AI agents</p>
+          <h2 id="agents-heading">Ask Vibe.</h2>
+          <p>Missed a week of plans? Ask Vibe, MDT’s built-in AI agent, to catch you up on the thread and help draft a reply. You can edit every word before you publish.</p>
+          <p>Connect a local model or use your installed <strong>Codex</strong> or <strong>Claude Code</strong> CLI right inside MDT. You can also give your own agent read-only access through MCP.</p>
+          <div class="agent-links">
+            <a class="inline-link" href={asset('images/vibe.png')} data-shot="Vibe turns a ferry ride into a short story with Claude. The chips show which posts are attached." aria-haspopup="dialog">
+              <img src={asset('images/vibe.png')} alt="Vibe chat with Claude beside the MDT feed, with five posts and a selected post attached." width="1240" height="800" loading="lazy" hidden />
+              See Vibe in MDT <span aria-hidden="true">↗</span>
+            </a>
+            <a class="inline-link" href="https://github.com/crs48/mdt/blob/main/docs/VIBE.md#model-settings">Set up Vibe <span aria-hidden="true">↗</span></a>
+            <a class="inline-link" href="https://github.com/crs48/mdt/blob/main/docs/CLI.md#mcp">Connect via MCP <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <VibeExample />
+      </section>
     </section>
 
     <section id="vision" class="chapter vision">

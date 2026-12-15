@@ -16,6 +16,7 @@ Node 24 is required. This app has its own lockfile so the desktop dependency gra
 - `src/pages/index.astro` follows the First Light group from online posts to a weekend in Manzanita.
 - `src/components/Tour.astro` opens the screenshots in page order. The tour uses the same images as the reading experience.
 - `src/components/FeedExample.astro` illustrates how changing feed rules reorders three posts.
+- `src/components/VibeExample.astro` presents three example chats about the group’s plans. The examples run entirely in the page without contacting a model. The tour also shows the Vibe chat inside MDT.
 - `public/images/` includes desktop and narrow-layout captures with fictional data, an illustrated landscape for each end of the story, and the link preview image.
 - `src/components/ThreadDemo.tsx`: one conversation shown as posts or files.
 - `src/data/thread.json`: three genuine signed v3 MDT files, made with disposable identities.
