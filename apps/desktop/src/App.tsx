@@ -1017,13 +1017,12 @@ export function App({
   const mediaUrls = useMemo(
     () =>
       Object.fromEntries(
-        Object.entries({
-          ...localFiles,
-          ...social.context.media,
-          ...data?.media,
-        }).map(([hash, path]) => [hash, convertFileSrc(path)]),
+        Object.entries(localFiles).map(([hash, path]) => [
+          hash,
+          path ? convertFileSrc(path) : "download-only",
+        ]),
       ),
-    [data?.media, localFiles, social.context.media],
+    [localFiles],
   );
 
   const tools: Tools = {
@@ -1036,8 +1035,8 @@ export function App({
     share: social.setShare,
     like: (p) => react(p, "like"),
     busy: busy || social.busy,
-    media: mediaUrls,
-    save: (a) => void action(() => saveMedia(a)),
+    media: { ...social.context.media, ...data?.media },
+    save: (id, a) => void action(() => saveMedia(id, a)),
   };
   const refresh = useCallback(
     async (cursor: Cursor | null = null) => {
@@ -1437,12 +1436,12 @@ export function App({
     const added: Attachment[] = [];
     const urls: Record<string, string> = {};
     for (const path of paths) {
-      const result = await invoke<{ attachment: Attachment; path: string }>(
-        "attach",
-        { path },
-      );
+      const result = await invoke<{
+        attachment: Attachment;
+        path: string | null;
+      }>("attach", { path });
       added.push(result.attachment);
-      urls[result.attachment.hash] = result.path;
+      urls[result.attachment.hash] = result.path ?? "";
     }
     const total = new Map([...existing, ...added].map((a) => [a.hash, a.size]));
     if ([...total.values()].reduce((a, b) => a + b, 0) > 100 * 1024 * 1024)
@@ -1487,13 +1486,13 @@ export function App({
       );
     }
   }
-  async function saveMedia(attachment: Attachment) {
+  async function saveMedia(id: string, attachment: Attachment) {
     if (data?.mobile) {
       const result = await invoke<{ saved: boolean }>("mobile_export", {
         content: {
           kind: "media",
-          hash: attachment.hash,
-          name: attachment.name,
+          id,
+          attachment,
         },
       });
       if (result.saved) setNotice("File saved.");
@@ -1501,7 +1500,7 @@ export function App({
     }
     const path = await save({ defaultPath: attachment.name });
     if (path) {
-      await invoke("export_media", { hash: attachment.hash, path });
+      await invoke("export_media", { id, attachment, path });
       setNotice("File saved.");
     }
   }

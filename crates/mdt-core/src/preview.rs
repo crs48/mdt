@@ -1,6 +1,21 @@
 //! Conservative header checks for inline previews. Never authorize publication
 //! or infer authorship from a detected file type.
-use crate::media::MAX_BLOB;
+use crate::{Attachment, BlobStore, media::MAX_BLOB};
+use anyhow::{Result, ensure};
+use sha2::{Digest, Sha256};
+
+impl BlobStore {
+    /// Return only the bytes checked against this particular manifest.
+    pub fn verified_bytes(&self, file: &Attachment) -> Result<Vec<u8>> {
+        file.validate()?;
+        let bytes = crate::library::read_bounded(&self.path(&file.hash)?, file.size as usize)?;
+        ensure!(
+            bytes.len() as u64 == file.size && hex::encode(Sha256::digest(&bytes)) == file.hash,
+            "Attachment integrity check failed"
+        );
+        Ok(bytes)
+    }
+}
 
 const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 256 * 1024;
@@ -69,6 +84,18 @@ mod tests {
             None
         );
         assert_eq!(preview_mime(&[0; 32]), None);
+    }
+
+    #[test]
+    fn saves_and_previews_recheck_cached_content() {
+        let root = tempfile::tempdir().unwrap();
+        let store = BlobStore::open(root.path()).unwrap();
+        let path = root.path().join("sample.txt");
+        std::fs::write(&path, b"original").unwrap();
+        let file = store.import(&path).unwrap();
+        assert_eq!(store.verified_bytes(&file).unwrap(), b"original");
+        std::fs::write(store.path(&file.hash).unwrap(), b"modified").unwrap();
+        assert!(store.verified_bytes(&file).is_err());
     }
 
     #[test]

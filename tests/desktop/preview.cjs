@@ -47,7 +47,7 @@ workspace(
           };
           const attach = (p, n, name, mime, data) => {
             const hash = String(n).repeat(64);
-            media[hash] = data;
+            media[p.id + "/" + hash] = data;
             p.metadata.attachments.push({
               hash,
               name,

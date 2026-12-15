@@ -75,17 +75,19 @@ struct Snapshot {
     deliveries: Vec<Delivery>,
     media: HashMap<String, String>,
 }
-fn media_paths(
-    app: &AppHandle,
+fn media_index(
     store: &Store,
     posts: &[mdt_core::Document],
 ) -> anyhow::Result<HashMap<String, String>> {
     let mut media = HashMap::new();
-    for attachment in posts.iter().flat_map(|p| &p.metadata.attachments) {
-        if store.blobs().available(attachment) {
-            let path = store.blobs().path(&attachment.hash)?;
-            app.asset_protocol_scope().allow_file(&path)?;
-            media.insert(attachment.hash.clone(), path.to_string_lossy().into_owned());
+    for post in posts {
+        for file in &post.metadata.attachments {
+            if store.media_available_for(&post.id, file)? {
+                media.insert(
+                    format!("{}/{}", post.id, file.hash),
+                    format!("post:{}", post.id),
+                );
+            }
         }
     }
     Ok(media)
@@ -93,7 +95,6 @@ fn media_paths(
 
 #[tauri::command]
 async fn conversation(
-    app: AppHandle,
     state: State<'_, AppState>,
     ids: Vec<String>,
     related: bool,
@@ -101,7 +102,7 @@ async fn conversation(
     let store = state.store.clone();
     blocking(move || {
         let posts = store.conversation(&ids, related)?;
-        let media = media_paths(&app, &store, &posts)?;
+        let media = media_index(&store, &posts)?;
         Ok(serde_json::json!({"posts":posts,"media":media}))
     })
     .await
@@ -247,7 +248,6 @@ async fn morning_status(
 
 #[tauri::command]
 async fn snapshot(
-    app: AppHandle,
     state: State<'_, AppState>,
     cursor: Option<FeedCursor>,
     following: bool,
@@ -267,7 +267,7 @@ async fn snapshot(
                 None,
             )
         };
-        let media = media_paths(&app, &store, &feed.posts)?;
+        let media = media_index(&store, &feed.posts)?;
         Ok(Snapshot {
             mobile: cfg!(mobile),
             name: store.name()?,
@@ -545,7 +545,13 @@ async fn attach(
     blocking(move || {
         let attachment = store.blobs().import(&input.path)?;
         let path = store.blobs().path(&attachment.hash)?;
-        app.asset_protocol_scope().allow_file(&path)?;
+        let bytes = store.blobs().verified_bytes(&attachment)?;
+        let path = if mdt_core::preview_mime(&bytes) == Some(attachment.mime.as_str()) {
+            app.asset_protocol_scope().allow_file(&path)?;
+            Some(path)
+        } else {
+            None
+        };
         Ok(serde_json::json!({"attachment":attachment,"path":path}))
     })
     .await
@@ -559,15 +565,45 @@ async fn export_post(
     let store = state.store.clone();
     blocking(move || store.export(&id, &path)).await
 }
+fn checked_media(store: &Store, id: &str, attachment: &Attachment) -> anyhow::Result<Vec<u8>> {
+    anyhow::ensure!(
+        store
+            .get(id)?
+            .is_some_and(|post| post.metadata.attachments.contains(attachment))
+            && store.media_available_for(id, attachment)?,
+        "Attachment unavailable for this post"
+    );
+    store.blobs().verified_bytes(attachment)
+}
+
+#[tauri::command]
+async fn preview_media(
+    state: State<'_, AppState>,
+    id: String,
+    attachment: Attachment,
+) -> CommandResult<tauri::ipc::Response> {
+    let store = state.store.clone();
+    blocking(move || {
+        let bytes = checked_media(&store, &id, &attachment)?;
+        anyhow::ensure!(
+            mdt_core::preview_mime(&bytes) == Some(attachment.mime.as_str()),
+            "Preview unavailable"
+        );
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn export_media(
     state: State<'_, AppState>,
-    hash: String,
+    id: String,
+    attachment: Attachment,
     path: PathBuf,
 ) -> CommandResult<()> {
     let store = state.store.clone();
     blocking(move || {
-        std::fs::copy(store.blobs().path(&hash)?, path)?;
+        std::fs::write(path, checked_media(&store, &id, &attachment)?)?;
         Ok(())
     })
     .await
@@ -950,6 +986,7 @@ pub fn run() {
                     retry_delivery,
                     attach,
                     export_post,
+                    preview_media,
                     export_media,
                     import_post,
                     follow,

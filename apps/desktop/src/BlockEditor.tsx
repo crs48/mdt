@@ -41,7 +41,11 @@ function makeSchema(current: () => Pick<Props, "files" | "media">) {
         dom.className = "draft-file";
         const { files, media } = current();
         const file = files.find((f) => f.hash === props.hash);
-        if (file?.mime.startsWith("image/") && media[file.hash]) {
+        if (
+          file?.mime.startsWith("image/") &&
+          media[file.hash] &&
+          media[file.hash] !== "download-only"
+        ) {
           const img = document.createElement("img");
           img.src = media[file.hash];
           img.alt = file.name;

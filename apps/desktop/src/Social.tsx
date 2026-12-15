@@ -174,7 +174,7 @@ export type Tools = {
   bookmark: (id: string) => void;
   busy: boolean;
   media: MediaMap;
-  save: (a: Attachment) => void;
+  save: (id: string, a: Attachment) => void;
 };
 const compactNumber = new Intl.NumberFormat("en", {
   notation: "compact",
@@ -245,6 +245,7 @@ function content(post: Post) {
   const items = visuals(strip(body), files, readDisplay(body).cards);
   const linked = new Set(items.map((i) => i.url));
   return {
+    id: post.id,
     body,
     files,
     first: items[0],
@@ -264,7 +265,10 @@ function RenderContent({
   collapsed: boolean;
   full: boolean;
 }) {
-  const { body, files, first } = value;
+  const { id, body, files, first } = value;
+  const media = Object.fromEntries(
+    files.map(({ hash }) => [hash, tools.media[id + "/" + hash]]),
+  );
   const visible = collapsed
     ? first
       ? files.filter((f) => "media/" + f.hash === first.url)
@@ -277,16 +281,16 @@ function RenderContent({
           groupName={tools.groupName}
           body={body}
           attachments={files}
-          media={tools.media}
+          media={media}
           full={full}
           collapsed={collapsed}
         />
       )}
       <Gallery
         files={visible}
-        media={tools.media}
+        media={media}
         body={body}
-        save={tools.save}
+        save={(file) => tools.save(id, file)}
       />
     </>
   );

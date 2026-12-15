@@ -271,7 +271,23 @@ async function workspace(scenario, options = {}) {
             };
           if (cmd === "plugin:dialog|open") return ["0", "1", "2", "3"];
           if (cmd === "plugin:dialog|save") return "saved.txt";
+          if (cmd === "preview_media") {
+            assertScoped(a);
+            return Uint8Array.from(
+              atob(
+                samples[
+                  files.findIndex((f) => f.hash === a.attachment.hash)
+                ].split(",")[1],
+              ),
+              (c) => c.charCodeAt(0),
+            ).buffer;
+          }
+          function assertScoped({ id, attachment }) {
+            if (!media[id + "/" + attachment.hash])
+              throw Error("Missing post scope");
+          }
           if (cmd === "export_media") {
+            assertScoped(a);
             window.saved = a;
             return;
           }
@@ -482,6 +498,8 @@ async function workspace(scenario, options = {}) {
               : "";
             let post = make(5, audience + a.body, 0, a.replyTo);
             post.metadata.attachments = a.attachments;
+            for (const file of a.attachments)
+              media[post.id + "/" + file.hash] = "post:" + post.id;
             if (a.ai) post.metadata.ai = a.ai;
             for (const file of a.attachments)
               post.body +=
@@ -678,9 +696,16 @@ async function workspace(scenario, options = {}) {
       0,
     );
     await click('.feed>.post:first-child :text-is("Show more")');
+    for (const name of ["Image.png", "Tone.wav", "Movie.webm"])
+      await click(
+        '.feed>.post:first-child button:text-is("Preview ' + name + '")',
+      );
     await click('[aria-label="Save Hello.txt"]');
     await p.waitForFunction(() => window.saved);
-    assert.equal(await p.evaluate(() => window.saved.hash), "3".repeat(64));
+    assert.equal(
+      await p.evaluate(() => window.saved.attachment.hash),
+      "3".repeat(64),
+    );
     assert.equal(await p.locator(".feed>.post:first-child audio").count(), 1);
     assert.equal(await p.locator(".feed>.post:first-child video").count(), 1);
     assert.equal(
