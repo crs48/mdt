@@ -8,7 +8,7 @@ While a reply is pending, a muted status line shows the provider, attached conte
 
 Scroll up to read older messages while a response streams. The down arrow returns to the latest message. Copy controls on individual drafts and code blocks copy just that text. Shift+Enter inserts a line break.
 
-The selected model receives a separate naming request with the first prompt. Open the title menu to rename the chat, ask the model to refresh its name from recent messages and context labels, open its HTML view, or delete the chat locally. If naming fails, the first few words serve as the title.
+The first five words of your prompt become the local title. Only **Refresh name with AI** sends a separate naming request. It includes up to six regular messages, truncated to 1,200 characters each, and omits context labels, feedback and diagnostics. You can also rename a chat locally.
 
 ## Chat history
 
@@ -22,7 +22,7 @@ Choose **Draft a post** in a new chat or **Ask Vibe** in the individual editor. 
 
 Replies open directly below the selected message in the conversation or reading pane. Cancel a reply to keep its draft for this session. When quoting, your words appear above the original in both Write and Preview. The counter tracks the 280-character text cutoff for each post. MDT applies its X cross-post character weights to the Markdown, counting emoji clusters as two and URLs at their full length. Longer text can still be published and expanded using **Show more**. Media has a separate collapse rule.
 
-The removable **Thread** chip includes the target and up to seven available ancestors in reading order, with at most 2,000 characters of text per post. Private imports follow your data settings. Thread excerpts are held in memory for that chat. Removing the chip stops further attachment but earlier answers may still mention those posts.
+The removable **Thread** chip includes the target and up to seven available ancestors in reading order, with at most 2,000 characters of text per post. Private imports follow your data settings. Before each send MDT checks each selected post ID against the current library permissions. Automatic excerpts include only the display name and body text. Removing the chip stops further attachment but earlier answers may still mention those posts.
 
 The suggestion row sits directly above the message box. Tap a prompt to send its exact text immediately. Scroll sideways for more suggestions or type your own message. The row hides while you type. Vibe can offer several drafts. Choose **Use option 1** or **Use option 2** to preview a particular version.
 
@@ -34,7 +34,7 @@ When you use a Vibe draft, the **AI** badge travels with the post as signed meta
 
 ## Public feedback
 
-Send **Give feedback**, start with `/feedback`, or ask “Help me report a bug.” Vibe can ask a follow-up using a generic starter prompt. The app redacts identifying details from your notes locally. **Send to** the selected model submits the reviewed notes without previous messages, attached posts or library access. **Review post** also works without a model. **Edit feedback** lets you replace your notes. Each edit resets publication consent.
+Send **Give feedback**, start with `/feedback`, or ask “Help me report a bug.” Vibe can ask a follow-up using a generic starter prompt. The app tries to remove identifying details, credentials, cookies and recovery phrases from your notes locally. Check the result yourself before sending. **Send to** the selected model submits the reviewed notes without previous messages, attached posts or library access. **Review post** also works without a model. **Edit feedback** lets you replace your notes. Each edit resets publication consent.
 
 Check the preview, send **I checked for private details**, then **Publish publicly** to sign the post with your regular MDT identity. The signed metadata includes app version, platform and general screen. Use **Add stack trace** to paste diagnostics separately (up to 16 KiB after redaction). This input stays out of the model request and post body. Review the redacted result before publishing. Click **AI** or **Details** to inspect metadata. Leave secrets and security vulnerabilities out of public reports. Anyone can use `#mdt.sh/o/feedback`. **Show feedback** opens locally available reports. Normal sync rules apply.
 

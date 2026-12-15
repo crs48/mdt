@@ -705,6 +705,42 @@ async fn vibe_request(
 fn vibe_cancel(state: State<'_, AppState>, id: String) {
     state.vibe.cancel(&id);
 }
+/// Recheck the current library policy for each selected ID at send time.
+/// Only a display name and body excerpt may enter automatic chat context.
+#[tauri::command]
+async fn vibe_excerpts(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> CommandResult<HashMap<String, serde_json::Value>> {
+    if ids.len() > 14 || ids.iter().any(|id| !mdt_core::document::valid_id(id)) {
+        return Err("Invalid chat selection".into());
+    }
+    let root = state.store.root().to_path_buf();
+    let private = state
+        .vibe
+        .snapshot()
+        .map_err(|e| e.to_string())?
+        .config
+        .include_private;
+    blocking(move || {
+        let catalog = Catalog::open(&root)?;
+        let mut excerpts = HashMap::new();
+        for id in ids {
+            if let Some(post) = catalog.document(&id, private)? {
+                excerpts.insert(
+                    id,
+                    serde_json::json!({
+                        "author": post.metadata.name.chars().take(80).collect::<String>(),
+                        "text": post.body.chars().take(3500).collect::<String>(),
+                    }),
+                );
+            }
+        }
+        Ok(excerpts)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn vibe_tool(
     state: State<'_, AppState>,
@@ -1010,6 +1046,7 @@ pub fn run() {
                     vibe_save_workspace,
                     vibe_request,
                     vibe_cancel,
+                    vibe_excerpts,
                     vibe_tool,
                     morning_chat,
                     vibe_cli_chat,

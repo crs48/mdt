@@ -1364,6 +1364,22 @@ export function App({
     ++snapshotRequest.current;
     setTrail([]);
     const published = chain ? [...chain].reverse() : [result.post];
+    const publishedMedia = Object.fromEntries(
+      published.flatMap((post) =>
+        post.metadata.attachments.map((file) => [
+          post.id + "/" + file.hash,
+          "post:" + post.id,
+        ]),
+      ),
+    );
+    if (Object.keys(publishedMedia).length)
+      setData(
+        (current) =>
+          current && {
+            ...current,
+            media: { ...current.media, ...publishedMedia },
+          },
+      );
     setSessionPosts((previous) => [...published, ...previous]);
     if (parent) {
       if (!inlineReader)
@@ -3198,7 +3214,6 @@ export function App({
             visit={visit}
             clearSearch={clearSearch}
             appliedDraft={appliedDraft}
-            available={visible}
             reviewing={!!proposal}
             onProposal={setProposal}
             page={

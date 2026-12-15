@@ -75,14 +75,15 @@ workspace(async (_, p) => {
   await send("Suggest a weekend activity.");
   await p.getByText(/sketchbook walk/).waitFor();
   await p.evaluate(() => window.done());
-  await btn("Open Designing for connection").hover();
+  await btn("Open My first idea is a").hover();
   await p
     .locator(".vd-peek")
     .getByText(/natural moment/)
     .waitFor();
-  await btn("Open Designing for connection").click();
+  await btn("Open My first idea is a").click();
   assert(await field.evaluate((n) => document.activeElement === n));
   const calls = await p.evaluate(() => window.requestsAI);
+  assert.equal(calls.length, 2, "No automatic chat naming requests");
   assert(calls.every((c) => !c.library));
   assert(
     !calls
@@ -100,7 +101,7 @@ workspace(async (_, p) => {
   await btn("Open Quiet design").waitFor();
   await btn("New AI chat").click();
   await send("Can we turn the ferry ride into a small story?");
-  await btn("Open Ferry notes").waitFor();
+  await btn("Open Can we turn the ferry").waitFor();
   await p.waitForTimeout(400);
   await shot("chat");
   await btn("Minimize chat").click();

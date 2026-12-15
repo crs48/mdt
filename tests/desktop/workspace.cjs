@@ -430,6 +430,16 @@ async function workspace(scenario, options = {}) {
             return posts.filter((p) =>
               a.invites.some((t) => p.body.includes("#" + t.split(":")[1])),
             );
+          if (cmd === "vibe_excerpts") {
+            return Object.fromEntries(
+              posts
+                .filter((post) => a.ids.includes(post.id))
+                .map((post) => [
+                  post.id,
+                  { author: post.metadata.name, text: post.body },
+                ]),
+            );
+          }
           if (cmd === "snapshot") {
             const current = a.following
               ? posts.filter((pt) =>
@@ -697,9 +707,9 @@ async function workspace(scenario, options = {}) {
     );
     await click('.feed>.post:first-child :text-is("Show more")');
     for (const name of ["Image.png", "Tone.wav", "Movie.webm"])
-      await click(
-        '.feed>.post:first-child button:text-is("Preview ' + name + '")',
-      );
+      await first(".feed>.post")
+        .getByRole("button", { name: "Preview " + name, exact: true })
+        .click();
     await click('[aria-label="Save Hello.txt"]');
     await p.waitForFunction(() => window.saved);
     assert.equal(

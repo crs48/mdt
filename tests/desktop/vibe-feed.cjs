@@ -55,10 +55,10 @@ workspace(async (_, p) => {
   await p.evaluate(() => window.release());
   await p.waitForTimeout(400);
   assert((await posts.allTextContents()).every((s) => s.includes("ferry")));
-  await btn("Open Reply list").hover();
+  await btn("Open Show replies").hover();
   await p.waitForTimeout(300);
   assert((await p.locator(".live-strip").innerText()).includes("ferry"));
-  await btn("Open Reply list").click();
+  await btn("Open Show replies").click();
   await p
     .locator(".live-strip")
     .getByText(/is:reply/)
@@ -68,7 +68,7 @@ workspace(async (_, p) => {
   assert.equal(await posts.count(), all);
   assert(Math.abs((await p.evaluate(() => scrollY)) - 340) < 5);
   await p.reload();
-  await btn("Open Bay crossing").click();
+  await btn("Open What did my friends write").click();
   await p.locator(".live-strip").getByText(/ferry/).waitFor();
   await btn("Minimize chat").click();
   await btn("Return to original context").click();

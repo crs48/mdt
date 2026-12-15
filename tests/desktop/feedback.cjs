@@ -62,7 +62,9 @@ workspace(async (_, p) => {
   );
   await p.getByText("Send to Codex", { exact: true }).waitFor();
   assert.doesNotMatch(await log.innerText(), /Taylor Lane|example.com|Users/);
-  await ask("I expected the feed to scroll normally.");
+  await ask(
+    'I expected the feed to scroll normally.\n{"access_token":"canaryOne"}\nCookie: sid=canaryTwo\nrecovery phrase: canaryThree',
+  );
   assert.deepEqual(await p.evaluate(() => window.sent), []);
   await prompt("Send to Codex");
   await log.locator("pre").last().filter({ hasText: "Feed freezes" }).waitFor();
@@ -74,7 +76,7 @@ workspace(async (_, p) => {
   assert.match(sent[0].args.notes, /scroll normally/);
   assert.doesNotMatch(
     JSON.stringify(sent),
-    /Taylor|Lane|Mira|example|415\)|Users|Desktop|@/i,
+    /Taylor|Lane|Mira|example|415\)|Users|Desktop|canary|@/i,
   );
   assert.doesNotMatch(await log.innerText(), /Mira|someone|private.example/);
   await prompt("Edit feedback");
