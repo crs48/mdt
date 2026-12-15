@@ -57,7 +57,7 @@ impl Registry {
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
             CREATE TABLE IF NOT EXISTS circle_mail(cursor INTEGER PRIMARY KEY AUTOINCREMENT, inbox TEXT NOT NULL, slot TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL, UNIQUE(inbox,slot));
-CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
+            CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
             CREATE TABLE IF NOT EXISTS presence(author TEXT PRIMARY KEY,issued INTEGER NOT NULL,expires INTEGER NOT NULL,data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS providers(post_id TEXT NOT NULL,author TEXT NOT NULL,PRIMARY KEY(post_id,author));
             CREATE INDEX IF NOT EXISTS providers_author ON providers(author);
@@ -68,7 +68,25 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
             CREATE INDEX IF NOT EXISTS documents_created ON documents(created DESC,id DESC);
             CREATE INDEX IF NOT EXISTS documents_author_created ON documents(author,created DESC,id DESC);
             CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED,body,tokenize='unicode61');")?;
+        // Core indexes typed documents through "posts". Shadow the deployed
+        // view on this connection only, so an archived root stays unavailable
+        // to a hybrid revision, even when rebuilding from unordered receipts.
+        db.execute_batch(
+            "CREATE TEMP VIEW posts AS SELECT id,data FROM main.documents
+            WHERE json_extract(data,'$.metadata.format') IN ('mdt.post.v4','mdt.withdrawal.v3');",
+        )?;
         mdt_core::revisions::initialize(&db)?;
+        // Classic withdrawal state is authoritative for old links and media.
+        // The hybrid archive cannot rebuild a missing classic projection.
+        let incomplete: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM documents WHERE id NOT IN (SELECT id FROM revision_nodes))",
+            [],
+            |row| row.get(0),
+        )?;
+        ensure!(
+            !incomplete,
+            "Incomplete classic revision index. Restore the original tracker database."
+        );
         db.execute_batch("DELETE FROM search WHERE id IN (SELECT post_id FROM withdrawn_posts) OR id IN (SELECT id FROM revision_nodes WHERE status='withdrawal');
             INSERT INTO search(id,body) SELECT d.id,json_extract(d.data,'$.body') FROM documents d JOIN revision_nodes n ON n.id=d.id
                 WHERE n.status<>'withdrawal' AND d.id NOT IN (SELECT id FROM search) AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id);")?;
@@ -116,7 +134,7 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
     }
 
     pub fn put_mail(&self, m: &Envelope) -> Result<()> {
-        m.verify()?;
+        crate::circle_mail::verify_envelope(m)?;
         let data = serde_json::to_string(m)?;
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -156,9 +174,12 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
         Ok(())
     }
     pub fn read_mail(&self, r: &ReadInbox) -> Result<Vec<MailItem>> {
-        r.verify(mdt_core::now())?;
+        crate::circle_mail::verify_read(r, mdt_core::now())?;
         let address = inbox(&r.author);
-        let rows: Vec<(i64,String)> = self.db()?.prepare("SELECT cursor,data FROM circle_mail WHERE inbox=? AND cursor>? ORDER BY cursor LIMIT ?")?.query_map(params![address,r.after,PAGE as i64],|row|Ok((row.get(0)?,row.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let rows: Vec<(i64, String)> = self.db()?
+            .prepare("SELECT cursor,data FROM circle_mail WHERE inbox=? AND cursor>? ORDER BY cursor LIMIT ?")?
+            .query_map(params![address, r.after, PAGE as i64], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         rows.into_iter()
             .map(|(cursor, data)| {
                 Ok(MailItem {
@@ -173,9 +194,11 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
         Ok(())
     }
     pub fn document_count(&self) -> Result<i64> {
+        // Startup checks the hybrid projection against its own archive.
+        // Admission quotas still account for both generations of documents.
         Ok(self
             .db()?
-            .query_row("SELECT documents FROM registry_usage", [], |r| r.get(0))?)
+            .query_row("SELECT count(*) FROM posts", [], |r| r.get(0))?)
     }
     fn db(&self) -> Result<MutexGuard<'_, Connection>> {
         self.connection
@@ -494,14 +517,40 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
         tx.commit()?;
         Ok(())
     }
+    /// An upgraded public viewer may still request an existing classic link.
+    /// Keep these bytes out of typed v4 documents, feeds, and witness proofs.
+    #[cfg(feature = "server")]
+    pub(crate) fn public_value(&self, id: &str) -> Result<serde_json::Value> {
+        let value: serde_json::Value = serde_json::from_str(&self.public_json(id, true)?)?;
+        ensure!(value["id"] == id, "Cached ID mismatch");
+        ensure!(
+            matches!(
+                value["metadata"]["format"].as_str(),
+                Some(
+                    "mdt.post.v1"
+                        | "mdt.post.v2"
+                        | "mdt.post.v3"
+                        | "mdt.withdrawal.v1"
+                        | "mdt.withdrawal.v2"
+                        | "mdt.post.v4"
+                        | "mdt.withdrawal.v3"
+                )
+            ),
+            "Unsupported cached post"
+        );
+        Ok(value)
+    }
     pub fn document(&self, id: &str) -> Result<mdt_core::Document> {
+        Ok(serde_json::from_str(&self.public_json(id, false)?)?)
+    }
+    fn public_json(&self, id: &str, allow_classic: bool) -> Result<String> {
         ensure!(valid_id(id), "Invalid post ID");
         let raw: String = self
             .db()?
-            .query_row("SELECT data FROM documents d WHERE id=? AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id)", [id], |r| r.get(0))
+            .query_row("SELECT data FROM documents d WHERE id=?1 AND (?2 OR EXISTS(SELECT 1 FROM posts p WHERE p.id=d.id)) AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id)", params![id,allow_classic], |r| r.get(0))
             .optional()?
             .context("Post not found")?;
-        Ok(serde_json::from_str(&raw)?)
+        Ok(raw)
     }
     pub fn search(&self, query: mdt_core::catalog::Query) -> Result<crate::protocol::SearchPage> {
         ensure!(query.text.len() <= 512, "Search is limited to 512 bytes");
@@ -525,6 +574,7 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
         };
         let sql = format!(
             "SELECT d.data FROM documents d WHERE (d.created,d.id)<(?1,?2) AND (?3 IS NULL OR d.author=?3) AND {predicate}
+            AND json_extract(d.data,'$.metadata.format')='mdt.post.v4'
             AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=d.id AND n.status='verified')
             AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id)
             AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=d.id AND n.status='verified')
@@ -595,10 +645,8 @@ mod tests {
     use mdt_core::Identity;
     fn fixture(identity: &Identity, now: u64, posts: Vec<String>) -> Announcement {
         let info = mdt_net::PeerInfo {
-            address: serde_json::from_value(
-                serde_json::json!({"id":identity.public_key(),"addrs":[]}),
-            )
-            .unwrap(),
+            // A hybrid author ID is a digest, independent of the transport key.
+            address: iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&[17; 32]).public()),
             author: identity.public_key(),
             name: "Fixture".into(),
             epoch: "0".repeat(32),

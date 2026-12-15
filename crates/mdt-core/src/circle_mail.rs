@@ -40,21 +40,22 @@ impl Envelope {
     }
     pub fn seal(
         account: &Identity,
-        recipient: &str,
+        address: &str,
         channel: &str,
         revision: i64,
         data: &[u8],
     ) -> Result<Self> {
+        let recipient = Identity::mail_author(address)?;
         let derived = account.sign(&domain_bytes(
             b"MDT private slot key\0",
-            &(recipient, channel),
+            &(&recipient, channel),
         )?);
         let writer = Identity::from_seed(Sha256::digest(derived.as_bytes()).into());
         let mut mail = Self {
-            inbox: inbox(recipient),
+            inbox: inbox(&recipient),
             slot: writer.public_key(),
             revision,
-            ciphertext: B64.encode(Identity::seal_for(recipient, data)?),
+            ciphertext: B64.encode(Identity::seal_for(address, data)?),
             signature: String::new(),
         };
         ensure!(
@@ -69,8 +70,7 @@ impl Envelope {
             valid_id(&self.inbox)
                 && valid_id(&self.slot)
                 && self.revision > 0
-                && (64..=MAX_CIPHERTEXT).contains(&self.ciphertext.len())
-                && self.signature.len() == 128,
+                && (64..=MAX_CIPHERTEXT).contains(&self.ciphertext.len()),
             "Invalid encrypted update"
         );
         Identity::verify(&self.slot, &self.bytes()?, &self.signature)
@@ -86,6 +86,7 @@ impl Envelope {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReadInbox {
     pub author: String,
     pub after: i64,
@@ -111,10 +112,7 @@ impl ReadInbox {
     }
     pub fn verify(&self, now: u64) -> Result<()> {
         ensure!(
-            valid_id(&self.author)
-                && self.after >= 0
-                && self.issued.abs_diff(now) <= 120
-                && self.signature.len() == 128,
+            valid_id(&self.author) && self.after >= 0 && self.issued.abs_diff(now) <= 120,
             "Invalid inbox read"
         );
         Identity::verify(&self.author, &self.bytes()?, &self.signature)

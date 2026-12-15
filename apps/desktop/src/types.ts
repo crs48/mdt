@@ -47,6 +47,7 @@ export type Circle = {
   members: { author: string; name: string }[];
 };
 export type Snapshot = {
+  mail_address: string;
   morning?: import("./Morning").Edition | null;
   circles: Circle[];
   circle_identity: { handle: string; verified: boolean } | null;

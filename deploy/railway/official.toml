@@ -1,0 +1,17 @@
+# Upgrade profile for the existing SQLite installation at tracker.mdt.sh.
+# Never apply this to a fresh volume. The existing index guards old public links.
+preserve_classic = true
+content = true
+media = true
+database_jobs = 8
+uploads = 2
+
+[limits]
+writes_per_minute = 120
+
+[witness]
+community = "mdt"
+description = "MDT public community for posts explicitly shared here by their authors."
+only = false
+interval_secs = 60
+max_entries = 1000000

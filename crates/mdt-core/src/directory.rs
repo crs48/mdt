@@ -137,7 +137,7 @@ impl Store {
         while let Some(row) = rows.next()? {
             let doc: Document = serde_json::from_str(&row.get::<_, String>(0)?)?;
             if !tags(&doc.body).is_disjoint(&allowed) {
-                out.push(doc);
+                out.push(crate::archive::hydrate(self.root(), &db, doc)?);
             }
             if out.len() == 100 {
                 break;

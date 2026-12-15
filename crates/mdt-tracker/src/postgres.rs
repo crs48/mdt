@@ -74,7 +74,7 @@ impl Postgres {
     }
 
     pub fn put_mail(&self, m: &Envelope) -> Result<()> {
-        m.verify()?;
+        crate::circle_mail::verify_envelope(m)?;
         let data = serde_json::to_string(m)?;
         let mut db = self.pool().get()?;
         let mut tx = db.transaction()?;
@@ -118,9 +118,12 @@ impl Postgres {
         Ok(())
     }
     pub fn read_mail(&self, r: &ReadInbox) -> Result<Vec<MailItem>> {
-        r.verify(mdt_core::now())?;
+        crate::circle_mail::verify_read(r, mdt_core::now())?;
         let address = inbox(&r.author);
-        let rows: Vec<(i64,String)> = self.pool().get()?.query("SELECT cursor,data FROM circle_mail WHERE inbox=$1 AND cursor>$2 ORDER BY cursor LIMIT $3", &[&address,&r.after,&(PAGE as i64)])?.into_iter().map(|row|(row.get(0),row.get(1))).collect();
+        let rows: Vec<(i64, String)> = self.pool().get()?
+            .query("SELECT cursor,data FROM circle_mail WHERE inbox=$1 AND cursor>$2 ORDER BY cursor LIMIT $3",
+                    &[&address, &r.after, &(PAGE as i64)])?
+            .into_iter().map(|row| (row.get(0), row.get(1))).collect();
         rows.into_iter()
             .map(|(cursor, data)| {
                 Ok(MailItem {

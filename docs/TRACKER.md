@@ -23,6 +23,105 @@ sequenceDiagram
 
 The project tracker and public post viewer live at `https://tracker.mdt.sh`; `https://mdt.sh` hosts the static landing page. New clients migrate the old default `https://mdt.sh` tracker setting automatically while retaining discovery consent, matches, and cache state. Custom tracker URLs are unchanged. Older clients must update their tracker origin. `mdtweet.com` continues to serve the tracker and viewer.
 
+## Community trackers
+
+Use **Your network → Community trackers** to follow public communities on
+several trackers from one profile. You can leave **Find your people** paused.
+A subscription saves a key locally. It never enables contact matching,
+follows authors, sends posts, or changes your timestamp policy. The same
+controls are available as [CLI commands](CLI.md#community-trackers).
+
+### Verify the project community
+
+The project operates one community called `mdt` on
+[tracker.mdt.sh](https://tracker.mdt.sh/v1/communities). Its initial public
+witness key, recorded at the December 15, 2026 launch, is
+
+```text
+75b8507aed9af8e5b2e4cc872918c953012e38f50079853f8e8fcef4170d50cd
+```
+
+Compare all 64 characters before subscribing. The
+[release smoke check](../scripts/check-tracker-smoke.py) also pins this key.
+If it changes, pause and check for a rotation announcement from the operator.
+The alias `mdtweet.com` reaches the same service and supplies no additional
+vote in a timestamp quorum.
+
+### Browse and subscribe
+
+1. Select **Browse trackers**. Keep the configured tracker, choose **Use
+   default** for `https://tracker.mdt.sh`, or enter another HTTPS origin.
+   **Find communities** contacts just that directory. The directory can
+   suggest communities hosted elsewhere.
+2. Check the community name, hosting origin and posting rules. Open
+   **Review tracker key** and compare the full key with one the community
+   shared through a separate trusted channel. A directory can advertise a
+   convincing name and a key it controls.
+3. Select **Subscribe**. MDT asks the advertised origin to confirm that
+   community and key, then saves the subscription in
+   `.mdt/private/communities.toml` in this profile. Keep this file private.
+4. Use **View posts** or **Refresh** to preview recent public posts. For a
+   witness-only tracker, **Check key** verifies the current listing without
+   requesting a feed.
+
+MDT checks the saved key, required tag, membership restriction and public
+feed setting before refreshing or sharing. If a check fails, confirm the
+change independently. To replace a key, use **Manage subscription →
+Unsubscribe**, then review the new listing and subscribe again. Unsubscribing
+removes the local pin. It cannot retract existing public copies or erase
+witness records.
+
+### What a feed verifies
+
+`GET /v1/communities` returns directory hints. On refresh, a content tracker
+serves a bounded page from `GET /v1/communities/{community}/posts`. MDT checks
+each post's hybrid signature, required tag and inclusion in a checkpoint
+signed by the pinned witness for that community. It filters locally blocked
+authors and known withdrawals. The preview includes up to 20 posts within
+512 KiB, in descending log order. MDT does not import them into your library
+or download their attachments.
+
+A valid receipt shows that the selected witness included that exact post ID.
+The operator can still omit posts or report an inaccurate time. A pin conveys
+no membership privileges and makes no claims about the author's identity or
+the truth of a post. For a deadline, use a separately chosen
+[three-witness policy](WITNESSES.md#publish-and-verify). MDT requires two
+valid observations from distinct pinned witnesses. The author's date,
+local first-seen time and archive batch time cannot meet that requirement.
+
+### Share one post
+
+In your feed, open **Details & history** on one of your published posts and
+copy its **Post ID**. Under the subscription, open **Share a public post**,
+paste the ID and choose **Review post**. Check the text, destination and
+public-copy permission before selecting **Send post**. Reviewing stays local.
+
+```mermaid
+sequenceDiagram
+    participant A as Author
+    participant W as Selected witness
+    participant C as Public cache on the same tracker
+    A->>W: Approved signed post and scoped authorization
+    W-->>A: Submission accepted
+    opt Tracker hosts a public feed
+        A->>C: Post and separate authorization for a public copy
+        C-->>A: Cache result
+    end
+    W->>W: Sign a checkpoint after the observation window
+```
+
+Only your own approved public posts qualify. A required tag such as
+`#garden` must appear as an exact, case-sensitive word separated by
+whitespace. Members-only trackers also check the author against their
+allowlist. Neither a matching tag nor a subscription triggers sharing.
+
+The witness receives the signed text and attachment manifest. This action
+uploads no media files. On a content tracker it also authorizes **public
+access** to the post. Anyone can read a public copy, even if only members
+can submit. An accepted post may take a checkpoint window to appear. If
+caching fails, the witness may still have recorded the post. Each revision
+needs its own submission.
+
 ## Device behavior
 
 In **Your network**, enable discovery with a tracker origin. Public Bluesky follows automatically become MDT follows when a verified match appears. Followers and public social profiles in imported contacts produce a **Joined MDT** notice. Notices persist across restarts and can be marked read. Removing an MDT follow is respected on subsequent checks; source imports do not repeatedly add it back.

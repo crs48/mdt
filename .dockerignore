@@ -13,6 +13,7 @@
 !apps/**
 !scripts/tracker-entrypoint.sh
 !deploy/certs/rds-global-bundle.pem
+!deploy/railway/*.toml
 **/target
 **/gen
 **/node_modules

@@ -1,5 +1,6 @@
-// Disposable fixture identities only. Independently sign the published file format
-// with Node's crypto implementation; Rust and browser tests verify these bytes.
+// Disposable fixture identities only. Sign deterministic test vectors with
+// Node Ed25519 and Noble ML-DSA-44 for verification in Rust and the browser.
+import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
 import {
   createPrivateKey,
   createPublicKey,
@@ -12,7 +13,26 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 const root = new URL("../", import.meta.url);
 const filePath = (name) => new URL(name, root);
-const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const hash = (...parts) =>
+  parts.reduce((h, b) => h.update(b), createHash("sha256")).digest();
+const suite = Buffer.from("MDP1");
+
+// Generate the whole tree independently of the browser's single-leaf verifier.
+function tree(ids, index, witness) {
+  if (index !== null && (index < 0 || index >= ids.length)) {
+    const sibling = tree(ids, null, []);
+    witness.push(sibling);
+    return sibling;
+  }
+  if (ids.length === 1) return hash(Buffer.of(0), ids[0]);
+  const k = 2 ** Math.floor(Math.log2(ids.length - 1));
+  return hash(
+    Buffer.of(1),
+    tree(ids.slice(0, k), index, witness),
+    tree(ids.slice(k), index === null ? null : index - k, witness),
+  );
+}
+
 function seal(
   seed,
   name,
@@ -20,6 +40,9 @@ function seal(
   reply_to = null,
   attachments = [],
   nonce = "11".repeat(16),
+  count = 1,
+  index = 0,
+  annotations = {},
 ) {
   const privateKey = createPrivateKey({
     key: Buffer.concat([
@@ -29,39 +52,68 @@ function seal(
     format: "der",
     type: "pkcs8",
   });
-  const author = createPublicKey(privateKey)
+  const ed = createPublicKey(privateKey)
     .export({ format: "der", type: "spki" })
-    .subarray(-32)
-    .toString("hex");
+    .subarray(-32);
+  const pq = ml_dsa44.keygen(Buffer.alloc(32, seed + 64));
+  const author = hash("MDT author v1\0", suite, ed, hash(pq.publicKey));
   const metadata = {
-    format: "mdt.post.v3",
-    author,
+    format: "mdt.post.v4",
+    author: author.toString("hex"),
     name,
     created_at: 1795900000,
     nonce,
     reply_to,
     source: null,
     attachments,
+    ...annotations,
   };
   const header =
     "# This comment is signed and must remain byte-for-byte intact.\n" +
     stringify({ metadata });
   const bodyBytes = `+++\n${header}+++\n${body}`;
-  const signature = sign(
-    null,
-    Buffer.from(`MDT signed file v1\0${bodyBytes}`),
-    privateKey,
-  ).toString("hex");
+  const ids = Array.from({ length: count }, (_, i) =>
+    hash(i === index ? bodyBytes : bodyBytes + `Sibling ${i}\n`),
+  );
+  const witness = [];
+  const cert = Buffer.concat([
+    suite,
+    author,
+    Buffer.of(count),
+    tree(ids, index, witness),
+  ]);
+  const message = Buffer.concat([Buffer.from("MDT document batch v1\0"), cert]);
+  const mask = Buffer.from(
+    (1n << BigInt(index)).toString(16).padStart(32, "0"),
+    "hex",
+  );
+  const signature = Buffer.concat([
+    ed,
+    pq.publicKey,
+    cert,
+    sign(null, message, privateKey),
+    ml_dsa44.sign(message, pq.secretKey, { extraEntropy: false }),
+    mask,
+    ...witness,
+  ]).toString("base64url");
   const raw = `+++\nsignature = "${signature}"\n${header}+++\n${body}`;
-  return { metadata, body, signature, header, id: digest(raw), raw };
+  return {
+    metadata,
+    body,
+    signature,
+    header,
+    id: ids[index].toString("hex"),
+    raw,
+  };
 }
 const mediaHash =
   "eaa4a94ea300e0d2c775968cbe42f0b5b51ceafdeb73d64e9efddf6d4e880865";
 const media = readFileSync(
   filePath(`examples/portable-post/media/${mediaHash}`),
 );
-if (digest(media) !== mediaHash) throw new Error("Example media changed");
-const body = `# A post you can keep\n\nEvery byte of this file contributes to its ID. The signing key is disposable and makes no real-world identity claim.\n\n![pixel.png](media/${mediaHash})\n`;
+if (hash(media).toString("hex") !== mediaHash)
+  throw new Error("Example media changed");
+const body = `# A post you can keep\n\nThis post keeps its ID when the author replaces its publication proof with an archive proof. The signing keys are disposable and make no real-world identity claim.\n\n![pixel.png](media/${mediaHash})\n`;
 const example = seal(7, "MDT format example", body, null, [
   { hash: mediaHash, name: "pixel.png", mime: "image/png", size: media.length },
 ]);
@@ -70,6 +122,11 @@ const golden = seal(
   8,
   "Unicode 世界 café",
   "Exact body bytes: e\u0301 / é / 𝄞 / �\r\n+++\n",
+  null,
+  [],
+  "11".repeat(16),
+  7,
+  2,
 );
 writeFileSync(
   filePath("crates/mdt-core/tests/fixtures/sealed-post.mdt"),
@@ -84,47 +141,61 @@ writeFileSync(
   filePath("crates/mdt-core/tests/fixtures/sealed-circle-post.mdt"),
   circlePost.raw,
 );
-const old = JSON.parse(
-  readFileSync(filePath("apps/landing/src/data/thread.json"), "utf8"),
+const assisted = seal(
+  12,
+  "Anonymous",
+  '<!-- mdt.audience {"id":"iay9gu7VsTS8B5ud"} -->\n\nWalk?',
+  null, [], "11".repeat(16), 1, 0,
+  {
+    ai: [{ provider: "codex", model: "demo", reported: true, chat_history: "Help draft a walk invitation." }],
+    feedback: { version: "demo", area: "Desktop", stack_trace: "example" },
+  },
 );
-let parent = null;
-const thread = old.map((entry, i) => {
-  const post = seal(
-    i % 2 ? 10 : 9,
-    entry.name,
-    entry.body,
-    parent,
-    [],
-    (i + 1).toString(16).padStart(2, "0").repeat(16),
+writeFileSync(filePath("crates/mdt-core/tests/fixtures/sealed-ai-circle.mdt"), assisted.raw);
+const landing = process.argv.includes("--landing");
+if (landing) {
+  const old = JSON.parse(
+    readFileSync(filePath("apps/landing/src/data/thread.json"), "utf8"),
   );
-  parent = post.id;
-  return {
-    ...entry,
-    id: post.id,
-    author: post.metadata.author,
-    replyTo: post.metadata.reply_to,
-    raw: post.raw,
-    filename: `${post.id}.mdt`,
-  };
-});
-for (const entry of old) {
-  try {
-    unlinkSync(
-      filePath(`apps/landing/public/examples/thread/${entry.filename}`),
+  let parent = null;
+  const thread = old.map((entry, i) => {
+    const post = seal(
+      i % 2 ? 10 : 9,
+      entry.name,
+      entry.body,
+      parent,
+      [],
+      (i + 1).toString(16).padStart(2, "0").repeat(16),
     );
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+    parent = post.id;
+    return {
+      ...entry,
+      id: post.id,
+      author: post.metadata.author,
+      replyTo: post.metadata.reply_to,
+      raw: post.raw,
+      filename: `${post.id}.mdt`,
+    };
+  });
+  for (const entry of old) {
+    try {
+      unlinkSync(
+        filePath(`apps/landing/public/examples/thread/${entry.filename}`),
+      );
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
   }
-}
-for (const entry of thread)
+  for (const entry of thread)
+    writeFileSync(
+      filePath(`apps/landing/public/examples/thread/${entry.filename}`),
+      entry.raw,
+    );
   writeFileSync(
-    filePath(`apps/landing/public/examples/thread/${entry.filename}`),
-    entry.raw,
+    filePath("apps/landing/src/data/thread.json"),
+    JSON.stringify(thread, null, 2) + "\n",
   );
-writeFileSync(
-  filePath("apps/landing/src/data/thread.json"),
-  JSON.stringify(thread, null, 2) + "\n",
-);
+}
 // Fixed ZIP metadata keeps downloadable fixtures reproducible too.
 execFileSync("python3", [
   "-c",
@@ -140,9 +211,11 @@ def add(z, path, name):
 with ZipFile(root/'examples/portable-post.mdt.zip','w',ZIP_DEFLATED) as z:
     add(z, root/'examples/portable-post/post.md','post.md')
     for p in sorted((root/'examples/portable-post/media').iterdir()): add(z,p,'media/'+p.name)
-with ZipFile(root/'apps/landing/public/examples/mdt-example-thread.zip','w',ZIP_DEFLATED) as z:
-    for p in sorted((root/'apps/landing/public/examples/thread').glob('*.mdt')): add(z,p,p.name)
+if sys.argv[2] == "landing":
+    with ZipFile(root/'apps/landing/public/examples/mdt-example-thread.zip','w',ZIP_DEFLATED) as z:
+        for p in sorted((root/'apps/landing/public/examples/thread').glob('*.mdt')): add(z,p,p.name)
 `,
   fileURLToPath(root),
+  landing ? "landing" : "core",
 ]);
-console.log("Regenerated sealed-file fixtures and downloadable examples.");
+console.log("Regenerated hybrid signature fixtures and examples.");

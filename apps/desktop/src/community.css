@@ -1,0 +1,89 @@
+.community-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 18px 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.community-panel details[open] > * + * {
+  margin-top: 12px;
+}
+.community-panel details[open] > small {
+  display: block;
+}
+.community-panel :is(form, label) {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.community-panel :is(input, textarea, code) {
+  display: block;
+  box-sizing: border-box;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+  font:
+    12px/1.55 ui-monospace,
+    monospace;
+  background: var(--background);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.community-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.community-panel p {
+  margin: 0;
+}
+.community-panel [role="alert"] {
+  color: var(--destructive, #ba4545);
+}
+.feed-tabs[data-community] > div:not(.find)::before {
+  display: none;
+}
+.feed-tabs[data-community] [data-slot="segmented-control-item"] {
+  width: auto;
+}
+.feed-tabs[data-community] [data-slot="segmented-control-item"][data-checked] {
+  background: var(--accent);
+}
+.sky-invite,
+.sky-ticket {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.sky-invite small,
+.sky-ticket small {
+  color: var(--muted-foreground);
+  line-height: 1.5;
+}
+.sky-ticket {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.sky-invite label {
+  font-weight: 550;
+}
+.sky-invite input {
+  font: inherit;
+  font-weight: 400;
+}
+.sky-invite .ui-button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 38px;
+}
+.sky-invite:empty {
+  display: none;
+}

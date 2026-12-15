@@ -15,6 +15,7 @@ fn post(body: &str, key: &str) -> Request {
     Request::Post {
         circle_id: None,
         body: body.into(),
+        witness_policy: None,
         reply_to: None,
         attachments: vec![],
         idempotency_key: Some(key.into()),
@@ -22,6 +23,68 @@ fn post(body: &str, key: &str) -> Request {
         destinations: vec![],
     }
 }
+
+#[tokio::test]
+async fn witness_policy_is_opt_in_and_failure_never_undoes_a_save() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let app = host(root.path());
+    let path = root.path().join("pins.json");
+    let request = || -> serde_json::Result<Request> {
+        serde_json::from_value(json!({
+            "method": "post", "body": "Public", "resolve_mentions": false,
+            "witness_policy": path, "idempotency_key": "publication",
+        }))
+    };
+    std::fs::write(&path, b"{}")?;
+    assert!(app.call(request()?).await.is_err());
+    assert!(app.store.public_page(0)?.posts.is_empty());
+
+    // Each test endpoint closes the connection immediately.
+    let mut endpoints = Vec::new();
+    let mut servers = Vec::new();
+    for i in 0..3 {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        endpoints.push(json!({
+            "origin": format!("http://{}", listener.local_addr()?),
+            "key": format!("{i:064x}"),
+        }));
+        servers.push(tokio::spawn(
+            async move { listener.accept().await.map(drop) },
+        ));
+    }
+    let policy = json!({"community":"test", "witnesses":endpoints});
+    std::fs::write(&path, serde_json::to_vec(&policy)?)?;
+    let result = app.call(request()?).await?;
+    for server in servers {
+        tokio::time::timeout(std::time::Duration::from_secs(2), server).await???;
+    }
+    assert_eq!(result["witness"]["status"], "failed");
+    assert!(result["witness"]["witnessed_at"].is_null());
+    assert_eq!(result["post"]["id"], app.store.public_page(0)?.posts[0].id);
+    let replay = app.call(post("Public", "publication")).await?;
+    assert_eq!(replay["replayed"], true);
+    assert!(replay.get("witness").is_none());
+
+    let private =
+        mdt_core::Document::create(app.store.identity(), "Local", "Private".into(), None, None)?;
+    app.store.import_document(&private.to_markdown()?)?;
+    let revision = app
+        .call(Request::Revise {
+            parents: vec![private.id],
+            body: "Private correction".into(),
+            attachments: vec![],
+            keep_media: true,
+            idempotency_key: None,
+            witness_policy: Some(path),
+        })
+        .await?;
+    assert_eq!(revision["availability"], "private_local");
+    assert_eq!(revision["witness"]["status"], "failed");
+    assert_eq!(revision["witness"]["observations"], json!([]));
+    assert_eq!(app.store.public_page(0)?.posts.len(), 1);
+    Ok(())
+}
+
 #[tokio::test]
 async fn live_app_bridge_retries_conflicts_and_restart_are_safe() {
     let root = tempfile::tempdir().unwrap();
@@ -68,6 +131,7 @@ async fn agent_posts_reach_peer_with_media() {
         .call(Request::Post {
             circle_id: None,
             body: "Post with media".into(),
+            witness_policy: None,
             reply_to: None,
             attachments: vec![media],
             idempotency_key: Some("media".into()),
@@ -151,7 +215,7 @@ async fn disconnected_circle_members_can_read_and_decline_but_cannot_participate
         .unwrap();
     let ticket = other
         .store
-        .circle_invitation(&circle.id, &own.owner, true)
+        .circle_invitation(&circle.id, &app.store.identity().mail_address(), true)
         .unwrap();
     let invitation = serde_json::from_str(&ticket).unwrap();
     app.store
@@ -201,6 +265,7 @@ async fn disconnected_circle_members_can_read_and_decline_but_cannot_participate
         Request::Revise {
             parents: vec![original.id.clone()],
             body: "Revised circle post".into(),
+            witness_policy: None,
             attachments: vec![],
             keep_media: true,
             idempotency_key: None,

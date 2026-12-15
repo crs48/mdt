@@ -354,8 +354,17 @@ impl Store {
     }
 
     pub fn export(&self, id: &str, destination: &Path) -> Result<ExportReport> {
-        let post = library::read_post(&self.post_path(id)?)?;
-        ensure!(post.id == id, "Retained post ID mismatch");
+        let post = self.get(id)?.context("Post not found")?;
+        self.export_post(&post, destination, None)
+    }
+
+    pub(crate) fn export_post(
+        &self,
+        post: &Document,
+        destination: &Path,
+        pack: Option<&str>,
+    ) -> Result<ExportReport> {
+        let id = &post.id;
         let mut missing_media = Vec::new();
         let mut available = Vec::new();
         for a in &post.metadata.attachments {
@@ -409,11 +418,18 @@ impl Store {
         } else {
             if path.exists() {
                 ensure!(
-                    library::read_post(&path)? == post,
+                    library::read_post(&path)?.id == post.id,
                     "Export destination already contains different content"
                 );
             } else {
-                library::atomic_write(&path, post.to_markdown()?.as_bytes(), false)?;
+                let text = match pack {
+                    Some(digest) => format!(
+                        "+++\nproof_pack = \"{digest}\"\n{}+++\n{}",
+                        post.header, post.body
+                    ),
+                    None => post.to_markdown()?,
+                };
+                library::atomic_write(&path, text.as_bytes(), false)?;
             }
             let media = library::create_directories(parent, Path::new("media"))?;
             for (a, source) in available {
@@ -425,7 +441,7 @@ impl Store {
             }
         }
         Ok(ExportReport {
-            id: post.id,
+            id: post.id.clone(),
             path,
             missing_media,
         })

@@ -54,6 +54,7 @@ async function request(path, limit, body) {
 function eligible(post, author) {
   const m = post.metadata;
   return (
+    m.format === "mdt.post.v4" &&
     m.author === author &&
     !m.source &&
     !m.reply_to &&

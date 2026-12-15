@@ -1,3 +1,6 @@
+import { CommunityPanel } from "./Community";
+import { Questions, type Destination } from "./Questions";
+import { QuestionFormats, questionCommands, useQuestionPosts } from "./QuestionPost";
 import { WebsiteSettings } from "./Website";
 import { AiBadge } from "./AiBadge";
 import type { Place, Visit, Preview } from "./vibe-feed";
@@ -183,6 +186,10 @@ export function App({
   const [view, setView] = useState<View>("feed");
   const [data, setData] = useState<Snapshot>();
   const [live, setLive] = useState<LiveRoom>();
+  const [questions, showQuestions] = useState<Destination>();
+  const community = onboarding?.community;
+  const [communityOnly, setCommunityOnly] = useState(false);
+  const communityFeed = communityOnly && !!community?.root;
   useEffect(() => () => live?.stop(), [live]);
   const [body, setBody] = useState("");
   const [options, configure] = useState<Choices>({});
@@ -255,7 +262,7 @@ export function App({
   const [person, setPerson] = useState("");
   const [tag, setTag] = useState("");
   const morning = morningSelected && !person && !tag;
-  const scope = JSON.stringify([following, person, tag, morning]);
+  const scope = JSON.stringify([following, person, tag, morning, communityFeed, communityFeed && community?.members]);
   const currentFilter = useRef(scope);
   useLayoutEffect(() => {
     currentFilter.current = scope;
@@ -653,6 +660,7 @@ export function App({
     filter();
     setSavedOnly(false);
     setFollowing(false);
+    setCommunityOnly(false);
     setMorning(false);
   }
   function filter(author = "", namespace = "") {
@@ -1043,7 +1051,9 @@ export function App({
     () => ({ ...social.context.media, ...data?.media }),
     [social.context.media, data?.media],
   );
+  const questionTools = useQuestionPosts(data, showQuestions, [...postIndex.values()]);
   const tools: Tools = {
+    questionTools,
     groupName: audienceName,
     counts: social.counts,
     saved: bookmarks,
@@ -1065,6 +1075,7 @@ export function App({
         cursor,
         morning,
         following,
+        community: communityFeed,
         author: person || null,
         tag: tag || null,
       });
@@ -1123,7 +1134,7 @@ export function App({
         initialized.current = true;
       }
     },
-    [following, scope, person, tag, morning],
+    [following, scope, person, tag, morning, communityFeed],
   );
   useEffect(() => {
     if (restoreFeed.current) {
@@ -1920,6 +1931,12 @@ export function App({
           >
             <Paperclip /> Attach
           </Button>
+          {data && !live && !preview && !body && !attachments.length && !parts.length &&
+            !destinations.length && !targeted && !quoteId && (!replyTo || source) && (
+              <div className="post-formats">
+                <QuestionFormats parent={source} open={showQuestions} disabled={busy} />
+              </div>
+          )}
           <TextBudget text={body} />
           <span className="draft-status" role="status">
             {bytes > 240000
@@ -1964,6 +1981,26 @@ export function App({
       data-split={split}
       data-live-dock={chatDocked && !split}
     >
+      {questions && data && (
+        <Questions
+          initial={questions}
+          me={data.author}
+          known={questionTools.known}
+          close={() => showQuestions(undefined)}
+          refresh={() => {
+            if (!body && !attachments.length && !destinations.length && questions.ask) {
+              setComposing(false);
+              setReplyTo(null);
+            }
+            return refresh();
+          }}
+          thread={(post) => {
+            showQuestions(undefined);
+            navigate("feed");
+            compose(post.id);
+          }}
+        />
+      )}
       {attachTarget && (
         <Sheet
           title="Attachment privacy"
@@ -2271,8 +2308,14 @@ export function App({
                 <PanelRight size={16} />
               </Button>
             )}
+            {view === "feed" && wide && (
+              <Button variant="ghost" onClick={() => showQuestions({})}>
+                Questions
+              </Button>
+            )}
             <QuickActions
               actions={[
+                ...questionCommands(showQuestions),
                 {
                   id: "compose",
                   label: body ? "Resume draft" : "New post",
@@ -2491,17 +2534,21 @@ export function App({
                   <SegmentedControl
                     aria-label="Feed filter"
                     value={
-                      morning ? "morning" : following ? "following" : "all"
+                      morning ? "morning" : following ? "following" : communityFeed ? "community" : "all"
                     }
                     onValueChange={(value) => {
                       filter();
                       setFollowing(value === "following");
+                      setCommunityOnly(value === "community");
                       setMorning(value === "morning");
                     }}
                   >
                     <SegmentedControlItem value="all">
                       All posts
                     </SegmentedControlItem>
+                    {community?.root && (
+                      <SegmentedControlItem value="community">Community</SegmentedControlItem>
+                    )}
                     <SegmentedControlItem value="following">
                       Following
                     </SegmentedControlItem>
@@ -3016,6 +3063,7 @@ export function App({
         )}
         {view === "network" ? (
           <section className="panel">
+            {community && <CommunityPanel community={community} />}
             <Discovery
               onChanged={refresh}
               onError={setError}
@@ -3025,6 +3073,7 @@ export function App({
               <Circles
                 author={data.author}
                 circles={data.circles}
+                mailAddress={data.mail_address}
                 identity={data.circle_identity}
                 onConnect={() => navigate("profile")}
                 refresh={refresh}
@@ -3207,6 +3256,9 @@ export function App({
               in development.
             </p>
             <Separator />
+            <Button onClick={() => showQuestions({ person: data?.author })}>
+              My questions & featured answers
+            </Button>
             <Contacts />
             <Separator />
             <ConnectedPlatforms

@@ -49,7 +49,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm build:web
-      - run: node --test scripts/check-web-media.mjs
+      - run: node --test scripts/check-web-media.mjs apps/web/verification.test.mjs
       - run: cargo build --locked -p mdt-cli
       - run: node scripts/check-web-signatures.mjs
       - run: npm ci --ignore-scripts --prefix apps/site

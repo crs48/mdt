@@ -45,3 +45,13 @@ jobs:
           cache-to: type=gha,mode=max
       - run: docker run --rm --user 10001:10001 --read-only --tmpfs /data/mdt:uid=10001,gid=10001 --tmpfs /tmp mdt-tracker:ci check-config
       - run: MDT_IMAGE=mdt-tracker:ci python3 scripts/check-hosting-containers.py
+      - name: Package the verified Railway community service
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/mdt-tracker'
+        run: deploy/railway/pack.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/mdt-tracker'
+        with:
+          name: mdt-community-linux-amd64
+          path: mdt-community-linux-amd64.tar.gz*
+          compression-level: 0
+          if-no-files-found: error

@@ -139,7 +139,8 @@ impl Store {
         };
         let mut query = db.prepare(&sql)?;
         let rows = query.query_map([arg], |row| row.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        rows.map(|r| crate::archive::hydrate(self.root(), &db, serde_json::from_str(&r?)?))
+            .collect()
     }
 
     /// Recent third-party events addressing one of our visible posts.
@@ -157,7 +158,8 @@ impl Store {
             ) ORDER BY p.created DESC,p.id DESC LIMIT 100");
         let mut stmt = db.prepare(&sql)?;
         let rows = stmt.query_map([self.identity().public_key()], |r| r.get::<_, String>(0))?;
-        rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+        rows.map(|row| crate::archive::hydrate(self.root(), &db, serde_json::from_str(&row?)?))
+            .collect()
     }
 
     pub fn reactions(

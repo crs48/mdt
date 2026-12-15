@@ -16,10 +16,9 @@ fn announcement(i: usize, now: u64) -> Result<Announcement> {
     let mut seed = [0; 32];
     seed[..8].copy_from_slice(&(i as u64).to_le_bytes());
     let identity = Identity::from_seed(seed);
+    seed[31] = 1; // A separate deterministic transport key for each benchmark peer.
     let info = PeerInfo {
-        address: serde_json::from_value(
-            serde_json::json!({"id":identity.public_key(),"addrs":[]}),
-        )?,
+        address: iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&seed).public()),
         author: identity.public_key(),
         name: "Synthetic benchmark peer".into(),
         epoch: "0".repeat(32),

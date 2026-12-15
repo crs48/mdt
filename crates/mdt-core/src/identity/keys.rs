@@ -3,7 +3,6 @@
 use super::Identity;
 use crate::library::{atomic_write, read_bounded, sync_directory};
 use anyhow::{Context, Result, ensure};
-use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, sync::Arc};
 use zeroize::Zeroizing;
@@ -57,7 +56,7 @@ impl Record {
             if let Some(old) = legacy(&path)? {
                 let saved = key.context("Unexpected legacy signing key")?.load(store)?;
                 ensure!(
-                    old.public_key() == saved.public_key(),
+                    Identity::from_master(&old).public_key() == saved.public_key(),
                     "Conflicting signing keys. Verify profile backups"
                 );
                 fs::remove_file(&path)?;
@@ -71,16 +70,16 @@ impl Record {
 fn from_secret(bytes: Vec<u8>) -> Result<Identity> {
     let bytes = Zeroizing::new(bytes);
     let seed = bytes.as_slice().try_into().context("Invalid signing key")?;
-    Ok(Identity(SigningKey::from_bytes(seed)))
+    Ok(Identity::from_master(seed))
 }
 
 impl KeyRef {
-    fn create(store: &dyn SigningKeyStore, identity: &Identity) -> Result<Self> {
+    fn create(store: &dyn SigningKeyStore, master: &[u8; 32]) -> Result<Self> {
         let key = Self {
             id: hex::encode(rand::random::<[u8; 16]>()),
-            author: identity.public_key(),
+            author: Identity::from_master(master).public_key(),
         };
-        store.write(&key.id, identity.0.as_bytes())?;
+        store.write(&key.id, master)?;
         key.load(store)
             .context("Could not confirm saved signing key")?;
         Ok(key)
@@ -113,10 +112,27 @@ fn file_exists(path: &Path) -> Result<bool> {
     }
 }
 
-fn legacy(path: &Path) -> Result<Option<Identity>> {
-    file_exists(path)?
-        .then(|| from_secret(read_bounded(path, 32)?))
-        .transpose()
+pub(super) fn legacy(path: &Path) -> Result<Option<Zeroizing<[u8; 32]>>> {
+    if !file_exists(path)? {
+        return Ok(None);
+    }
+    let bytes = Zeroizing::new(read_bounded(path, 36)?);
+    ensure!(
+        bytes.len() != 32,
+        "Legacy Ed25519 profile. Use a fresh profile for hybrid identities."
+    );
+    ensure!(
+        bytes.len() == 36 && bytes.starts_with(super::MAGIC),
+        "Invalid signing key; refusing to replace it"
+    );
+    Ok(Some(Zeroizing::new(bytes[4..].try_into()?)))
+}
+
+pub(super) fn save_master(path: &Path, master: &[u8; 32]) -> Result<()> {
+    let mut bytes = Zeroizing::new([0; 36]);
+    bytes[..4].copy_from_slice(super::MAGIC);
+    bytes[4..].copy_from_slice(master);
+    atomic_write(path, &*bytes, false)
 }
 
 pub(crate) struct ProfileKeys {
@@ -133,7 +149,11 @@ impl ProfileKeys {
             let store = keychain.context("This profile requires the OS credential store")?;
             let record: Record = serde_json::from_slice(&read_bounded(&path, 1024)?)?;
             ensure!(
-                record.version == 1 && (record.paired || record.bootstrap.is_none()),
+                record.version != 1,
+                "Legacy Ed25519 profile. Use a fresh profile for hybrid identities."
+            );
+            ensure!(
+                record.version == 2 && (record.paired || record.bootstrap.is_none()),
                 "Unsupported signing key record"
             );
             let identity = record.active.load(store.as_ref())?;
@@ -157,9 +177,10 @@ impl ProfileKeys {
         let paired = linked.is_some();
         let fresh = !paired && primary.is_none();
         let Some(store) = keychain else {
-            let identity = linked.or(primary).unwrap_or_else(Identity::generate);
+            let master = linked.or(primary).unwrap_or_else(Identity::fresh);
+            let identity = Identity::from_master(&master);
             if fresh {
-                atomic_write(&root.join(PRIMARY), identity.0.as_bytes(), false)?;
+                save_master(&root.join(PRIMARY), &master)?;
             }
             return Ok((Self { paired }, identity));
         };
@@ -169,10 +190,11 @@ impl ProfileKeys {
             .filter(|_| paired)
             .map(|key| KeyRef::create(store.as_ref(), key))
             .transpose()?;
-        let identity = linked.or(primary).unwrap_or_else(Identity::generate);
-        let active = KeyRef::create(store.as_ref(), &identity)?;
+        let master = linked.or(primary).unwrap_or_else(Identity::fresh);
+        let identity = Identity::from_master(&master);
+        let active = KeyRef::create(store.as_ref(), &master)?;
         let record = Record {
-            version: 1,
+            version: 2,
             active,
             paired,
             bootstrap,

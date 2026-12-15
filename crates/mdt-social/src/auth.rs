@@ -25,7 +25,7 @@ use url::Url;
 
 pub const X_CALLBACK: &str = "http://127.0.0.1:34817/oauth/callback";
 const X_SCOPE: &str = "tweet.read tweet.write users.read follows.read media.write offline.access";
-pub const BLUESKY_SCOPE: &str = "atproto repo:app.bsky.feed.post?action=create repo:sh.mdt.actor.identity repo:sh.mdt.actor.discovery blob:image/* blob:video/*";
+pub const BLUESKY_SCOPE: &str = "atproto repo:app.bsky.feed.post?action=create repo:sh.mdt.actor.identity repo:sh.mdt.actor.discovery repo:sh.mdt.community.invite repo:sh.mdt.community.request blob:image/* blob:video/*";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Account {
@@ -165,7 +165,12 @@ pub async fn login_bluesky(
     handle: &str,
     cancel: &CancellationToken,
 ) -> Result<(Account, BlueskyIdentity)> {
-    let identity = http.bluesky_identity(handle).await?;
+    // No login hint lets the provider host signup, including its abuse checks.
+    let expected = if handle.trim().is_empty() {
+        None
+    } else {
+        Some(http.bluesky_identity(handle).await?)
+    };
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let redirect = format!(
         "http://127.0.0.1:{}/oauth/callback",
@@ -181,7 +186,9 @@ pub async fn login_bluesky(
     let state = random_token();
     let url = oauth
         .start_auth(
-            identity.did.as_str(),
+            expected
+                .as_ref()
+                .map_or("https://bsky.social", |id| id.did.as_str()),
             AuthorizeOptions::default().with_state(state.clone().into()),
         )
         .await
@@ -198,6 +205,10 @@ pub async fn login_bluesky(
         .await
         .context("Bluesky did not verify the sign-in callback")?;
     let (did, _) = session.session_info().await;
+    let identity = match expected {
+        Some(identity) => identity,
+        None => http.bluesky_identity(did.as_str()).await?,
+    };
     ensure!(
         did.as_str() == identity.did,
         "Bluesky signed in a different account. Try its handle instead."

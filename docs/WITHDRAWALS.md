@@ -13,7 +13,7 @@ devices, archives, already downloaded caches or in-flight transfers.
 ## Signed record
 
 Withdrawals use the existing TOML-header/Markdown-body envelope with format
-`mdt.withdrawal.v2`. They have their own content ID, author signature, timestamp,
+`mdt.withdrawal.v3`. They have their own content ID, author signature, timestamp,
 display name and nonce. The only additional metadata is:
 
 ```toml

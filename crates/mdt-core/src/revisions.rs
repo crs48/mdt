@@ -380,6 +380,10 @@ impl Store {
             self.publish_local(&tx, &post)?;
         }
         self.finish(tx)?;
+        drop(db);
+        if public {
+            let _ = self.compact_batch(false);
+        }
         Ok(post)
     }
 }

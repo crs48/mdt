@@ -2,13 +2,20 @@
 
 **Back up the profile and plan how to recover its signing authority before retiring a device.** Posts and attachments can be public. Keep the profile itself private. It also contains transport credentials, local records and drafts.
 
-The CLI and native app store the Ed25519 seed in the OS credential store, including when you specify a custom profile. On desktop, [the keyring backend](https://docs.rs/keyring/4.2.0/keyring/v1/index.html) uses macOS Keychain, Windows Credential Manager or Secret Service on Linux. Mobile uses the same native backends as MDT's OAuth credentials. Check actual device support and restore behavior before relying on it. A missing or locked credential store prevents opening a signing profile. An existing app or daemon can still sign with the key already in memory.
+The CLI and native app store the 32-byte master secret for Ed25519 and ML-DSA-44 in the OS credential store, including when you specify a custom profile. On desktop, [the keyring backend](https://docs.rs/keyring/4.2.0/keyring/v1/index.html) uses macOS Keychain, Windows Credential Manager or Secret Service on Linux. Mobile uses the same native backends as MDT's OAuth credentials. Check actual device support and restore behavior before relying on it. A missing or locked credential store prevents opening a signing profile. An existing app or daemon can still sign with the key already in memory.
 
-The profile's `author.keychain` records the public key and a random credential identifier for service `sh.mdt.signing.v1`. A profile that used the older shared-seed pairing scheme also retains its original device reference when available. Keep this file in your encrypted backups. A copy alone cannot restore the signing seed on another machine. Anyone who can run trusted MDT code under your account and access the credentials may be able to sign. The app loads the seed into memory for signatures and inbox decryption.
+The profile's `author.keychain` records the hybrid author ID and a random credential identifier for service `sh.mdt.signing.v1`. A profile that used the older shared-seed pairing scheme also retains its original device reference when available. Keep this file in your encrypted backups. A copy alone cannot restore the signing seed on another machine. Anyone who can run trusted MDT code under your account and access the credentials may be able to sign. The app loads the seed into memory for signatures and inbox decryption.
 
 ## Upgrading an existing profile
 
-On first open, MDT holds the profile lock and migrates both `author.key` and `linked-author.key` if present. The linked key remains the active author.
+This release requires a fresh hybrid signing profile. Keep earlier Ed25519-only
+profiles and their reader intact. Opening one with this build fails before
+the signing key is replaced. A v4 author has a different ID.
+
+For a separate CLI profile, use `mdt --profile /absolute/path/to/new-profile init --name Alice`.
+For the desktop app, set `MDT_PROFILE` to the same absolute path before launch.
+
+On first open of a hybrid profile, MDT holds the profile lock and migrates the versioned `MDK1` secret files `author.key` and `linked-author.key` if present. The linked key remains the active author.
 
 ```mermaid
 flowchart TD

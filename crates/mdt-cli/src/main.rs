@@ -9,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+mod communities;
+mod witness;
 
 fn read_input(path: &Path, limit: usize) -> Result<String> {
     let mut text = String::new();
@@ -69,6 +71,9 @@ enum Command {
     /// Publish a plain Markdown file or an mdt.draft.v1 file with adjacent media.
     Publish {
         file: PathBuf,
+        /// Submit the resulting public post to the witnesses pinned in this JSON policy.
+        #[arg(long, value_name = "FILE")]
+        witness_policy: Option<PathBuf>,
         #[arg(long)]
         idempotency_key: Option<String>,
         #[arg(long)]
@@ -87,6 +92,9 @@ enum Command {
     /// Publish an immutable MDT revision. Other platforms are not edited.
     Revise {
         id: String,
+        /// Submit a public revision to the witnesses pinned in this JSON policy.
+        #[arg(long, value_name = "FILE")]
+        witness_policy: Option<PathBuf>,
         /// Markdown file, or - for stdin.
         file: PathBuf,
         /// Additional parent versions to merge.
@@ -150,6 +158,16 @@ enum Command {
     },
     /// Download and verify one public post and its media, trying peers before the cache.
     Fetch { id: String },
+    /// Discover public communities and manage local subscriptions.
+    Communities {
+        #[command(subcommand)]
+        command: communities::Command,
+    },
+    /// Submit posts to community witnesses or verify when they were observed.
+    Witness {
+        #[command(subcommand)]
+        command: witness::Command,
+    },
     /// Configure the public tracker and opt into discovery.
     Tracker {
         url: String,
@@ -282,6 +300,9 @@ enum Command {
         /// Address this public post to a joined circle by ID or handle/o/slug.
         #[arg(long)]
         circle: Option<String>,
+        /// Submit the public post to the witnesses pinned in this JSON policy.
+        #[arg(long, value_name = "FILE")]
+        witness_policy: Option<PathBuf>,
         #[arg(default_value = "-", conflicts_with = "stdin")]
         file: PathBuf,
         #[arg(long)]
@@ -355,6 +376,8 @@ enum LibraryCommand {
     },
     /// Reconstruct canonical paths without removing original source files.
     Organize,
+    /// Sign batches of your verified public posts and replace their individual proofs.
+    Compact,
     Init {
         path: PathBuf,
         #[arg(long)]
@@ -510,7 +533,7 @@ async fn run(cli: Cli) -> Result<()> {
             }
             let report = store.rebuild_index()?;
             return data(
-                json!({"profile":root,"author":store.identity().public_key(),"format":"mdt.library.v1","rebuild":report}),
+                json!({"profile":root,"author":store.identity().public_key(),"format":"mdt.library.v3","rebuild":report}),
             );
         }
         _ => {}
@@ -557,6 +580,9 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Library {
             command: Some(LibraryCommand::Organize),
         } => return request(&root, Request::OrganizeLibrary, false, false).await,
+        Command::Library {
+            command: Some(LibraryCommand::Compact),
+        } => return request(&root, Request::CompactProofs, false, false).await,
         Command::Library { .. } => return request(&root, Request::LibraryInfo, false, false).await,
         Command::Withdraw { id, reason } => {
             return request(&root, Request::Withdraw { id, reason }, false, false).await;
@@ -571,6 +597,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Revise {
             id,
             file,
+            witness_policy,
             mut parents,
             attachments,
             replace_media,
@@ -586,6 +613,7 @@ async fn run(cli: Cli) -> Result<()> {
                 &root,
                 Request::Revise {
                     parents,
+                    witness_policy: witness_policy.map(absolute).transpose()?,
                     body,
                     attachments,
                     keep_media: !replace_media,
@@ -644,6 +672,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Publish {
             file,
+            witness_policy,
             idempotency_key,
             literal,
             destinations,
@@ -652,6 +681,7 @@ async fn run(cli: Cli) -> Result<()> {
                 &root,
                 Request::PublishFile {
                     path: absolute(file)?,
+                    witness_policy: witness_policy.map(absolute).transpose()?,
                     idempotency_key,
                     resolve_mentions: !literal,
                     destinations: destinations
@@ -775,6 +805,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Post {
             circle,
             file,
+            witness_policy,
             stdin,
             reply_to,
             attachments,
@@ -795,6 +826,7 @@ async fn run(cli: Cli) -> Result<()> {
                 Request::Post {
                     circle_id: circle,
                     body,
+                    witness_policy: witness_policy.map(absolute).transpose()?,
                     reply_to,
                     attachments,
                     idempotency_key,
@@ -830,6 +862,10 @@ async fn run(cli: Cli) -> Result<()> {
             .await;
         }
         Command::Fetch { id } => return request(&root, Request::Fetch { id }, false, false).await,
+        Command::Communities { command } => return command.run(&root).await,
+        Command::Witness { command } => {
+            return request(&root, command.request()?, false, false).await;
+        }
         Command::NetworkStatus => {
             return request(&root, Request::NetworkStatus, false, false).await;
         }

@@ -35,8 +35,7 @@ impl Grant {
                 && account != device
                 && valid_id(account)
                 && valid_id(device)
-                && valid_id(&self.nonce)
-                && self.signature.len() == 128,
+                && valid_id(&self.nonce),
             "Check the primary and device keys"
         );
         Identity::verify(account, &self.bytes()?, &self.signature)
@@ -161,10 +160,7 @@ impl Store {
             valid_id(device) && device != self.identity().public_key(),
             "Check the new device key"
         );
-        let mut raw = [0; 32];
-        hex::decode_to_slice(device, &mut raw)?;
-        let key = ed25519_dalek::VerifyingKey::from_bytes(&raw)?;
-        ensure!(!key.is_weak(), "Invalid device key");
+        ensure!(device != "0".repeat(64), "Invalid device ID");
         let mut grant = Grant {
             account: self.identity().public_key(),
             device: device.into(),
@@ -193,6 +189,11 @@ impl Store {
                 !forgotten,
                 "This code was retired. Revoke the old link on the primary and request a new code"
             );
+            super::remember_address(
+                db,
+                account,
+                &Identity::address_from_control(&grant.signature)?,
+            )?;
             grant.save(db)
         })
     }

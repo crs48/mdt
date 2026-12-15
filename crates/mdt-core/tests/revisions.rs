@@ -12,13 +12,10 @@ fn resign(post: &mut Document, key: &Identity) {
         &post.metadata,
     )]))
     .unwrap();
-    let bytes = post.signing_bytes().unwrap();
-    post.signature = key.sign(&bytes);
-    let file = format!(
-        "+++\nsignature = \"{}\"\n{}+++\n{}",
-        post.signature, post.header, post.body
-    );
-    post.id = hex::encode(Sha256::digest(file));
+    post.id = hex::encode(Sha256::digest(post.canonical_markdown().unwrap()));
+    post.signature = mdt_core::proof::sign(key, std::slice::from_ref(&post.id))
+        .unwrap()
+        .remove(0);
     post.verify().unwrap();
 }
 
@@ -135,7 +132,11 @@ fn missing_ancestors_resolve_in_any_order_and_private_edits_do_not_hide_public_v
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("author.key"), [21; 32]).unwrap();
+    fs::write(
+        dir.path().join("author.key"),
+        [b"MDK1".as_slice(), &[21; 32]].concat(),
+    )
+    .unwrap();
     let store = Store::open(dir.path()).unwrap();
     store
         .import_document(&second.to_markdown().unwrap())

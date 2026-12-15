@@ -1,6 +1,5 @@
-use crate::{Attachment, Identity};
+use crate::{Attachment, Identity, proof::MAX_PROOF_TEXT};
 use anyhow::{Context, Result, ensure};
-use ed25519_dalek::{Signature, VerifyingKey};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -11,9 +10,8 @@ pub const MAX_BODY: usize = 256 * 1024;
 pub const MAX_ATTACHMENTS: usize = 32;
 pub const MAX_IMPORT_BODY: usize = 256 * 1024;
 pub const MAX_FILE: usize = 300 * 1024;
-pub const POST_FORMAT: &str = "mdt.post.v3";
-pub const WITHDRAWAL_FORMAT: &str = "mdt.withdrawal.v2";
-const DOMAIN: &[u8] = b"MDT signed file v1\0";
+pub const POST_FORMAT: &str = "mdt.post.v4";
+pub const WITHDRAWAL_FORMAT: &str = "mdt.withdrawal.v3";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -359,11 +357,10 @@ impl Document {
         Ok(())
     }
 
-    pub fn signing_bytes(&self) -> Result<Vec<u8>> {
+    pub fn canonical_markdown(&self) -> Result<String> {
         self.validate_payload()?;
         ensure!(
-            self.header.len() + 144 <= crate::frontmatter::MAX_HEADER
-                && self.header.ends_with('\n'),
+            self.header.len() <= crate::frontmatter::MAX_HEADER && self.header.ends_with('\n'),
             "Invalid signed header length or terminator"
         );
         let header_file = format!("+++\n{}+++\n", self.header);
@@ -373,10 +370,7 @@ impl Document {
             remainder.is_empty() && header.metadata == self.metadata,
             "Metadata differs from the signed header"
         );
-        let mut bytes = DOMAIN.to_vec();
-        bytes.extend(header_file.as_bytes());
-        bytes.extend(self.body.as_bytes());
-        Ok(bytes)
+        Ok(header_file + &self.body)
     }
 
     /// Only creation/revision paths call this. Receiving, indexing and exporting
@@ -389,16 +383,9 @@ impl Document {
         self.header = toml::to_string_pretty(&Header {
             metadata: self.metadata.clone(),
         })?;
-        self.signature = identity.sign(&self.signing_bytes()?);
-        self.id = hex::encode(Sha256::digest(self.file_bytes()));
+        self.id = hex::encode(Sha256::digest(self.canonical_markdown()?));
+        self.signature = crate::proof::sign(identity, std::slice::from_ref(&self.id))?.remove(0);
         self.verify()
-    }
-
-    fn file_bytes(&self) -> String {
-        format!(
-            "+++\nsignature = \"{}\"\n{}+++\n{}",
-            self.signature, self.header, self.body
-        )
     }
 
     pub fn root_id(&self) -> &str {
@@ -481,58 +468,54 @@ impl Document {
 
     pub fn verify(&self) -> Result<()> {
         ensure!(valid_id(&self.id), "Invalid event ID");
+        ensure!(self.signature.len() <= MAX_PROOF_TEXT, "Oversized proof");
+        let file = self.canonical_markdown()?;
+        // Reserve the longest archive path now, even for a one-leaf certificate.
         ensure!(
-            self.signature.len() == 128
-                && self
-                    .signature
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-            "Invalid signature encoding"
-        );
-        let bytes = self.signing_bytes()?;
-        let file = self.file_bytes();
-        ensure!(
-            file.len() <= MAX_FILE && serde_json::to_vec(self)?.len() <= MAX_FILE,
+            file.len() + MAX_PROOF_TEXT + 15 <= MAX_FILE
+                && serde_json::to_vec(self)?.len() - self.signature.len() + MAX_PROOF_TEXT
+                    <= MAX_FILE,
             "Document exceeds the file or wire limit"
         );
         ensure!(
             hex::encode(Sha256::digest(file.as_bytes())) == self.id,
             "File bytes do not match the document ID"
         );
-        let public: [u8; 32] = hex::decode(&self.metadata.author)?
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("Invalid public key"))?;
-        let signature = Signature::from_slice(&hex::decode(&self.signature)?)
-            .context("Invalid signature encoding")?;
-        VerifyingKey::from_bytes(&public)?
-            .verify_strict(&bytes, &signature)
-            .context("Invalid author signature")?;
-        Ok(())
+        crate::proof::verify(&self.metadata.author, &self.id, &self.signature)
     }
 
-    /// The exact sealed file, including its signature. Its SHA-256 is `id`.
+    /// Self-contained export. The detachable second line is outside the file ID.
     pub fn to_markdown(&self) -> Result<String> {
         self.verify()?;
-        Ok(self.file_bytes())
+        Ok(format!(
+            "+++\nsignature = \"{}\"\n{}+++\n{}",
+            self.signature, self.header, self.body
+        ))
     }
 
     pub fn from_markdown(file: &str) -> Result<Self> {
         ensure!(file.len() <= MAX_FILE, "Document file exceeds limit");
         let (signature, rest) = file
             .strip_prefix("+++\nsignature = \"")
-            .context("Missing MDT signature line")?
+            .context("Missing MDT proof. Open the library or a portable export.")?
             .split_once("\"\n")
             .context("Invalid MDT signature line")?;
-        ensure!(signature.len() == 128, "Invalid signature length");
-        let unsigned = format!("+++\n{rest}");
-        let (header, body) = crate::frontmatter::parse::<Header>(&unsigned)?
-            .context("Missing MDT signing header")?;
+        Self::from_parts(&format!("+++\n{rest}"), signature.into())
+    }
+
+    pub fn from_parts(file: &str, signature: String) -> Result<Self> {
+        ensure!(
+            file.len() <= MAX_FILE && file.starts_with("+++\n"),
+            "Invalid MDT file"
+        );
+        let (header, body) =
+            crate::frontmatter::parse::<Header>(file)?.context("Missing MDT signing header")?;
         let document = Self {
             metadata: header.metadata,
             body: body.into(),
             id: hex::encode(Sha256::digest(file.as_bytes())),
-            signature: signature.into(),
-            header: unsigned[4..unsigned.len() - body.len() - 4].into(),
+            signature,
+            header: file[4..file.len() - body.len() - 4].into(),
         };
         document.verify()?;
         Ok(document)

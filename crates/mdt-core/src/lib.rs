@@ -1,12 +1,14 @@
 //! MDT's UI-independent, local-first domain core.
 mod alerts;
 pub use alerts::{AlertPreferences, Alerts, DeliveryMode};
+mod archive;
 pub mod catalog;
 pub mod circle_mail;
 pub mod circles;
 pub mod collection;
 mod conversations;
 pub use conversations::{Reaction, ReactionCounts};
+pub mod community;
 pub mod directory;
 pub mod document;
 pub mod draft;
@@ -18,15 +20,20 @@ pub mod library;
 pub mod media;
 pub mod morning;
 pub mod outbox;
+pub mod poll_report;
 pub mod portable;
 mod preview;
 pub use preview::preview_mime;
+pub mod proof;
+pub mod questions;
 pub mod queue;
 pub mod revisions;
 pub mod settings;
 pub mod store;
+mod tree;
 pub mod website;
 pub mod withdrawals;
+pub use archive::ProofUpdate;
 pub use media::{Attachment, BlobStore};
 
 pub use document::{AiCredit, Document, FeedbackMetadata, Metadata, Source, now};

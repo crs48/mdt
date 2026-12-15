@@ -24,9 +24,11 @@ use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
 
 pub struct Server {
     pub(crate) rooms: crate::drafts::Rooms,
+    pub witness: Option<crate::witness::gossip::Witness>,
     _directory_lock: std::fs::File,
     pub registry: Backend,
     pub archive: Archive,
+    classic: Option<Archive>,
     pub config: Config,
     pub draining: std::sync::atomic::AtomicBool,
     requests: std::sync::atomic::AtomicU64,
@@ -69,7 +71,27 @@ impl Server {
         directory_lock
             .try_lock()
             .context("Tracker data directory is already in use")?;
+        let classic = if config.preserve_classic {
+            ensure!(
+                database_url.is_none() && !archive.is_remote(),
+                "Classic links require local storage"
+            );
+            ensure!(
+                config.data.join("tracker.sqlite").is_file(),
+                "Classic tracker index is missing. Verify the persistent mount."
+            );
+            Some(Archive::local(&config.data.join("archive"))?)
+        } else {
+            None
+        };
+        let witness = config
+            .witness
+            .as_ref()
+            .map(|scope| crate::witness::gossip::Witness::open(&config.data, scope))
+            .transpose()?;
         Ok(Arc::new(Self {
+            witness,
+            classic,
             _directory_lock: directory_lock,
             registry: Backend::open(&config, database_url)?,
             http: mdt_social::http::SafeHttp::new()?,
@@ -262,7 +284,13 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .route("/health",get(||async {Json(json!({"status":"ok"}))}))
         .route("/ready",get(ready))
         .route("/metrics",get(metrics))
-        .route("/v1/info",get(||async {Json(json!({"protocol":"mdt.tracker/1","presence_ttl_seconds":900,"account_ttl_seconds":86400,"private_contact_discovery":false,"x_oauth_configured":false}))}))
+        .route("/v1/info",get(info))
+        .route("/v1/communities",get(communities))
+        .route("/v1/communities/{community}/posts",get(community_posts))
+        .route("/v1/witness",post(observe_post))
+        .route("/v1/witness/heads",get(witness_heads))
+        .route("/v1/witness/receipts/{id}",get(witness_receipt))
+        .route("/v1/witness/consistency/{from}/{to}",get(consistency))
         .route("/v1/drafts",post(crate::drafts::exchange))
         .route("/v1/announce",post(announce))
         .route("/v1/accounts/bluesky",post(link_bluesky))
@@ -285,6 +313,134 @@ pub fn router(state: Arc<Server>, web: PathBuf) -> Router {
         .layer(axum::middleware::from_fn_with_state(state.clone(), observe))
         .with_state(state)
 }
+async fn communities(State(state): State<Arc<Server>>) -> Json<Vec<crate::communities::Community>> {
+    Json(crate::communities::directory(&state))
+}
+
+async fn community_posts(
+    State(state): State<Arc<Server>>,
+    Path(community): Path<String>,
+) -> Result<Vec<crate::communities::Item>> {
+    let permit = state
+        .expensive
+        .clone()
+        .try_acquire_owned()
+        .context("Tracker busy")?;
+    let reader = state.clone();
+    Ok(Json(
+        state
+            .database(move |db| {
+                let _permit = permit;
+                crate::communities::page(&reader, db, &community)
+            })
+            .await?,
+    ))
+}
+
+async fn info(State(state): State<Arc<Server>>) -> Json<Value> {
+    let witness = state.witness.as_ref().map(|w| w.descriptor());
+    Json(
+        json!({"protocol":"mdt.tracker/1","presence_ttl_seconds":900,"account_ttl_seconds":86400,
+        "private_contact_discovery":false,"x_oauth_configured":false,"witness":witness}),
+    )
+}
+
+async fn observe_post(
+    State(state): State<Arc<Server>>,
+    Json(request): Json<crate::witness::Submission>,
+) -> Result<Value> {
+    let witness = state.witness.as_ref().context("Witness disabled")?;
+    witness
+        .scope
+        .accepts(&request.post)
+        .then_some(())
+        .context("Outside this community's admission policy")?;
+    state.write_budget().await?;
+    let permit = state
+        .expensive
+        .clone()
+        .try_acquire_owned()
+        .context("Witness verification busy")?;
+    let writer = state.clone();
+    let observed_at = state
+        .database(move |_| {
+            let _permit = permit;
+            let witness = writer.witness.as_ref().context("Witness disabled")?;
+            request.verify(
+                &witness.log.key(),
+                &witness.scope.community,
+                mdt_core::now(),
+            )?;
+            // Sample only after both proofs pass. No body or media enters custody.
+            witness.log.record(&request.post, mdt_core::now())
+        })
+        .await?;
+    Ok(Json(json!({"observed_at":observed_at})))
+}
+
+async fn witness_heads(
+    State(state): State<Arc<Server>>,
+) -> Result<Vec<crate::witness::Checkpoint>> {
+    let reader = state.clone();
+    Ok(Json(
+        state
+            .database(move |_| {
+                reader
+                    .witness
+                    .as_ref()
+                    .context("Witness disabled")?
+                    .heads(mdt_core::now())
+            })
+            .await?,
+    ))
+}
+
+async fn witness_receipt(
+    State(state): State<Arc<Server>>,
+    Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Result<Option<crate::witness::Receipt<crate::witness::WireCheckpoint>>> {
+    mdt_core::document::valid_id(&id)
+        .then_some(())
+        .context("Invalid post ID")?;
+    let known = headers
+        .get(crate::witness::KNOWN_ROOT)
+        .and_then(|h| h.to_str().ok());
+    let reader = state.clone();
+    Ok(Json(
+        state
+            .database(move |_| {
+                reader
+                    .witness
+                    .as_ref()
+                    .context("Witness disabled")?
+                    .log
+                    .receipt(&id, mdt_core::now())
+            })
+            .await?
+            .map(|receipt| receipt.for_wire(known)),
+    ))
+}
+
+async fn consistency(
+    State(state): State<Arc<Server>>,
+    Path((from, to)): Path<(u64, u64)>,
+) -> Result<Vec<String>> {
+    let reader = state.clone();
+    Ok(Json(
+        state
+            .database(move |_| {
+                reader
+                    .witness
+                    .as_ref()
+                    .context("Witness disabled")?
+                    .log
+                    .consistency(from, to)
+            })
+            .await?,
+    ))
+}
+
 async fn announce(
     State(state): State<Arc<Server>>,
     Json(value): Json<Announcement>,
@@ -394,16 +550,23 @@ async fn cache_post(
         .await??;
     Ok(Json(json!({"stored":true,"id":id})))
 }
-async fn read_post(
-    State(state): State<Arc<Server>>,
-    Path(id): Path<String>,
-) -> Result<mdt_core::Document> {
+async fn read_post(State(state): State<Arc<Server>>, Path(id): Path<String>) -> Result<Value> {
     state
         .config
         .content
         .then_some(())
         .context("Content custody is disabled")?;
-    Ok(Json(state.database(move |db| db.document(&id)).await?))
+    let classic = state.classic.is_some();
+    Ok(Json(
+        state
+            .database(move |db| {
+                if classic && let Backend::Sqlite(registry) = db {
+                    return registry.public_value(&id);
+                }
+                Ok(serde_json::to_value(db.document(&id)?)?)
+            })
+            .await?,
+    ))
 }
 
 async fn upload_media(
@@ -487,7 +650,20 @@ async fn read_media(
     let bound = state.database(move |db| db.media(&media_hash)).await?;
     // Local files follow the same digest and suppression checks as S3. Hold
     // the permit through body delivery so slow clients cannot pin extra buffers.
-    let bytes = state.archive.media(&bound).await?;
+    // Only a missing v4 object can fall back to the read-only archive.
+    // Both paths verify the digest and recheck the exact live claim below.
+    let bytes = match (state.archive.media(&bound).await, &state.classic) {
+        (Ok(bytes), _) => bytes,
+        (Err(error), Some(classic))
+            if matches!(
+                error.downcast_ref::<object_store::Error>(),
+                Some(object_store::Error::NotFound { .. })
+            ) =>
+        {
+            classic.media(&bound).await?
+        }
+        (Err(error), _) => return Err(error.into()),
+    };
     let size = bytes.len() as u64;
     let detected = mdt_core::preview_mime(&bytes);
     let claim = state
@@ -579,6 +755,14 @@ async fn metrics(State(state): State<Arc<Server>>) -> Response {
             state.config.limits.s3_media_bytes
         ));
     }
+    if let Some(witness) = &state.witness
+        && let Ok((size, signed)) = witness.log.usage()
+    {
+        text.push_str(&format!(
+            "mdt_witness_entries {size}\nmdt_witness_signed_entries {signed}\nmdt_witness_capacity {}\n",
+            witness.scope.max_entries
+        ));
+    }
     (
         [(
             axum::http::header::CONTENT_TYPE,
@@ -605,9 +789,30 @@ async fn observe(
             .into_response();
     }
     let path = request.uri().path();
+    if state
+        .config
+        .witness
+        .as_ref()
+        .is_some_and(|scope| scope.only)
+        && !matches!(
+            path,
+            "/health" | "/ready" | "/metrics" | "/v1/info" | "/v1/witness" | "/v1/communities"
+        )
+        && !path.starts_with("/v1/witness/")
+    {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error":{"message":"Witness-only tracker"}})),
+        )
+            .into_response();
+    }
     let write = matches!(
         path,
-        "/v1/announce" | "/v1/accounts/bluesky" | "/v1/posts" | "/v1/circle-mail/put"
+        "/v1/announce"
+            | "/v1/accounts/bluesky"
+            | "/v1/posts"
+            | "/v1/witness"
+            | "/v1/circle-mail/put"
     ) && request.method() == axum::http::Method::POST
         || path.starts_with("/v1/media/") && request.method() == axum::http::Method::PUT;
     if write && let Some(expected) = &state.write_token {

@@ -122,7 +122,7 @@ See the [deployment and customization guide](../apps/site/README.md). The genera
 
 ## Portable files and watched publishing
 
-See [portable files and recovery](FILES.md) for the format, folder layout and backup boundary. New documents use signed v2 metadata; v1 remains readable. `mdt library` reports `mdt.library.v2`, `content_files`, the supported formats and the fact that the content tree includes private imports. Folder placement never grants publication permission.
+See [portable files and recovery](FILES.md) for the format, folder layout and backup boundary. Use a fresh profile for `mdt.post.v4` and `mdt.withdrawal.v3`. Upgrade peers and trackers together. `mdt library` reports `mdt.library.v3`, `content_files`, the supported formats and the fact that the content tree includes private imports. Folder placement never grants publication permission.
 
 ```sh
 mdt library
@@ -136,6 +136,7 @@ mdt index rebuild
 mdt library import /absolute/path/to/unordered-files
 mdt library export /absolute/path/to/new-flat-directory --flat
 mdt library organize
+mdt library compact
 mdt history POST_ID --include-private
 mdt draft edit POST_ID
 mdt revise POST_ID updated.md --idempotency-key edit-1
@@ -145,13 +146,83 @@ mdt watch --publish-outbox --account AUTHOR_KEY --once
 
 The generated draft carries its account and stable request ID. Local attachment links beneath `media/` are hashed and rewritten before signing. Publishing, ingesting, exporting, rebuilding and watching can use the running app's local bridge. A watcher requires completed `outbox/<request-id>/post.md` directories with a `.ready` marker; it never watches drafts or the signed library for automatic publication. Add explicit `--to` flags for crossposting. `watch --once` reports individual results in `processed`; inspect each `ok` even when the batch request succeeds.
 
-The corresponding RPC methods are `library_info`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. `draft new` and signed exports write TOML front matter between `+++` lines. Plain Markdown and legacy JSON drafts remain supported. Publish unsigned drafts; ingest signed files. CLI/RPC responses remain JSON. New signed documents use v2; existing v1 IDs and signatures remain valid without rewriting. Peers and trackers must support v2 to accept new documents.
+`mdt library compact` signs batches of 2–128 eligible public posts from this
+profile. It returns the number of posts whose proofs were replaced in
+`compacted`. A second run with no eligible posts returns zero. Keep
+`library/proofs/` with the files when backing up. A standalone `mdt export`
+includes everything needed to verify the post offline.
+
+The corresponding RPC methods are `library_info`, `compact_proofs`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. `draft new` and signed exports write TOML front matter between `+++` lines. Plain Markdown and legacy JSON drafts remain supported. Publish unsigned drafts; ingest signed files. CLI/RPC responses remain JSON.
 
 Revision/collection methods are `revise`, `history`, `read_version`, `draft_edit`, `import_collection`, `export_collection` and `organize_library`. `revise` accepts sorted/distinct parent IDs (the CLI sorts them), literal Markdown, optional absolute attachment paths, `keep_media` (default true), and an idempotency key. The CLI accepts `-` for stdin and `--replace-media` to drop inherited attachments. `draft edit` copies the selected body/media into an unsigned v2 draft with signed-parent IDs to use when publishing. Neither route edits social-platform posts.
 
 History reports the root, current verified `heads`, paginated `versions`, and a `next` cursor. Each version includes `verified`, `pending` or `invalid` ancestry status. Multiple heads are a real branch conflict; merge selected heads explicitly. Public-only history/query never reveals private versions. Local feeds and search show verified current heads; exact `read` requests preserve original versions. Library statistics count retained documents, including historical versions.
 
-Collection import is local/private and returns `imported`, `duplicates`, `missing_media`, and bounded `diagnostics.invalid` entries. Inspect diagnostics even after a successful command. Export defaults to public-only versions, including historical records; `--include-private` must be explicit. Flat exports use `<id>.mdt` plus shared `media/<hash>`. Import/rebuild recognizes signed headers even if filenames or extensions have changed. Organization materializes metadata-derived paths and retains old source files. No command infers publication permission from directory names.
+Collection import is local/private and returns `imported`, `duplicates`, `missing_media`, and bounded `diagnostics.invalid` entries. Inspect diagnostics even after a successful command. Export defaults to public-only versions, including historical records; `--include-private` must be explicit. Flat exports use `<id>.mdt` plus shared `media/<hash>`. Keep the shared `proofs/` directory with flat and organized exports when present. Import/rebuild recognizes signed headers even if filenames or extensions have changed. Organization materializes metadata-derived paths and retains old source files. No command infers publication permission from directory names.
+
+## Community trackers
+
+`mdt communities` manages [opt-in subscriptions](TRACKER.md#community-trackers)
+independently of the tracker configured for contact discovery. Each command
+except `discover` opens the profile directly. Close the desktop app or
+`mdt serve` for that profile first, or select a separate profile with
+`--profile /absolute/path`. Use the same profile for all steps.
+
+```sh
+mdt communities discover https://tracker.mdt.sh
+```
+
+Inspect the entries in `data`. The directory may point to other trackers.
+Use the selected entry's **origin and community** for subsequent commands.
+Verify its full 64-hex key independently before pinning it. For example, for
+the project tracker's `mdt` community, replace `VERIFIED_KEY` below.
+
+```sh
+mdt communities subscribe https://tracker.mdt.sh mdt --key VERIFIED_KEY
+mdt communities list
+mdt communities refresh https://tracker.mdt.sh mdt
+```
+
+`list` reads this profile's pins locally. `refresh` checks the remote key
+and posting rules, then returns `data.subscription` and a read-only preview
+in `data.posts`. A witness-only tracker returns an empty array. No posts are
+imported. A changed key requires independent verification and explicit removal
+of the old pin.
+
+### Send one existing public post
+
+Use the full ID of your own approved public post. **Running this command
+sends the post** to the selected witness. When the subscription has
+`content: true`, the command also grants permission for a public copy.
+It sends the signed attachment manifest without uploading media files.
+
+```sh
+mdt communities publish https://tracker.mdt.sh mdt POST_ID
+```
+
+Check `data.submitted` and `data.cached` separately. A witness-only
+submission succeeds with `cached: false`. If the witness accepts the post
+but the public cache cannot confirm storage, the CLI exits with an error
+that reports the partial success. The observation may still exist.
+This command establishes no quorum time. For a deadline, follow
+[Community timestamps](#community-timestamps).
+
+### Remove a subscription
+
+```sh
+mdt communities unsubscribe https://tracker.mdt.sh mdt
+```
+
+This only changes the local profile. `data.removed` is false when no
+matching pin existed. Prior submissions and public copies remain.
+
+## Community timestamps
+
+Add `--witness-policy FILE` to `post`, `publish` or `revise` to request
+independent observations. `mdt witness` supports `info`, `submit`, `check` and
+offline `verify`. The corresponding RPC methods are `witness_info`,
+`witness_submit`, `witness_check` and `witness_verify`. See the
+[policy, receipt and deadline examples](WITNESSES.md#publish-and-verify).
 
 ## Withdrawals and retained archives
 

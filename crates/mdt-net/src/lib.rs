@@ -1,11 +1,13 @@
+mod community;
 pub mod device;
 mod fetch;
+mod proofs;
 pub mod seeding;
 pub mod selection;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::{Endpoint, EndpointAddr, endpoint::presets};
-use mdt_core::{Identity, Store, store::SyncPage};
+use mdt_core::{Identity, Store};
 use serde::{Deserialize, Serialize};
 use std::{io::Write, sync::Arc, time::Duration};
 use tokio::{
@@ -14,7 +16,7 @@ use tokio::{
     time::timeout,
 };
 
-pub const ALPN: &[u8] = b"mdt/posts/2";
+pub const ALPN: &[u8] = b"mdt/posts/3";
 const TICKET_DOMAIN: &[u8] = b"MDT peer ticket v1\0";
 const MAX_RESPONSE: usize = 600 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -88,8 +90,10 @@ pub fn decode_ticket(ticket: &str) -> Result<PeerInfo> {
 #[serde(deny_unknown_fields)]
 #[serde(tag = "request", rename_all = "snake_case")]
 enum Request {
+    Community { root: String, digest: String },
     Pull { after: u64 },
     PullAuthor { author: String, after: u64 },
+    PullProofs { author: String, after: u64 },
     Get { id: String },
     Blob { hash: String },
 }
@@ -296,32 +300,23 @@ impl Node {
                                     let request: Request = serde_json::from_slice(&timeout(TIMEOUT, recv.read_to_end(1024)).await??)?;
                                     policy.request()?;
                                     let store = store.clone();
-                                    match request {
-                                        Request::Pull {after} => {
-                                            let page = tokio::task::spawn_blocking(move || store.public_page(after)).await??;
-                                            let payload = !page.posts.is_empty();
-                                            let bytes = serde_json::to_vec(&page)?;
-                                            ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
-                                            policy.reserve(bytes.len() as u64, &mut session_bytes)?;
-                                            timeout(TIMEOUT, send.write_all(&bytes)).await??;
-                                            if payload { accounting.upload(bytes.len() as u64); }
+                                    let response = match request {
+                                        Request::Community {root,digest} => {
+                                            let reply=tokio::task::spawn_blocking(move || community::reply(&store,&root,&digest)).await??;
+                                            Some((reply, false))
                                         }
-                                        Request::PullAuthor {author, after} => {
-                                            let page = tokio::task::spawn_blocking(move || store.public_author_page(&author, after)).await??;
-                                            let payload = !page.posts.is_empty();
-                                            let bytes = serde_json::to_vec(&page)?;
-                                            ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
-                                            policy.reserve(bytes.len() as u64, &mut session_bytes)?;
-                                            timeout(TIMEOUT, send.write_all(&bytes)).await??;
-                                            if payload { accounting.upload(bytes.len() as u64); }
-                                        }
+                                        Request::Pull {after} => Some(tokio::task::spawn_blocking(move ||
+                                            proofs::pack(store.public_page(after)?, None)
+                                        ).await??),
+                                        Request::PullAuthor {author, after} => Some(tokio::task::spawn_blocking(move ||
+                                            proofs::author_page(&store, &author, after)
+                                        ).await??),
+                                        Request::PullProofs {author, after} => Some(tokio::task::spawn_blocking(move ||
+                                            proofs::updates(&store, &author, after)
+                                        ).await??),
                                         Request::Get {id} => {
                                             let post=tokio::task::spawn_blocking(move || mdt_core::catalog::Catalog::open(store.root())?.document(&id,false)).await??;
-                                            let bytes=serde_json::to_vec(&post)?;
-                                            ensure!(bytes.len()<=MAX_RESPONSE,"Response exceeds limit");
-                                            policy.reserve(bytes.len() as u64, &mut session_bytes)?;
-                                            timeout(TIMEOUT,send.write_all(&bytes)).await??;
-                                            if post.is_some() { accounting.upload(bytes.len() as u64); }
+                                            Some((serde_json::to_vec(&post)?, post.is_some()))
                                         }
                                         Request::Blob {hash} => {
                                             let media = tokio::task::spawn_blocking(move || store.open_public_media(&hash)).await?;
@@ -346,7 +341,14 @@ impl Node {
                                                     Ok::<_,anyhow::Error>(())
                                                 }).await??;
                                             }
+                                            None
                                         }
+                                    };
+                                    if let Some((bytes, payload)) = response {
+                                        ensure!(bytes.len() <= MAX_RESPONSE, "Response exceeds limit");
+                                        policy.reserve(bytes.len().max(1) as u64, &mut session_bytes)?;
+                                        timeout(TIMEOUT, send.write_all(&bytes)).await??;
+                                        if payload { accounting.upload(bytes.len() as u64); }
                                     }
                                     send.finish()?;
                                 }
@@ -443,6 +445,7 @@ impl Node {
             .context("Peer connection timed out")??;
         let mut result = async {
             let mut received = 0;
+            let mut initial_head = None;
             for _ in 0..256 {
                 let store = self.store.clone();
                 let key = peer_key.clone();
@@ -459,26 +462,37 @@ impl Node {
                 .await??;
                 send.finish()?;
                 let bytes = timeout(TIMEOUT, recv.read_to_end(MAX_RESPONSE)).await??;
-                let page: SyncPage = serde_json::from_slice(&bytes)?;
-                ensure!(
-                    page.posts.iter().all(|post| post.metadata.author == author),
-                    "Peer returned posts outside requested author"
-                );
-                let more = page.more;
-                let payload = !page.posts.is_empty();
+                let len = bytes.len();
                 let store = self.store.clone();
                 let key = peer_key.clone();
-                received +=
-                    tokio::task::spawn_blocking(move || store.ingest_page(&key, previous, &page))
-                        .await??;
-                if payload {
-                    self.accounting.download(bytes.len() as u64);
+                let expected = author.to_owned();
+                let (added, count, more, head) = tokio::task::spawn_blocking(move || {
+                    let (page, head) = proofs::unpack(&bytes, &expected, previous)?;
+                    let added = store.ingest_page(&key, previous, &page)?;
+                    Ok::<_, anyhow::Error>((added, page.posts.len(), page.more, head))
+                })
+                .await??;
+                received += added;
+                if count > 0 {
+                    self.accounting.download(len as u64);
+                }
+                // Only a complete fresh import already installed all of the
+                // proofs it saw. Duplicates may still have old singleton proofs.
+                if previous == 0 {
+                    initial_head = head;
+                }
+                if added != count {
+                    initial_head = None;
                 }
                 if !more {
+                    // A signed proof can change long after the immutable post was replicated.
+                    let caught_up = self
+                        .pull_proofs(&connection, &peer_key, author, initial_head)
+                        .await?;
                     return Ok(SyncResult {
                         author: author.into(),
                         received,
-                        caught_up: true,
+                        caught_up,
                         media_received: 0,
                         media_pending: 0,
                         peer,
@@ -514,6 +528,20 @@ impl Node {
                     result.media_pending -= 1;
                 }
             }
+        }
+        // Optional final stream. An older server can close it without losing posts.
+        if let Ok(done) = &result {
+            let delivered = done.received > 0 || done.media_received > 0;
+            let _ = timeout(
+                Duration::from_secs(4),
+                community::pull(
+                    self.store.clone(),
+                    &connection,
+                    &done.peer.author,
+                    delivered,
+                ),
+            )
+            .await;
         }
         connection.close(0u32.into(), b"sync complete");
         result

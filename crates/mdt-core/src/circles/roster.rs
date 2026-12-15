@@ -7,6 +7,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 
 mod devices;
 pub use devices::{DeviceLink, PendingPost};
@@ -37,6 +38,7 @@ struct Roster {
     recipient: String,
     active: bool,
     members: Vec<Member>,
+    addresses: Vec<String>,
 }
 #[derive(Serialize, Deserialize)]
 struct Preference {
@@ -71,6 +73,7 @@ impl Signed {
 pub(super) fn schema(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS circle_people(owner TEXT NOT NULL,id TEXT NOT NULL,author TEXT NOT NULL,name TEXT NOT NULL,PRIMARY KEY(owner,id,author));
       CREATE INDEX IF NOT EXISTS circle_posters ON circle_people(id,author,owner);
+      CREATE TABLE IF NOT EXISTS circle_addresses(author TEXT PRIMARY KEY,address TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS circle_info(owner TEXT NOT NULL,id TEXT NOT NULL,handle TEXT NOT NULL,PRIMARY KEY(owner,id));
       CREATE TABLE IF NOT EXISTS circle_admins(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS forgotten_device_grants(nonce TEXT PRIMARY KEY);
@@ -102,6 +105,37 @@ fn people(db: &Connection, owner: &str, id: &str) -> Result<Vec<Member>> {
         })?
         .collect::<rusqlite::Result<_>>()?)
 }
+fn remember_address(db: &Connection, author: &str, address: &str) -> Result<()> {
+    ensure!(
+        Identity::mail_author(address)? == author,
+        "Mail address does not match the author"
+    );
+    db.execute(
+        "INSERT OR IGNORE INTO circle_addresses VALUES(?,?)",
+        params![author, address],
+    )?;
+    Ok(())
+}
+
+fn address(db: &Connection, identity: &Identity, author: &str) -> Result<String> {
+    if author == identity.public_key() {
+        return Ok(identity.mail_address());
+    }
+    let address: String = db
+        .query_row(
+            "SELECT address FROM circle_addresses WHERE author=?",
+            [author],
+            |row| row.get(0),
+        )
+        .optional()?
+        .context("Ask this author for their MDT mail address before inviting them")?;
+    ensure!(
+        Identity::mail_author(&address)? == author,
+        "Wrong recipient address"
+    );
+    Ok(address)
+}
+
 fn queue(
     db: &Connection,
     identity: &Identity,
@@ -113,7 +147,7 @@ fn queue(
     let signature = identity.sign(&domain_bytes(b"MDT private circle update\0", &message)?);
     let mail = Envelope::seal(
         identity,
-        to,
+        &address(db, identity, to)?,
         channel,
         rev,
         &serde_json::to_vec(&Signed {
@@ -171,6 +205,10 @@ fn fanout(
         "Circle is full (64 people including the creator)"
     );
     let channel = format!("roster/{id}");
+    let addresses = members
+        .iter()
+        .map(|m| address(db, identity, &m.author))
+        .collect::<Result<Vec<_>>>()?;
     let mut result = None;
     for recipient in members.iter().map(|m| m.author.as_str()).chain(removed) {
         let active = Some(recipient) != removed;
@@ -183,6 +221,7 @@ fn fanout(
             recipient: recipient.into(),
             active,
             members: if active { members.clone() } else { vec![] },
+            addresses: if active { addresses.clone() } else { vec![] },
         };
         let env = queue(
             db,
@@ -400,6 +439,9 @@ impl Store {
         active: bool,
     ) -> Result<String> {
         let owner = self.identity().public_key();
+        let supplied = (!valid_id(recipient)).then_some(recipient);
+        let author = supplied.map(Identity::mail_author).transpose()?;
+        let recipient = author.as_deref().unwrap_or(recipient);
         ensure!(
             valid_id(recipient) && recipient != owner && validate_name(name),
             "Choose another MDT author and a valid display name"
@@ -407,6 +449,14 @@ impl Store {
         self.write(|db| {
             require_admin(db, id)?;
             if active {
+                if let Some(value) = supplied {
+                    remember_address(db, recipient, value)?;
+                } else if !db.query_row("SELECT EXISTS(SELECT 1 FROM circle_addresses WHERE author=?)",[recipient],|r|r.get::<_,bool>(0))? {
+                    let raw: String = db.query_row("SELECT data FROM posts WHERE author=? LIMIT 1", [recipient], |r| r.get(0))
+                        .optional()?.context("Ask this author for their MDT mail address before inviting them")?;
+                    let post = crate::archive::hydrate(self.root(), db, serde_json::from_str(&raw)?)?;
+                    remember_address(db, recipient, &Identity::address_from_document(&post)?)?;
+                }
                 db.execute("INSERT INTO circle_people VALUES(?,?,?,?) ON CONFLICT(owner,id,author) DO UPDATE SET name=excluded.name",
                     params![owner,id,recipient,name])?;
             } else {
@@ -454,6 +504,12 @@ impl Store {
                 );
                 ensure!(
                     r.members.len() <= MAX_MEMBERS
+                        && r.members.len() == r.addresses.len()
+                        && r.members
+                            .iter()
+                            .zip(&r.addresses)
+                            .all(|(member, address)| Identity::mail_author(address)
+                                .is_ok_and(|author| author == member.author))
                         && r.members.windows(2).all(|w| w[0].author < w[1].author)
                         && r.members
                             .iter()
@@ -604,7 +660,8 @@ fn apply_roster(db: &Connection, r: &Roster) -> Result<()> {
         "DELETE FROM circle_people WHERE owner=? AND id=?",
         params![r.owner, r.id],
     )?;
-    for m in &r.members {
+    for (m, address) in r.members.iter().zip(&r.addresses) {
+        remember_address(db, &m.author, address)?;
         db.execute(
             "INSERT INTO circle_people VALUES(?,?,?,?)",
             params![r.owner, r.id, m.author, m.name],
@@ -628,7 +685,7 @@ fn preference_revision(
         b"MDT private preference ordering\0",
         &(owner, id, tick),
     )?);
-    let mask = hex::decode(&tie_key[..2])?[0] & 1;
+    let mask = sha2::Sha256::digest(tie_key.as_bytes())[0] & 1;
     tick.checked_mul(2)
         .and_then(|value| value.checked_add(i64::from(mask ^ u8::from(active))))
         .context("Circle preference sequence exhausted")

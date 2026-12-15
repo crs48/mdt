@@ -164,3 +164,39 @@
   text-decoration: underline;
   margin-right: 4px;
 }
+.public-post .signature-suite {
+  font-weight: 600;
+}
+.public-directory {
+  overflow-wrap: anywhere;
+}
+.public-directory ul {
+  list-style: none;
+  padding: 0;
+}
+.public-directory li {
+  border-bottom: 1px solid var(--border);
+  padding: 18px 0;
+}
+.public-directory h3 {
+  margin: 0;
+}
+.public-directory p {
+  margin: 6px 0;
+}
+.public-directory details {
+  margin-top: 10px;
+  font-size: 14px;
+}
+.public-directory summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.public-directory code {
+  display: block;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  user-select: all;
+  white-space: pre-wrap;
+}
