@@ -324,14 +324,11 @@ impl Node {
                                             if post.is_some() { accounting.upload(bytes.len() as u64); }
                                         }
                                         Request::Blob {hash} => {
-                                            let path = tokio::task::spawn_blocking(move || {
-                                                let attachment=store.public_attachment(&hash)?.context("Attachment is not public")?;
-                                                ensure!(store.blobs().available(&attachment),"Media unavailable");
-                                                Ok::<_,anyhow::Error>((store.blobs().path(&hash)?, attachment.size))
-                                            }).await?;
+                                            let media = tokio::task::spawn_blocking(move || store.open_public_media(&hash)).await?;
                                             // An unavailable blob ends only this stream. Other
                                             // attachments may be present on the same replica.
-                                            if let Ok((path,size))=path && let Ok(mut file)=tokio::fs::File::open(path).await {
+                                            if let Ok((file, size)) = media {
+                                                let mut file = tokio::fs::File::from_std(file);
                                                 policy.reserve(size, &mut session_bytes)?;
                                                 timeout(Duration::from_secs(90), async {
                                                     use tokio::io::AsyncReadExt;
@@ -549,7 +546,7 @@ impl Node {
         file.flush().await?;
         drop(file);
         let store = self.store.clone();
-        tokio::task::spawn_blocking(move || store.blobs().commit(tmp, &attachment)).await??;
+        tokio::task::spawn_blocking(move || store.receive_public_media(tmp, &attachment)).await??;
         self.accounting.download(received);
         Ok::<(), anyhow::Error>(())
     }
@@ -587,7 +584,7 @@ impl Node {
             );
             let mut media_received = 0;
             for attachment in &post.metadata.attachments {
-                if !self.store.blobs().available(attachment)
+                if !self.store.public_media_available(attachment)?
                     && matches!(
                         timeout(
                             Duration::from_secs(90),

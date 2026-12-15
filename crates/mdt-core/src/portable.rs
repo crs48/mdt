@@ -245,10 +245,18 @@ impl Loaded {
 }
 
 pub fn verify_media(path: &Path, attachment: &Attachment) -> Result<()> {
-    stream_media(path, &mut std::io::sink(), attachment)
+    stream_media(path, &mut std::io::sink(), attachment).map(drop)
 }
 
-fn stream_media(path: &Path, output: &mut impl Write, attachment: &Attachment) -> Result<()> {
+/// Return the same file handle we verified, so replacing a path after the
+/// digest check cannot substitute different bytes for a transfer.
+pub(crate) fn open_verified(path: &Path, attachment: &Attachment) -> Result<File> {
+    let mut file = stream_media(path, &mut std::io::sink(), attachment)?;
+    file.rewind()?;
+    Ok(file)
+}
+
+fn stream_media(path: &Path, output: &mut impl Write, attachment: &Attachment) -> Result<File> {
     attachment.validate()?;
     let meta = path.symlink_metadata()?;
     ensure!(
@@ -272,7 +280,7 @@ fn stream_media(path: &Path, output: &mut impl Write, attachment: &Attachment) -
         length == attachment.size && hex::encode(hash.finalize()) == attachment.hash,
         "Media digest mismatch"
     );
-    Ok(())
+    Ok(reader.into_inner())
 }
 
 pub(crate) fn copy_verified(
@@ -304,7 +312,7 @@ pub(crate) fn retain_media(blobs: &BlobStore, path: &Path, attachment: &Attachme
         &mut File::open(path)?.take(attachment.size + 1),
         &mut temporary,
     )?;
-    blobs.commit(temporary, attachment)
+    blobs.persist(temporary, attachment)
 }
 
 impl Store {
@@ -327,13 +335,12 @@ impl Store {
             [&post.id],
             |row| row.get::<_, bool>(0),
         )?;
-        let missing_media = post
-            .metadata
-            .attachments
-            .iter()
-            .filter(|a| !self.blobs().available(a))
-            .map(|a| a.hash.clone())
-            .collect();
+        let mut missing_media = Vec::new();
+        for attachment in &post.metadata.attachments {
+            if !self.media_available_for(&post.id, attachment)? {
+                missing_media.push(attachment.hash.clone());
+            }
+        }
         Ok(ImportReport {
             post,
             availability: if public {
@@ -352,6 +359,10 @@ impl Store {
         let mut missing_media = Vec::new();
         let mut available = Vec::new();
         for a in &post.metadata.attachments {
+            if !crate::media::allowed_for(&*self.connection()?, id, a)? {
+                missing_media.push(a.hash.clone());
+                continue;
+            }
             let adjacent = self
                 .post_path(id)?
                 .parent()

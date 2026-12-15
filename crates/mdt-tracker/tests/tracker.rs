@@ -86,10 +86,7 @@ async fn signed_discovery_public_cache_and_media_work_over_http() {
         .cache_post(&PublicPost::create(store.identity(), post.clone()).unwrap())
         .await
         .unwrap();
-    client
-        .upload_media(&media, &store.blobs().path(&media.hash).unwrap())
-        .await
-        .unwrap();
+    client.upload_media(&store, &media).await.unwrap();
     assert_eq!(client.read_post(&post.id).await.unwrap(), post);
     let bytes = reqwest::get(format!("{origin}/v1/media/{}", media.hash))
         .await
@@ -289,10 +286,7 @@ async fn search_is_paginated_author_filtered_and_downloads_verified_media() {
         .cache_post(&PublicPost::create(store.identity(), wanted.clone()).unwrap())
         .await
         .unwrap();
-    client
-        .upload_media(&media, &store.blobs().path(&media.hash).unwrap())
-        .await
-        .unwrap();
+    client.upload_media(&store, &media).await.unwrap();
     let page = client
         .search(mdt_core::catalog::Query {
             text: "Lunar report".into(),
@@ -326,7 +320,12 @@ async fn search_is_paginated_author_filtered_and_downloads_verified_media() {
     let store = Store::open(reader.path()).unwrap();
     let downloaded = client.read_post(&wanted.id).await.unwrap();
     store.receive_public(&downloaded).unwrap();
-    client.download_media(store.blobs(), &media).await.unwrap();
+    assert!(store.public_attachment(&media.hash).unwrap().is_none());
+    store.blobs().import(&file).unwrap();
+    assert!(!store.public_media_available(&media).unwrap());
+    assert!(client.upload_media(&store, &media).await.is_err());
+    client.download_media(&store, &media).await.unwrap();
+    assert!(store.public_media_available(&media).unwrap());
     assert!(store.blobs().available(&media));
     task.abort();
 }
