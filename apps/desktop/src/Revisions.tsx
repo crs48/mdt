@@ -4,7 +4,7 @@ function settings(body: string): Choices {
   const { layout, cards } = readDisplay(body);
   return { layout, links: cards?.map((c) => c.url) ?? [] };
 }
-import { interactionMarker, questionContent } from "./questionMarker";
+import { questionContent } from "./questionMarker";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Textarea } from "./components/ui";
@@ -51,8 +51,7 @@ export function Revisions({
   const [selected, setSelected] = useState<Post>(post);
   const [options, configure] = useState(() => settings(post.body));
   const [body, setBody] = useState(strip(post.body));
-  const kind = (interactionMarker(post.body) ??
-    interactionMarker(selected.body))?.[1];
+  const kind = (post.metadata.interaction ?? selected.metadata.interaction)?.kind;
   const [merges, setMerges] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -230,7 +229,7 @@ export function Revisions({
                     <p className="small">
                       {kind === "answer"
                         ? "Open the question to edit your answer."
-                        : kind === "poll-report"
+                        : kind === "poll_report"
                           ? "Open the poll to share an updated report."
                           : "Answers belong to this exact question. Ask a new question to change it."}
                     </p>

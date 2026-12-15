@@ -11,6 +11,7 @@ impl Host {
         paths: Vec<PathBuf>,
         keep_media: bool,
         key: Option<String>,
+        interaction: Option<mdt_core::questions::Interaction>,
     ) -> Result<Value> {
         ensure!(
             paths.len() <= mdt_core::document::MAX_ATTACHMENTS
@@ -25,7 +26,7 @@ impl Host {
                 .collect::<Result<Vec<_>>>()
         })
         .await??;
-        self.revise_prepared(parents, body, attachments, keep_media, key)
+        self.revise_prepared(parents, body, attachments, keep_media, key, interaction)
             .await
     }
 
@@ -36,6 +37,7 @@ impl Host {
         additional: Vec<mdt_core::Attachment>,
         keep_media: bool,
         key: Option<String>,
+        interaction: Option<mdt_core::questions::Interaction>,
     ) -> Result<Value> {
         ensure!(
             (1..=8).contains(&parents.len())
@@ -46,22 +48,62 @@ impl Host {
         self.check_circle_post(&body, Some(&parents[0])).await?;
         let store = self.store.clone();
         tokio::task::spawn_blocking(move || {
-            use sha2::{Digest,Sha256};
+            use mdt_core::questions::Interaction;
+            use sha2::{Digest, Sha256};
+
             let mut media = std::collections::BTreeMap::new();
             if keep_media {
                 for id in &parents {
-                    for attachment in store.get(id)?.context("Parent post not found")?.metadata.attachments {
+                    let parent = store.get(id)?.context("Parent post not found")?;
+                    for attachment in parent.metadata.attachments {
                         media.entry(attachment.hash.clone()).or_insert(attachment);
                     }
                 }
             }
-            for attachment in additional { media.entry(attachment.hash.clone()).or_insert(attachment); }
+            for attachment in additional {
+                media.entry(attachment.hash.clone()).or_insert(attachment);
+            }
             let attachments: Vec<_> = media.into_values().collect();
-            let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&json!({"operation":"revise","parents":parents,"body":body,"attachments":attachments}))?));
-            let replayed = if let Some(key) = &key { store.published_request(key,&fingerprint)?.is_some() } else { false };
-            let post = store.revise(parents,body,attachments,key.as_deref().map(|key|(key,fingerprint.as_str())))?;
-            let public = mdt_core::catalog::Catalog::open(store.root())?.document(&post.id,false)?.is_some();
-            Ok(json!({"path":store.post_path(&post.id)?,"availability":if store.is_withdrawn(&post.id)? {"withdrawn_local"} else if public {"public_local"} else {"private_local"},"post":post,"replayed":replayed,"delivered":false,"crossposted":false,"deliveries":[],"unresolved_mentions":[]}))
+            let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&json!({
+                "operation": "revise", "parents": parents, "body": body,
+                "interaction": interaction, "attachments": attachments,
+            }))?));
+            let request = key.as_deref().map(|key| (key, fingerprint.as_str()));
+            let saved = request
+                .map(|(key, hash)| store.published_request(key, hash))
+                .transpose()?
+                .flatten();
+            let replayed = saved.is_some();
+            let post = if let Some(saved) = saved {
+                saved
+            } else {
+                let first = store.get(&parents[0])?.context("Parent post not found")?;
+                let original = store.get(first.root_id())?.context("Original post not found")?;
+                match (&original.metadata.interaction, &interaction) {
+                    (None, None) | (Some(Interaction::Question(_)), Some(Interaction::Question(_))) => {}
+                    (Some(Interaction::Answer(_)), Some(Interaction::Answer(answer))) => {
+                        let id = original.metadata.reply_to.as_deref().context("Missing question")?;
+                        ensure!(answer.matches(&store.question_prompt(id)?), "Invalid answer for this question");
+                    }
+                    _ => anyhow::bail!(
+                        "Keep the original interaction kind. Use mdt draft edit and mdt publish to edit a question or answer."
+                    ),
+                }
+                store.revise_interactive(parents, body, attachments, request, interaction)?
+            };
+            let public = mdt_core::catalog::Catalog::open(store.root())?.document(&post.id, false)?.is_some();
+            let availability = if store.is_withdrawn(&post.id)? {
+                "withdrawn_local"
+            } else if public {
+                "public_local"
+            } else {
+                "private_local"
+            };
+            Ok(json!({
+                "path": store.post_path(&post.id)?, "availability": availability, "post": post,
+                "replayed": replayed, "delivered": false, "crossposted": false,
+                "deliveries": [], "unresolved_mentions": [],
+            }))
         }).await?
     }
 
@@ -98,21 +140,25 @@ impl Host {
                     draft.attachments,
                     true,
                     Some(idempotency_key.unwrap_or(draft.request_id)),
+                    draft.interaction,
                 )
                 .await;
         }
         let mut result = self
-            .publish(PublishInput {
-                ai: vec![],
-                feedback: None,
-                circle_id: None,
-                body: draft.body,
-                reply_to: draft.reply_to,
-                attachments: draft.attachments,
-                idempotency_key: Some(idempotency_key.unwrap_or(draft.request_id)),
-                resolve_mentions,
-                destinations,
-            })
+            .publish_interactive(
+                PublishInput {
+                    ai: vec![],
+                    feedback: None,
+                    circle_id: None,
+                    body: draft.body,
+                    reply_to: draft.reply_to,
+                    attachments: draft.attachments,
+                    idempotency_key: Some(idempotency_key.unwrap_or(draft.request_id)),
+                    resolve_mentions,
+                    destinations,
+                },
+                draft.interaction,
+            )
             .await?;
         let id = result["post"]["id"].as_str().unwrap().to_owned();
         result["path"] = serde_json::to_value(self.store.post_path(&id)?)?;

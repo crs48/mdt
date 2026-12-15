@@ -557,27 +557,17 @@ impl Postgres {
             id: "~".into(),
         });
         let limit = query.limit.unwrap_or(20).clamp(1, 50);
-        let rows=self.pool().get()?.query("SELECT d.data FROM documents d WHERE (d.created,d.id)<($1,$2) AND ($3::text IS NULL OR d.author=$3) AND ($4='' OR d.body @@ phraseto_tsquery('simple',$4)) AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=d.id AND n.status='verified') AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id) AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=d.id AND n.status='verified') ORDER BY d.created DESC,d.id DESC LIMIT $5", &[&(cursor.created_at.min(i64::MAX as u64) as i64),&cursor.id,&query.author,&query.text.trim(),&((limit+1) as i64)])?;
-        let available = rows.len();
-        let mut posts = Vec::new();
-        let mut bytes = 0;
-        for row in rows {
-            let raw: String = row.get(0);
-            if posts.len() == limit || bytes + raw.len() > 512 * 1024 {
-                break;
-            }
-            bytes += raw.len();
-            posts.push(serde_json::from_str::<Document>(&raw)?);
-        }
-        let next = if posts.len() < available {
-            posts.last().map(|p| mdt_core::FeedCursor {
-                created_at: p.metadata.created_at,
-                id: p.id.clone(),
-            })
-        } else {
-            None
-        };
-        Ok(SearchPage { posts, next })
+        use postgres::{fallible_iterator::FallibleIterator, types::ToSql};
+        let mut db = self.pool().get()?;
+        let params: [&(dyn ToSql + Sync); 5] = [
+            &(cursor.created_at.min(i64::MAX as u64) as i64),
+            &cursor.id,
+            &query.author,
+            &query.text.trim(),
+            &((limit + 1) as i64),
+        ];
+        let rows = db.query_raw("SELECT d.data FROM documents d WHERE (d.created,d.id)<($1,$2) AND ($3::text IS NULL OR d.author=$3) AND ($4='' OR d.body @@ phraseto_tsquery('simple',$4)) AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=d.id AND n.status='verified') AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id) AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=d.id AND n.status='verified') ORDER BY d.created DESC,d.id DESC LIMIT $5", params)?;
+        SearchPage::from_rows(limit, rows.iterator().map(|row| Ok(row?.try_get(0)?)))
     }
 }
 pub struct RecoveryGuard {

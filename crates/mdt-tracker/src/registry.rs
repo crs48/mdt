@@ -73,7 +73,7 @@ impl Registry {
         // to a hybrid revision, even when rebuilding from unordered receipts.
         db.execute_batch(
             "CREATE TEMP VIEW posts AS SELECT id,data FROM main.documents
-            WHERE json_extract(data,'$.metadata.format') IN ('mdt.post.v4','mdt.withdrawal.v3');",
+            WHERE json_extract(data,'$.metadata.format') IN ('mdt.post.v5','mdt.withdrawal.v3');",
         )?;
         mdt_core::revisions::initialize(&db)?;
         // Classic withdrawal state is authoritative for old links and media.
@@ -518,7 +518,7 @@ impl Registry {
         Ok(())
     }
     /// An upgraded public viewer may still request an existing classic link.
-    /// Keep these bytes out of typed v4 documents, feeds, and witness proofs.
+    /// Keep these bytes out of typed v5 documents, feeds, and witness proofs.
     #[cfg(feature = "server")]
     pub(crate) fn public_value(&self, id: &str) -> Result<serde_json::Value> {
         let value: serde_json::Value = serde_json::from_str(&self.public_json(id, true)?)?;
@@ -533,6 +533,7 @@ impl Registry {
                         | "mdt.withdrawal.v1"
                         | "mdt.withdrawal.v2"
                         | "mdt.post.v4"
+                        | "mdt.post.v5"
                         | "mdt.withdrawal.v3"
                 )
             ),
@@ -574,44 +575,24 @@ impl Registry {
         };
         let sql = format!(
             "SELECT d.data FROM documents d WHERE (d.created,d.id)<(?1,?2) AND (?3 IS NULL OR d.author=?3) AND {predicate}
-            AND json_extract(d.data,'$.metadata.format')='mdt.post.v4'
+            AND json_extract(d.data,'$.metadata.format')='mdt.post.v5'
             AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=d.id AND n.status='verified')
             AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id)
             AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=d.id AND n.status='verified')
             ORDER BY d.created DESC,d.id DESC LIMIT ?5"
         );
-        let rows = db
-            .prepare(&sql)?
-            .query_map(
-                params![
-                    cursor.created_at.min(i64::MAX as u64) as i64,
-                    cursor.id,
-                    query.author,
-                    phrase,
-                    (limit + 1) as i64
-                ],
-                |r| r.get::<_, String>(0),
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let available = rows.len();
-        let mut posts = Vec::new();
-        let mut bytes = 0;
-        for raw in rows {
-            if posts.len() == limit || bytes + raw.len() > 512 * 1024 {
-                break;
-            }
-            bytes += raw.len();
-            posts.push(serde_json::from_str::<mdt_core::Document>(&raw)?);
-        }
-        let next = if posts.len() < available {
-            posts.last().map(|p| mdt_core::FeedCursor {
-                created_at: p.metadata.created_at,
-                id: p.id.clone(),
-            })
-        } else {
-            None
-        };
-        Ok(crate::protocol::SearchPage { posts, next })
+        let mut statement = db.prepare(&sql)?;
+        let rows = statement.query_map(
+            params![
+                cursor.created_at.min(i64::MAX as u64) as i64,
+                cursor.id,
+                query.author,
+                phrase,
+                (limit + 1) as i64
+            ],
+            |r| r.get::<_, String>(0),
+        )?;
+        crate::protocol::SearchPage::from_rows(limit, rows.map(|row| row.map_err(Into::into)))
     }
     pub fn media(&self, hash: &str) -> Result<mdt_core::Attachment> {
         ensure!(valid_id(hash), "Invalid media hash");

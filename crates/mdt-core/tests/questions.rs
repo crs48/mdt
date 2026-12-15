@@ -1,22 +1,67 @@
-use mdt_core::Store;
+use mdt_core::{
+    Document, Identity, Store,
+    questions::{Interaction, OptionLabel, Prompt, QuestionPage, Selection},
+};
+use serde_json::{Value, json};
 use tempfile::tempdir;
+
+const POLL: &str = "Interests?\n\n- Art\n- Books";
+const TEXT: &str = "How was your day?";
+const VOTE: &str = "Art";
+const WRITTEN: &str = "Very nice.";
+
+fn poll(mode: &str) -> Interaction {
+    Interaction::Question(Prompt {
+        prompt: (if mode == "text" { TEXT } else { "Interests?" }).into(),
+        scope: "independent".into(),
+        reuse_of: None,
+        v: 1,
+        mode: mode.into(),
+        options: if mode == "text" {
+            Vec::new()
+        } else {
+            [("a", "Art"), ("b", "Books")]
+                .into_iter()
+                .map(|(id, label)| OptionLabel {
+                    id: id.into(),
+                    label: label.into(),
+                })
+                .collect()
+        },
+    })
+}
+fn vote(ids: &[&str]) -> Interaction {
+    Interaction::Answer(Selection {
+        v: 1,
+        profile: true,
+        choice_ids: Some(ids.iter().map(|id| (*id).to_owned()).collect()),
+    })
+}
+fn written_answer() -> Interaction {
+    Interaction::Answer(Selection {
+        v: 1,
+        profile: false,
+        choice_ids: None,
+    })
+}
+
 #[test]
 fn exact_questions_and_one_public_answer_per_key() {
     let a = tempdir().unwrap();
     let b = tempdir().unwrap();
     let alice = Store::open(a.path()).unwrap();
     let bob = Store::open(b.path()).unwrap();
-    let prompt = "<!--mdt-question:{\"v\":1,\"mode\":\"single\",\"options\":[{\"id\":\"a\",\"label\":\"A\"},{\"id\":\"b\",\"label\":\"B\"}]}-->\n\nPick one";
-    let answer = "<!--mdt-answer:{\"v\":1,\"profile\":true,\"choice_ids\":[\"a\"]}-->\n\nA";
     let q = alice
-        .publish_question_post(prompt.into(), None, "question")
+        .publish_question_post(POLL.into(), None, poll("single"), "question")
         .unwrap();
-    let publish = |key| alice.publish_question_post(answer.into(), Some(q.id.clone()), key);
+    let publish =
+        |key| alice.publish_question_post(VOTE.into(), Some(q.id.clone()), vote(&["a"]), key);
     let own = publish("answer").unwrap();
     assert_eq!(own.id, publish("answer").unwrap().id);
     assert!(publish("duplicate").is_err());
     alice.withdraw(&own.id, String::new()).unwrap();
-    let reply = || bob.publish(answer.into(), Some(q.id.clone())).unwrap();
+    // Simulate delivery from disconnected replicas with the same signing key.
+    let reply = || receive(&bob, bob.identity(), VOTE, vote(&["a"]), Some(&q));
     let first = reply();
     assert!(bob.questions().unwrap().is_empty());
     bob.receive_public(&q).unwrap();
@@ -42,11 +87,12 @@ fn exact_questions_and_one_public_answer_per_key() {
     alice.receive_public(&duplicate).unwrap();
     alice.receive_public(&first).unwrap();
     let revised = alice
-        .revise(
+        .revise_interactive(
             vec![q.id.clone()],
-            prompt.replace("Pick one", "Choose"),
+            POLL.replace("Interests?", "Choose one"),
             vec![],
             None,
+            Some(poll("single")),
         )
         .unwrap();
     alice.rebuild_index().unwrap();
@@ -59,14 +105,32 @@ fn exact_questions_and_one_public_answer_per_key() {
             .any(|v| v.post.id == revised.id && v.answers.is_empty())
     );
     let fork1 = bob
-        .revise(vec![first.id.clone()], answer.into(), vec![], None)
+        .revise_interactive(
+            vec![first.id.clone()],
+            VOTE.into(),
+            vec![],
+            None,
+            Some(vote(&["a"])),
+        )
         .unwrap();
     let fork2 = bob
-        .revise(vec![first.id], answer.into(), vec![], None)
+        .revise_interactive(
+            vec![first.id],
+            VOTE.into(),
+            vec![],
+            None,
+            Some(vote(&["a"])),
+        )
         .unwrap();
     assert_eq!(count(&bob), 0);
-    bob.revise(vec![fork1.id, fork2.id], answer.into(), vec![], None)
-        .unwrap();
+    bob.revise_interactive(
+        vec![fork1.id, fork2.id],
+        VOTE.into(),
+        vec![],
+        None,
+        Some(vote(&["a"])),
+    )
+    .unwrap();
     assert_eq!(count(&bob), 1);
     alice.withdraw(&q.id, String::new()).unwrap();
     assert!(alice.questions().unwrap().is_empty());
@@ -76,44 +140,44 @@ fn exact_questions_and_one_public_answer_per_key() {
 fn multiple_choice_checks_membership_and_keeps_one_ballot() {
     let dir = tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
-    let question=store.publish_question_post(
-        r#"<!--mdt-question:{"v":1,"mode":"multiple","options":[{"id":"a","label":"Art"},{"id":"b","label":"Books"}]}-->
-
-Interests?"#.into(),None,"ask").unwrap();
-    let vote = |ids: &str| {
+    let question = store
+        .publish_question_post(POLL.into(), None, poll("multiple"), "ask")
+        .unwrap();
+    let submit = |ids: &[&str]| {
         store.publish_question_post(
-            format!(
-                r#"<!--mdt-answer:{{"v":1,"choice_ids":{ids},"profile":false}}-->
-
-My interests"#
-            ),
+            "My interests".into(),
             Some(question.id.clone()),
+            vote(ids),
             "vote",
         )
     };
-    for invalid in ["[]", r#"["a","a"]"#, r#"["missing"]"#] {
-        assert!(vote(invalid).is_err());
+    for invalid in [vec![], vec!["a", "a"], vec!["missing"]] {
+        assert!(submit(&invalid).is_err());
     }
-    let post = vote(r#"["a","b"]"#).unwrap();
+    let post = submit(&["a", "b"]).unwrap();
+    assert_eq!(submit(&["a", "b"]).unwrap().id, post.id);
+    assert!(submit(&["b"]).is_err(), "idempotency binds metadata too");
     let results = store.questions().unwrap();
     assert_eq!(results[0].answers.len(), 1);
     assert_eq!(results[0].answers[0].post.id, post.id);
     assert!(results[0].answers[0].selection.is_some());
 }
 
-use mdt_core::{Document, Identity, questions::QuestionPage};
-use serde_json::{Value, json};
-
-const POLL: &str = r#"<!--mdt-question:{"v":1,"mode":"multiple","options":[{"id":"a","label":"Art"},{"id":"b","label":"Books"}]}-->
-
-Interests?"#;
-const TEXT: &str = "<!--mdt-question:{\"v\":1,\"mode\":\"text\"}-->\n\nHow was your day?";
-const VOTE: &str = "<!--mdt-answer:{\"v\":1,\"profile\":true,\"choice_ids\":[\"a\"]}-->\n\nArt";
-const WRITTEN: &str = "<!--mdt-answer:{\"v\":1,\"profile\":false}-->\n\nVery nice.";
-
-fn receive(store: &Store, who: &Identity, body: &str, parent: Option<&Document>) -> Document {
-    let doc =
-        Document::create(who, "Peer", body.into(), parent.map(|p| p.id.clone()), None).unwrap();
+fn receive(
+    store: &Store,
+    who: &Identity,
+    body: &str,
+    interaction: Interaction,
+    parent: Option<&Document>,
+) -> Document {
+    let doc = Document::create_interactive(
+        who,
+        "Peer",
+        body.into(),
+        parent.map(|p| p.id.clone()),
+        interaction,
+    )
+    .unwrap();
     store.receive_public(&doc).unwrap();
     doc
 }
@@ -132,11 +196,16 @@ fn public_threaded_prompts_badges_and_paginated_details() {
         .unwrap();
     assert!(
         store
-            .publish_question_post(POLL.into(), Some("a".repeat(64)), "missing")
+            .publish_question_post(
+                POLL.into(),
+                Some("a".repeat(64)),
+                poll("multiple"),
+                "missing"
+            )
             .is_err()
     );
     let question = store
-        .publish_question_post(POLL.into(), Some(parent.id.clone()), "q")
+        .publish_question_post(POLL.into(), Some(parent.id.clone()), poll("multiple"), "q")
         .unwrap();
     assert_eq!(
         question.metadata.reply_to.as_deref(),
@@ -151,10 +220,22 @@ fn public_threaded_prompts_badges_and_paginated_details() {
     assert_eq!(badges[&question.id].title, "Interests?");
     assert!(!badges[&question.id].answered);
     let me = store
-        .publish_question_post(VOTE.into(), Some(question.id.clone()), "vote")
+        .publish_question_post(VOTE.into(), Some(question.id.clone()), vote(&["a"]), "vote")
         .unwrap();
-    let a = receive(&store, &Identity::generate(), VOTE, Some(&question));
-    let b = receive(&store, &Identity::generate(), VOTE, Some(&question));
+    let a = receive(
+        &store,
+        &Identity::generate(),
+        VOTE,
+        vote(&["a"]),
+        Some(&question),
+    );
+    let b = receive(
+        &store,
+        &Identity::generate(),
+        VOTE,
+        vote(&["a"]),
+        Some(&question),
+    );
     let badges = store.question_badges(&ids).unwrap();
     assert!(badges[&question.id].answered);
     assert_eq!(badges[&question.id].total, 3);
@@ -192,7 +273,7 @@ fn public_threaded_prompts_badges_and_paginated_details() {
     assert!(store.question_badges(&ids).unwrap().is_empty());
     assert!(
         store
-            .publish_question_post(TEXT.into(), Some(question.id), "gone")
+            .publish_question_post(TEXT.into(), Some(question.id), poll("text"), "gone")
             .is_err()
     );
 }
@@ -202,28 +283,26 @@ fn profiles_and_comparisons_page_across_the_complete_answer_sets() {
     let dir = tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
     let peer = Identity::generate();
-    let asked = |body| receive(&store, &peer, body, None);
-    let same = asked(POLL);
-    let different = asked(POLL);
-    let mine = asked(POLL);
-    let theirs = asked(POLL);
-    let written = asked(TEXT);
-    let _neither = asked(TEXT);
-    let both = VOTE.replace("[\"a\"]", "[\"a\",\"b\"]");
-    let reversed = VOTE.replace("[\"a\"]", "[\"b\",\"a\"]");
-    let my_vote = |q: &Document, v: &str| {
+    let asked = || receive(&store, &peer, POLL, poll("multiple"), None);
+    let same = asked();
+    let different = asked();
+    let mine = asked();
+    let theirs = asked();
+    let written = receive(&store, &peer, TEXT, poll("text"), None);
+    let _neither = receive(&store, &peer, TEXT, poll("text"), None);
+    let my_vote = |q: &Document, body: &str, interaction| {
         store
-            .publish_question_post(v.into(), Some(q.id.clone()), &q.id)
+            .publish_question_post(body.into(), Some(q.id.clone()), interaction, &q.id)
             .unwrap()
     };
-    my_vote(&same, &both);
-    my_vote(&different, &both);
-    my_vote(&mine, VOTE);
-    my_vote(&written, WRITTEN);
-    receive(&store, &peer, &reversed, Some(&same));
-    receive(&store, &peer, VOTE, Some(&different));
-    receive(&store, &peer, VOTE, Some(&theirs));
-    receive(&store, &peer, WRITTEN, Some(&written));
+    my_vote(&same, "Both", vote(&["a", "b"]));
+    my_vote(&different, "Both", vote(&["a", "b"]));
+    my_vote(&mine, VOTE, vote(&["a"]));
+    my_vote(&written, WRITTEN, written_answer());
+    receive(&store, &peer, "Both", vote(&["b", "a"]), Some(&same));
+    receive(&store, &peer, VOTE, vote(&["a"]), Some(&different));
+    receive(&store, &peer, VOTE, vote(&["a"]), Some(&theirs));
+    receive(&store, &peer, WRITTEN, written_answer(), Some(&written));
     let profile = |scope| page(&store, json!({"scope":scope,"person":peer.public_key()}));
     assert_eq!(profile("asked").total, 6);
     assert_eq!(profile("answered").total, 4);
@@ -272,25 +351,26 @@ fn out_of_order_revisions_recompute_only_public_heads_and_survive_rebuilds() {
     let author = Store::open(dir.path()).unwrap();
     let follower = Store::open(other.path()).unwrap();
     let question = author
-        .publish_question_post(POLL.into(), None, "q")
+        .publish_question_post(POLL.into(), None, poll("multiple"), "q")
         .unwrap();
     let answer = author
-        .publish_question_post(VOTE.into(), Some(question.id.clone()), "a")
+        .publish_question_post(VOTE.into(), Some(question.id.clone()), vote(&["a"]), "a")
         .unwrap();
     let malformed = author
         .revise(
             vec![answer.id.clone()],
-            "removed marker".into(),
+            "removed interaction".into(),
             vec![],
             None,
         )
         .unwrap();
     let fixed = author
-        .revise(
+        .revise_interactive(
             vec![malformed.id.clone()],
-            VOTE.replace("[\"a\"]", "[\"b\"]"),
+            "Books".into(),
             vec![],
             None,
+            Some(vote(&["b"])),
         )
         .unwrap();
     let totals = || follower.question_totals(&question.id).unwrap();
@@ -305,13 +385,25 @@ fn out_of_order_revisions_recompute_only_public_heads_and_survive_rebuilds() {
     assert_eq!(resolved.counts["b"], 1);
     assert_eq!(resolved.counts["a"], 0);
     let fork = author
-        .revise(vec![answer.id.clone()], VOTE.into(), vec![], None)
+        .revise_interactive(
+            vec![answer.id.clone()],
+            VOTE.into(),
+            vec![],
+            None,
+            Some(vote(&["a"])),
+        )
         .unwrap();
     follower.receive_public(&fork).unwrap();
     assert_eq!((totals().total, totals().unresolved), (0, 1));
     assert_eq!(totals().counts["b"], 0);
     let merge = author
-        .revise(vec![fixed.id, fork.id], VOTE.into(), vec![], None)
+        .revise_interactive(
+            vec![fixed.id, fork.id],
+            VOTE.into(),
+            vec![],
+            None,
+            Some(vote(&["a"])),
+        )
         .unwrap();
     follower.receive_public(&merge).unwrap();
     assert_eq!((totals().total, totals().unresolved), (1, 0));
@@ -335,10 +427,10 @@ fn incremental_prompt_visibility_and_upgrade_from_earlier_projection() {
     let dir = tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
     let q = store
-        .publish_question_post(POLL.into(), None, "poll")
+        .publish_question_post(POLL.into(), None, poll("multiple"), "poll")
         .unwrap();
     store
-        .publish_question_post(VOTE.into(), Some(q.id.clone()), "vote")
+        .publish_question_post(VOTE.into(), Some(q.id.clone()), vote(&["a"]), "vote")
         .unwrap();
     assert_eq!(page(&store, json!({})).items[0].totals.total, 1);
     store
@@ -346,7 +438,13 @@ fn incremental_prompt_visibility_and_upgrade_from_earlier_projection() {
         .unwrap();
     assert_eq!(page(&store, json!({})).items[0].post.id, q.id);
     let newer = store
-        .revise(vec![q.id.clone()], TEXT.into(), vec![], None)
+        .revise_interactive(
+            vec![q.id.clone()],
+            TEXT.into(),
+            vec![],
+            None,
+            Some(poll("text")),
+        )
         .unwrap();
     let latest = page(&store, json!({"scope":"asked"}));
     assert_eq!(latest.total, 1);
@@ -373,11 +471,17 @@ fn large_answer_pages_advance_with_bounded_bodies_and_full_tallies() {
     let dir = tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
     let q = store
-        .publish_question_post(TEXT.into(), None, "ask")
+        .publish_question_post(TEXT.into(), None, poll("text"), "ask")
         .unwrap();
     let answer = format!("{}{}", WRITTEN, "x".repeat(240 * 1024));
     for _ in 0..18 {
-        receive(&store, &Identity::generate(), &answer, Some(&q));
+        receive(
+            &store,
+            &Identity::generate(),
+            &answer,
+            written_answer(),
+            Some(&q),
+        );
     }
     let detail = |after: Option<String>| {
         page(
@@ -399,4 +503,117 @@ fn large_answer_pages_advance_with_bounded_bodies_and_full_tallies() {
         .map(|a| &a.post.id)
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(unique.len(), 18);
+}
+
+#[test]
+fn typed_toml_is_the_only_source_of_voting_semantics() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let store = Store::open(dir.path())?;
+    let q = store.publish_question_post(POLL.into(), None, poll("single"), "question")?;
+    assert!(q.header.contains("[metadata.interaction]"));
+    assert!(q.header.contains("[[metadata.interaction.options]]"));
+    assert_eq!(q.body, POLL);
+    let mut altered = q.clone();
+    altered.metadata.interaction = Some(poll("multiple"));
+    assert!(altered.verify().is_err());
+    let mut tampered = q.to_markdown()?;
+    tampered = tampered.replace("single", "multiple");
+    assert!(Document::from_markdown(&tampered).is_err());
+
+    // An old marker pasted into a thread is just prose. It may not take a slot.
+    let old = r#"<!--mdt-answer:{"v":1,"profile":true,"choice_ids":["a"]}-->
+
+Art"#;
+    store.publish(old.into(), Some(q.id.clone()))?;
+    store.publish(
+        "<!--mdt-question:{\"v\":1,\"mode\":\"text\"}-->\n\nA plain comment".into(),
+        None,
+    )?;
+    assert_eq!(store.questions()?.len(), 1);
+    assert_eq!(store.question_totals(&q.id)?.total, 0);
+    assert!(
+        store
+            .publish_question_post(
+                "Art and books".into(),
+                Some(q.id.clone()),
+                vote(&["a", "b"]),
+                "both"
+            )
+            .is_err()
+    );
+    assert!(
+        store
+            .publish_question_post(
+                "Words".into(),
+                Some(q.id.clone()),
+                written_answer(),
+                "words"
+            )
+            .is_err()
+    );
+    let answer = store.publish_question_post(
+        "I prefer the gallery.".into(),
+        Some(q.id.clone()),
+        vote(&["a"]),
+        "answer",
+    )?;
+    assert!(answer.header.contains("[metadata.interaction]"));
+    assert!(answer.body.starts_with("I prefer"));
+    assert_eq!(store.question_totals(&q.id)?.counts["a"], 1);
+    // A structurally valid ballot from an unrelated question is not eligible.
+    receive(
+        &store,
+        &Identity::generate(),
+        "Other",
+        vote(&["missing"]),
+        Some(&q),
+    );
+    assert_eq!(store.question_totals(&q.id)?.total, 1);
+    Ok(())
+}
+
+#[test]
+fn typed_fields_are_strict_before_a_question_is_available() {
+    let id = "a".repeat(64);
+    for bad in [
+        "",
+        "a-b",
+        "1a",
+        "_",
+        "constructor",
+        "B",
+        "abcdefghijklmnopqrstuvwxyz1234567",
+    ] {
+        assert!(vote(&[bad]).validate("x", Some(&id)).is_err(), "{bad}");
+    }
+    assert!(vote(&["a", "a"]).validate("x", Some(&id)).is_err());
+    assert!(vote(&["a"]).validate("x", None).is_err());
+    assert!(poll("text").validate("  ", None).is_err());
+    assert!(poll("unsupported").validate("Q", None).is_err());
+    let Interaction::Question(mut data) = poll("single") else {
+        unreachable!()
+    };
+    for bad in ["", " ", "control\n", &"é".repeat(61)] {
+        data.options[0].label = bad.into();
+        assert!(
+            Interaction::Question(data.clone())
+                .validate("Q", None)
+                .is_err()
+        );
+    }
+    for raw in [
+        json!({"kind":"question","mode":"text","v":1,"future":true}),
+        json!({"kind":"answer","profile":true,"v":1,"future":true}),
+        json!({"kind":"poll_report","scope":"public_local","v":1,"respondents":1,"counts":{"a":1,"b":0},"unresolved":0,"future":true}),
+        json!({"kind":"future","v":1}),
+    ] {
+        assert!(serde_json::from_value::<Interaction>(raw).is_err());
+    }
+    let plain = serde_json::to_value(written_answer()).unwrap();
+    assert!(plain.get("choice_ids").is_none());
+    let text: Interaction = serde_json::from_value(
+        json!({"kind":"question","v":1,"mode":"text","prompt":"Why?","scope":"shared"}),
+    )
+    .unwrap();
+    assert_eq!(serde_json::to_value(text).unwrap()["options"], json!([]));
 }

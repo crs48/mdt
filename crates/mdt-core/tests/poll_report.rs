@@ -1,13 +1,35 @@
-use mdt_core::{Document, Store};
+use mdt_core::{
+    Document, Store,
+    questions::{Interaction, OptionLabel, Prompt, Selection},
+};
 use tempfile::tempdir;
 
-const QUESTION: &str = r#"<!--mdt-question:{"v":1,"mode":"single","options":[{"id":"a","label":"Art"},{"id":"b","label":"Books"}]}-->
+const QUESTION: &str = "Pick one\n\n- Art\n- Books";
+const ANSWER: &str = "This explanation should stay out of the report.";
 
-Pick one"#;
-
-const ANSWER: &str = r#"<!--mdt-answer:{"v":1,"profile":false,"choice_ids":["a"]}-->
-
-This explanation should stay out of the report."#;
+fn poll(mode: &str) -> Interaction {
+    Interaction::Question(Prompt {
+        prompt: "Pick one".into(),
+        scope: "independent".into(),
+        reuse_of: None,
+        v: 1,
+        mode: mode.into(),
+        options: [("a", "Art"), ("b", "Books")]
+            .into_iter()
+            .map(|(id, label)| OptionLabel {
+                id: id.into(),
+                label: label.into(),
+            })
+            .collect(),
+    })
+}
+fn ballot(ids: &[&str]) -> Interaction {
+    Interaction::Answer(Selection {
+        v: 1,
+        profile: false,
+        choice_ids: Some(ids.iter().map(|id| (*id).to_owned()).collect()),
+    })
+}
 
 #[test]
 fn a_file_needs_only_the_question_and_a_trusted_key() {
@@ -16,11 +38,11 @@ fn a_file_needs_only_the_question_and_a_trusted_key() {
     let bob = Store::open(&root.path().join("bob")).unwrap();
     let reader = Store::open(&root.path().join("reader")).unwrap();
     let q = alice
-        .publish_question_post(QUESTION.into(), None, "q")
+        .publish_question_post(QUESTION.into(), None, poll("single"), "q")
         .unwrap();
     bob.receive_public(&q).unwrap();
     let vote = bob
-        .publish_question_post(ANSWER.into(), Some(q.id.clone()), "answer")
+        .publish_question_post(ANSWER.into(), Some(q.id.clone()), ballot(&["a"]), "answer")
         .unwrap();
     alice.receive_public(&vote).unwrap();
 
@@ -49,7 +71,7 @@ fn a_file_needs_only_the_question_and_a_trusted_key() {
     assert_eq!(reader.question_totals(&q.id).unwrap().total, 0);
 
     let other = reader
-        .publish_question_post(QUESTION.into(), None, "other")
+        .publish_question_post(QUESTION.into(), None, poll("single"), "other")
         .unwrap();
     assert!(reader.verify_poll_report(&other.id, signer, &file).is_err());
     assert!(
@@ -72,12 +94,12 @@ fn published_snapshots_are_replayable_separate_replies_and_honor_withdrawals() {
     let alice = Store::open(&root.path().join("alice")).unwrap();
     let peer = Store::open(&root.path().join("peer")).unwrap();
     let q = alice
-        .publish_question_post(QUESTION.into(), None, "q")
+        .publish_question_post(QUESTION.into(), None, poll("single"), "q")
         .unwrap();
     peer.receive_public(&q).unwrap();
     let signer = peer.identity().public_key();
     let original = peer.publish_poll_report(&q.id, "first").unwrap();
-    peer.publish_question_post(ANSWER.into(), Some(q.id.clone()), "answer")
+    peer.publish_question_post(ANSWER.into(), Some(q.id.clone()), ballot(&["a"]), "answer")
         .unwrap();
     assert_eq!(
         peer.publish_poll_report(&q.id, "first").unwrap().id,
@@ -122,30 +144,60 @@ fn even_valid_signatures_require_consistent_data_and_readable_text() {
     let root = tempdir().unwrap();
     let peer = Store::open(root.path()).unwrap();
     let q = peer
-        .publish_question_post(QUESTION.into(), None, "q")
+        .publish_question_post(QUESTION.into(), None, poll("single"), "q")
         .unwrap();
-    peer.publish_question_post(ANSWER.into(), Some(q.id.clone()), "answer")
+    peer.publish_question_post(ANSWER.into(), Some(q.id.clone()), ballot(&["a"]), "answer")
         .unwrap();
     let doc = Document::from_markdown(&peer.sign_poll_report(&q.id).unwrap()).unwrap();
-    for (from, to) in [
-        ("public_local", "global"),
-        (r#""a":1"#, r#""z":1"#),
-        (r#""a":1"#, r#""a":1,"a":1"#),
-        (r#""a":1"#, r#""a":2"#),
-        (r#""b":0"#, r#""b":1"#),
-        ("  Art", "  Tea"),
+    let Some(Interaction::PollReport(snapshot)) = doc.metadata.interaction.clone() else {
+        panic!("missing poll report");
+    };
+    assert!(doc.header.contains("[metadata.interaction.counts]"));
+    assert!(doc.body.starts_with("## Poll results"));
+    let sign = |claim, body| {
+        Document::create_interactive(
+            peer.identity(),
+            "Peer",
+            body,
+            Some(q.id.clone()),
+            Interaction::PollReport(claim),
+        )
+    };
+    // Structurally invalid claims fail even without a copy of the poll.
+    let mut invalid = snapshot.clone();
+    invalid.scope = "global".into();
+    assert!(sign(invalid, doc.body.clone()).is_err());
+    let mut excessive = snapshot.clone();
+    excessive.counts.insert("a".into(), 2);
+    assert!(sign(excessive, doc.body.clone()).is_err());
+    let mut too_few = snapshot.clone();
+    too_few.counts.insert("a".into(), 0);
+    assert!(sign(too_few, doc.body.clone()).is_err());
+    // A differently keyed count map, a multiple-selection claim for a
+    // single-choice poll, and a misleading body can all be signed. Only
+    // the exact prompt supplies the remaining context for verification.
+    let mut wrong = snapshot.clone();
+    wrong.counts.remove("a");
+    wrong.counts.insert("z".into(), 1);
+    let mut multiple = snapshot.clone();
+    multiple.counts.insert("b".into(), 1);
+    for (claim, body) in [
+        (wrong, doc.body.clone()),
+        (multiple, doc.body.clone()),
+        (snapshot, doc.body.replace("  Art", "  Tea")),
     ] {
-        let body = doc.body.replace(from, to);
-        assert_ne!(body, doc.body);
-        let file = Document::create(peer.identity(), "Peer", body, Some(q.id.clone()), None)
-            .unwrap()
-            .to_markdown()
-            .unwrap();
+        let file = sign(claim, body).unwrap().to_markdown().unwrap();
         assert!(
             peer.verify_poll_report(&q.id, &q.metadata.author, &file)
                 .is_err()
         );
     }
+    let comment =
+        Document::create(peer.identity(), "Peer", doc.body, Some(q.id.clone()), None).unwrap();
+    assert!(
+        peer.verify_poll_report(&q.id, &q.metadata.author, &comment.to_markdown().unwrap())
+            .is_err()
+    );
 }
 
 #[test]
@@ -153,11 +205,15 @@ fn multiple_choices_count_respondents_once_and_free_text_is_never_exported() {
     let root = tempdir().unwrap();
     let peer = Store::open(root.path()).unwrap();
     let q = peer
-        .publish_question_post(QUESTION.replace("single", "multiple"), None, "q")
+        .publish_question_post(QUESTION.into(), None, poll("multiple"), "q")
         .unwrap();
-    let answer = ANSWER.replace(r#"["a"]"#, r#"["a","b"]"#);
-    peer.publish_question_post(answer, Some(q.id.clone()), "answer")
-        .unwrap();
+    peer.publish_question_post(
+        ANSWER.into(),
+        Some(q.id.clone()),
+        ballot(&["a", "b"]),
+        "answer",
+    )
+    .unwrap();
     let file = peer.sign_poll_report(&q.id).unwrap();
     let report = peer
         .verify_poll_report(&q.id, &q.metadata.author, &file)
@@ -166,8 +222,16 @@ fn multiple_choices_count_respondents_once_and_free_text_is_never_exported() {
     assert_eq!(report.counts["a"] + report.counts["b"], 2);
     let text = peer
         .publish_question_post(
-            "<!--mdt-question:{\"v\":1,\"mode\":\"text\"}-->\n\nWhy?".into(),
+            "Why?".into(),
             None,
+            Interaction::Question(Prompt {
+                prompt: "Why?".into(),
+                scope: "independent".into(),
+                reuse_of: None,
+                v: 1,
+                mode: "text".into(),
+                options: vec![],
+            }),
             "text",
         )
         .unwrap();
@@ -179,10 +243,21 @@ fn conflicting_answers_are_excluded_and_snapshots_do_not_change_after_resolution
     let root = tempdir().unwrap();
     let peer = Store::open(root.path()).unwrap();
     let q = peer
-        .publish_question_post(QUESTION.into(), None, "q")
+        .publish_question_post(QUESTION.into(), None, poll("single"), "q")
         .unwrap();
     // Simulate two disconnected devices publishing with the same signing key.
-    let reply = || peer.publish(ANSWER.into(), Some(q.id.clone())).unwrap();
+    let reply = || {
+        let doc = Document::create_interactive(
+            peer.identity(),
+            "Peer",
+            ANSWER.into(),
+            Some(q.id.clone()),
+            ballot(&["a"]),
+        )
+        .unwrap();
+        peer.receive_public(&doc).unwrap();
+        doc
+    };
     reply();
     let duplicate = reply();
     let snapshot = peer.sign_poll_report(&q.id).unwrap();
@@ -222,5 +297,24 @@ fn documented_portable_files_round_trip_with_and_without_the_underlying_ballots(
     assert_eq!(checked.total, claim.respondents);
     assert_eq!(checked.counts, claim.counts);
     assert_eq!(reader.question_page(Default::default())?.total, 1);
+    let copy = Document::from_markdown(include_str!("../../../docs/examples/questions/reuse.mdt"))?;
+    let independent = Document::from_markdown(include_str!(
+        "../../../docs/examples/questions/independent.mdt"
+    ))?;
+    assert_eq!(copy.metadata.reply_to.as_ref(), Some(&plain.id));
+    reader.receive_public(&copy)?;
+    reader.receive_public(&independent)?;
+    assert_eq!(reader.question_page(Default::default())?.total, 2);
+    assert_eq!(reader.question_totals(&copy.id)?, checked);
+    assert_eq!(reader.question_totals(&independent.id)?.total, 0);
+    let grouped = include_str!("../../../docs/examples/questions/shared-report.mdt");
+    let claim = reader.verify_poll_report(&copy.id, &poll.metadata.author, grouped)?;
+    assert_eq!(claim.question_ids.len(), 2);
+    assert_eq!(claim.counts, checked.counts);
+    assert!(
+        reader
+            .verify_poll_report(&independent.id, &poll.metadata.author, grouped)
+            .is_err()
+    );
     Ok(())
 }

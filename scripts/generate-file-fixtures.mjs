@@ -33,7 +33,7 @@ function tree(ids, index, witness) {
   );
 }
 
-function seal(
+export function sealFixture({
   seed,
   name,
   body,
@@ -42,8 +42,9 @@ function seal(
   nonce = "11".repeat(16),
   count = 1,
   index = 0,
-  annotations = {},
-) {
+  fields = {},
+  transformHeader = (value) => value,
+}) {
   const privateKey = createPrivateKey({
     key: Buffer.concat([
       Buffer.from("302e020100300506032b657004220420", "hex"),
@@ -58,7 +59,7 @@ function seal(
   const pq = ml_dsa44.keygen(Buffer.alloc(32, seed + 64));
   const author = hash("MDT author v1\0", suite, ed, hash(pq.publicKey));
   const metadata = {
-    format: "mdt.post.v4",
+    format: "mdt.post.v5",
     author: author.toString("hex"),
     name,
     created_at: 1795900000,
@@ -66,11 +67,12 @@ function seal(
     reply_to,
     source: null,
     attachments,
-    ...annotations,
+    ...fields,
   };
-  const header =
+  const header = transformHeader(
     "# This comment is signed and must remain byte-for-byte intact.\n" +
-    stringify({ metadata });
+      stringify({ metadata }),
+  );
   const bodyBytes = `+++\n${header}+++\n${body}`;
   const ids = Array.from({ length: count }, (_, i) =>
     hash(i === index ? bodyBytes : bodyBytes + `Sibling ${i}\n`),
@@ -106,100 +108,116 @@ function seal(
     raw,
   };
 }
-const mediaHash =
-  "eaa4a94ea300e0d2c775968cbe42f0b5b51ceafdeb73d64e9efddf6d4e880865";
-const media = readFileSync(
-  filePath(`examples/portable-post/media/${mediaHash}`),
-);
-if (hash(media).toString("hex") !== mediaHash)
-  throw new Error("Example media changed");
-const body = `# A post you can keep\n\nThis post keeps its ID when the author replaces its publication proof with an archive proof. The signing keys are disposable and make no real-world identity claim.\n\n![pixel.png](media/${mediaHash})\n`;
-const example = seal(7, "MDT format example", body, null, [
-  { hash: mediaHash, name: "pixel.png", mime: "image/png", size: media.length },
-]);
-writeFileSync(filePath("examples/portable-post/post.md"), example.raw);
-const golden = seal(
-  8,
-  "Unicode 世界 café",
-  "Exact body bytes: e\u0301 / é / 𝄞 / �\r\n+++\n",
-  null,
-  [],
-  "11".repeat(16),
-  7,
-  2,
-);
-writeFileSync(
-  filePath("crates/mdt-core/tests/fixtures/sealed-post.mdt"),
-  golden.raw,
-);
-const circlePost = seal(
-  11,
-  "MDT circle example",
-  '<!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x"} -->\n\nWalk?',
-);
-writeFileSync(
-  filePath("crates/mdt-core/tests/fixtures/sealed-circle-post.mdt"),
-  circlePost.raw,
-);
-const assisted = seal(
-  12,
-  "Anonymous",
-  '<!-- mdt.audience {"id":"iay9gu7VsTS8B5ud"} -->\n\nWalk?',
-  null, [], "11".repeat(16), 1, 0,
-  {
-    ai: [{ provider: "codex", model: "demo", reported: true, chat_history: "Help draft a walk invitation." }],
-    feedback: { version: "demo", area: "Desktop", stack_trace: "example" },
-  },
-);
-writeFileSync(filePath("crates/mdt-core/tests/fixtures/sealed-ai-circle.mdt"), assisted.raw);
-const landing = process.argv.includes("--landing");
-if (landing) {
-  const old = JSON.parse(
-    readFileSync(filePath("apps/landing/src/data/thread.json"), "utf8"),
+if (import.meta.main ?? process.argv[1] === fileURLToPath(import.meta.url)) {
+  const mediaHash =
+    "eaa4a94ea300e0d2c775968cbe42f0b5b51ceafdeb73d64e9efddf6d4e880865";
+  const media = readFileSync(
+    filePath(`examples/portable-post/media/${mediaHash}`),
   );
-  let parent = null;
-  const thread = old.map((entry, i) => {
-    const post = seal(
-      i % 2 ? 10 : 9,
-      entry.name,
-      entry.body,
-      parent,
-      [],
-      (i + 1).toString(16).padStart(2, "0").repeat(16),
-    );
-    parent = post.id;
-    return {
-      ...entry,
-      id: post.id,
-      author: post.metadata.author,
-      replyTo: post.metadata.reply_to,
-      raw: post.raw,
-      filename: `${post.id}.mdt`,
-    };
+  if (hash(media).toString("hex") !== mediaHash)
+    throw new Error("Example media changed");
+  const body = `# A post you can keep\n\nThis post keeps its ID when the author replaces its publication proof with an archive proof. The signing keys are disposable and make no real-world identity claim.\n\n![pixel.png](media/${mediaHash})\n`;
+  const example = sealFixture({
+    seed: 7,
+    name: "MDT format example",
+    body,
+    attachments: [
+      {
+        hash: mediaHash,
+        name: "pixel.png",
+        mime: "image/png",
+        size: media.length,
+      },
+    ],
   });
-  for (const entry of old) {
-    try {
-      unlinkSync(
-        filePath(`apps/landing/public/examples/thread/${entry.filename}`),
-      );
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-  }
-  for (const entry of thread)
-    writeFileSync(
-      filePath(`apps/landing/public/examples/thread/${entry.filename}`),
-      entry.raw,
-    );
+  writeFileSync(filePath("examples/portable-post/post.md"), example.raw);
+  const golden = sealFixture({
+    seed: 8,
+    name: "Unicode 世界 café",
+    body: "Exact body bytes: e\u0301 / é / 𝄞 / �\r\n+++\n",
+    count: 7,
+    index: 2,
+  });
   writeFileSync(
-    filePath("apps/landing/src/data/thread.json"),
-    JSON.stringify(thread, null, 2) + "\n",
+    filePath("crates/mdt-core/tests/fixtures/sealed-post.mdt"),
+    golden.raw,
   );
-}
-// Fixed ZIP metadata keeps downloadable fixtures reproducible too.
-execFileSync("python3", [
-  "-c",
-  `from pathlib import Path
+  const circlePost = sealFixture({
+    seed: 11,
+    name: "MDT circle example",
+    body: '<!-- mdt.audience {"id":"K3yq7mV2_nP8sW4x"} -->\n\nWalk?',
+  });
+  writeFileSync(
+    filePath("crates/mdt-core/tests/fixtures/sealed-circle-post.mdt"),
+    circlePost.raw,
+  );
+  const assisted = sealFixture({
+    seed: 12,
+    name: "Anonymous",
+    body: '<!-- mdt.audience {"id":"iay9gu7VsTS8B5ud"} -->\n\nWalk?',
+    fields: {
+      ai: [
+        {
+          provider: "codex",
+          model: "demo",
+          reported: true,
+          chat_history: "Help draft a walk invitation.",
+        },
+      ],
+      feedback: { version: "demo", area: "Desktop", stack_trace: "example" },
+    },
+  });
+  writeFileSync(
+    filePath("crates/mdt-core/tests/fixtures/sealed-ai-circle.mdt"),
+    assisted.raw,
+  );
+  const landing = process.argv.includes("--landing");
+  if (landing) {
+    const old = JSON.parse(
+      readFileSync(filePath("apps/landing/src/data/thread.json"), "utf8"),
+    );
+    let parent = null;
+    const thread = old.map((entry, i) => {
+      const post = sealFixture({
+        seed: i % 2 ? 10 : 9,
+        name: entry.name,
+        body: entry.body,
+        reply_to: parent,
+        nonce: (i + 1).toString(16).padStart(2, "0").repeat(16),
+      });
+      parent = post.id;
+      return {
+        ...entry,
+        id: post.id,
+        author: post.metadata.author,
+        replyTo: post.metadata.reply_to,
+        raw: post.raw,
+        filename: `${post.id}.mdt`,
+      };
+    });
+    for (const entry of old) {
+      try {
+        unlinkSync(
+          filePath(`apps/landing/public/examples/thread/${entry.filename}`),
+        );
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+    for (const entry of thread)
+      writeFileSync(
+        filePath(`apps/landing/public/examples/thread/${entry.filename}`),
+        entry.raw,
+      );
+    writeFileSync(
+      filePath("apps/landing/src/data/thread.json"),
+      JSON.stringify(thread, null, 2) + "\n",
+    );
+  }
+  // Fixed ZIP metadata keeps downloadable fixtures reproducible too.
+  execFileSync("python3", [
+    "-c",
+    `from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import sys
 root=Path(sys.argv[1])
@@ -215,7 +233,8 @@ if sys.argv[2] == "landing":
     with ZipFile(root/'apps/landing/public/examples/mdt-example-thread.zip','w',ZIP_DEFLATED) as z:
         for p in sorted((root/'apps/landing/public/examples/thread').glob('*.mdt')): add(z,p,p.name)
 `,
-  fileURLToPath(root),
-  landing ? "landing" : "core",
-]);
-console.log("Regenerated hybrid signature fixtures and examples.");
+    fileURLToPath(root),
+    landing ? "landing" : "core",
+  ]);
+  console.log("Regenerated hybrid signature fixtures and examples.");
+}

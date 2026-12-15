@@ -1,15 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import type { Post } from "./types";
+import type { Post, Prompt } from "./types";
 
 export type Answer = {
   post: Post;
-  selection: null | { choice_ids: string[] | null; profile: boolean };
+  selection: null | { choice_ids?: string[]; profile: boolean };
 };
 export type Question = {
   post: Post;
   current: boolean;
-  prompt: { mode: string; options: { id: string; label: string }[] };
+  prompt: Prompt;
+  fingerprint: string;
+  answer_to: string;
+  askers: number;
+  instances: number;
   answers: Answer[];
   total: number;
   counts: Record<string, number>;

@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>Poll reports</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --muted: #a8a9b6;
+      --border: #34353f;
+      --accent: #b9b4ff;
+      --mint: #89e0c3;
+      font:
+        15px/1.45 system-ui,
+        sans-serif;
+      background: #15161a;
+      color: #f1f1f7;
+      font-variant-numeric: tabular-nums;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    body {
+      margin: 0;
+    }
+    main {
+      width: min(100%, 846px);
+      margin: auto;
+      padding: clamp(18px, 4vw, 38px);
+    }
+    header,
+    nav,
+    .line,
+    .switch,
+    .label,
+    .page {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header {
+      margin-bottom: 22px;
+    }
+    h1,
+    h2,
+    h3,
+    p,
+    dl,
+    dd,
+    ol {
+      margin: 0;
+    }
+    h1 {
+      font-size: 25px;
+      letter-spacing: -0.04em;
+      font-weight: 620;
+    }
+    #topic {
+      font-size: clamp(18px, 3.6vw, 23px);
+      line-height: 1.25;
+      letter-spacing: -0.025em;
+      font-weight: 570;
+      margin-bottom: 20px;
+      overflow-wrap: anywhere;
+    }
+    #coverage {
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 5px;
+    }
+    h3 {
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      font-weight: 580;
+    }
+    svg {
+      flex: none;
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      stroke-width: 1.7;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    header svg {
+      color: var(--accent);
+      width: 24px;
+      height: 24px;
+    }
+    #scope {
+      margin-left: auto;
+      border-radius: 6px;
+      background: #24272c;
+      color: var(--mint);
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 570;
+    }
+    button,
+    select {
+      font: inherit;
+      font-size: 13px;
+      color: inherit;
+      background: #202127;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.14s;
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 8px 11px;
+      min-height: 38px;
+    }
+    button:hover:enabled,
+    select:hover {
+      background: #2e2f38;
+    }
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+    nav {
+      gap: 6px;
+    }
+    nav button {
+      padding: 9px;
+    }
+    select {
+      width: 100%;
+      min-width: 0;
+      height: 42px;
+      font-weight: 540;
+      text-overflow: ellipsis;
+      padding: 0 10px;
+      margin-right: 5px;
+    }
+    .page {
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+    .page button {
+      padding: 3px 5px;
+      color: var(--accent);
+      border: 0;
+      background: none;
+      min-height: 30px;
+    }
+    .card {
+      background: #1c1d23;
+      border: 1px solid var(--border);
+      margin-top: 17px;
+      border-radius: 16px;
+      padding: clamp(16px, 3vw, 28px);
+      box-shadow: 0 6px 24px #0001;
+    }
+    .metrics {
+      display: flex;
+      gap: clamp(20px, 6vw, 70px);
+      padding-bottom: 21px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .metrics dd {
+      font-size: 32px;
+      letter-spacing: -0.04em;
+      font-weight: 590;
+      line-height: 1.12;
+      margin-top: 5px;
+    }
+    .metrics div:first-child dd {
+      color: var(--mint);
+    }
+    dt,
+    .note,
+    #stamp,
+    #message {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .line {
+      justify-content: space-between;
+      margin: 22px 0 18px;
+      flex-wrap: wrap;
+    }
+    .switch {
+      border-radius: 9px;
+      background: #15161b;
+      gap: 2px;
+      padding: 3px;
+    }
+    .switch button {
+      border: none;
+      background: none;
+      color: var(--muted);
+      min-height: 31px;
+      border-radius: 6px;
+      padding: 6px 10px;
+    }
+    .switch button[aria-pressed="true"] {
+      color: #f6f6fa;
+      background: #34353f;
+      box-shadow: 0 1px 3px #0004;
+    }
+    ol {
+      padding: 0;
+      list-style: none;
+    }
+    li + li {
+      margin-top: 17px;
+    }
+    .label {
+      font-size: 14px;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .label bdi {
+      font-weight: 510;
+      min-width: 0;
+      flex: 1 1 100px;
+    }
+    .label span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .label b {
+      color: var(--accent);
+      text-align: right;
+      display: inline-block;
+      width: 4.6em;
+      font-weight: 590;
+    }
+    .track {
+      height: 8px;
+      margin-top: 7px;
+      border-radius: 10px;
+      background: #31323a;
+      overflow: hidden;
+    }
+    .fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: inherit;
+      transform-origin: left;
+      animation: reveal 0.3s cubic-bezier(0.24, 0.84, 0.34, 1);
+    }
+    @keyframes reveal {
+      from {
+        transform: scaleX(0);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    td,
+    th {
+      text-align: right;
+      font-size: 14px;
+      padding: 10px 0 10px 9px;
+      white-space: nowrap;
+    }
+    th {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+      padding-left: 0;
+      white-space: normal;
+    }
+    td:last-child {
+      color: var(--accent);
+    }
+    tr + tr td,
+    tbody tr:first-child td {
+      border-top: 1px solid var(--border);
+    }
+    bdi,
+    code,
+    td {
+      overflow-wrap: anywhere;
+    }
+    .note {
+      margin-top: 20px;
+    }
+    footer {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 17px;
+    }
+    summary {
+      color: #dedee6;
+      cursor: pointer;
+      padding: 4px 0;
+    }
+    details {
+      margin-top: 6px;
+    }
+    code {
+      display: block;
+      font-size: 12px;
+      color: #d2d1db;
+      user-select: all;
+    }
+    details dt {
+      margin-top: 8px;
+    }
+    #stamp {
+      padding-top: 13px;
+      overflow-wrap: anywhere;
+    }
+    #message:not(:empty) {
+      padding: 21px 0;
+    }
+    #report:not([hidden]) + #refresh {
+      margin-top: 12px;
+    }
+    @media (max-width: 490px) {
+      main {
+        padding: 16px;
+      }
+      header {
+        margin: 6px 0 16px;
+        gap: 7px;
+      }
+      h1 {
+        font-size: 21px;
+      }
+      #scope {
+        font-size: 11px;
+      }
+      .metrics {
+        gap: 16px;
+      }
+      .metrics dd {
+        font-size: 26px;
+      }
+      .metrics dt {
+        font-size: 12px;
+      }
+      .switch button {
+        min-height: 36px;
+      }
+      .switch svg {
+        display: none;
+      }
+      .line {
+        margin: 16px 0 14px;
+      }
+      td,
+      th {
+        font-size: 12px;
+      }
+      .page {
+        flex-wrap: wrap;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 20V10M10 20V4M16 20v-7M22 20V8" stroke-width="2.4" />
+      </svg>
+      <h1>Poll reports</h1>
+      <span id="scope"></span>
+    </header>
+    <nav aria-label="Choose a report">
+      <select id="picker" aria-label="Public report" disabled></select>
+      <button
+        id="previous"
+        aria-label="Previous report"
+        title="Previous report"
+        disabled
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="m13 4-6 6 6 6" />
+        </svg>
+      </button>
+      <button id="next" aria-label="Next report" title="Next report" disabled>
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="m7 4 6 6-6 6" />
+        </svg>
+      </button>
+    </nav>
+    <div id="paging" class="page" hidden>
+      <button id="recent">Newest reports</button>
+      <button id="older">Older reports →</button>
+    </div>
+    <div id="message" role="status"></div>
+    <section id="report" hidden>
+      <div class="card">
+        <p id="coverage"></p>
+        <h2 id="topic"></h2>
+        <dl class="metrics">
+          <div>
+            <dt>Respondents</dt>
+            <dd id="total"></dd>
+          </div>
+          <div>
+            <dt>Choices</dt>
+            <dd id="choices"></dd>
+          </div>
+          <div>
+            <dt>Unresolved</dt>
+            <dd id="unresolved"></dd>
+          </div>
+        </dl>
+        <div class="line">
+          <h3>Reported votes</h3>
+          <div role="group" aria-label="Result display" class="switch">
+            <button id="bars" aria-pressed="true">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M3 4h12M3 10h7M3 16h14" stroke-width="2.5" /></svg
+              >Bars
+            </button>
+            <button id="data" aria-pressed="false">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <rect x="2" y="3" width="16" height="14" rx="2" />
+                <path d="M2 8h16m-9 0v9" /></svg
+              >Table
+            </button>
+          </div>
+        </div>
+        <ol id="chart" aria-label="Votes and share of respondents"></ol>
+        <table id="table" aria-label="Reported votes" hidden>
+          <thead>
+            <tr>
+              <th scope="col">Choice</th>
+              <th scope="col">Votes</th>
+              <th scope="col">Share</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="note" id="denominator"></p>
+      </div>
+      <footer>
+        <p id="caution"></p>
+        <p id="stamp"></p>
+        <details id="source">
+          <summary>Report, question and author IDs</summary>
+          <dl>
+            <dt>Report</dt>
+            <dd><code id="postId"></code></dd>
+            <dt>Parent question</dt>
+            <dd><code id="questionId"></code></dd>
+            <dt id="otherLabel">Other question posts listed by the reporter</dt>
+            <dd id="otherIds"></dd>
+            <dt>Author</dt>
+            <dd><code id="author"></code></dd>
+          </dl>
+        </details>
+      </footer>
+    </section>
+    <button id="refresh" hidden>Refresh reports</button>
+  </main>
+  <script>
+    "use strict";
+    const get = (id) => document.getElementById(id);
+    const bridge = window.mdt;
+    const demo = !bridge;
+    const integer = (number) => Number.isSafeInteger(number) && number >= 0;
+    const format = (number) => number.toLocaleString();
+    const date = (seconds) =>
+      new Date(seconds * 1000).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      });
+    const samples = [
+      {
+        name: "Mira Chen",
+        topic: "What makes a perfect Sunday?",
+        scope: "shared",
+        instances: 3,
+        total: 48,
+        unresolved: 1,
+        rows: [
+          ["A long walk", 21],
+          ["A crowded table", 15],
+          ["A quiet morning", 9],
+          ["An open studio", 3],
+        ],
+      },
+      {
+        name: "Eli Brooks",
+        topic: "Which supplies should we bring to open studio?",
+        scope: "independent",
+        total: 18,
+        unresolved: 0,
+        rows: [
+          ["Sketchbooks", 15],
+          ["Film cameras", 7],
+          ["Something to share", 11],
+        ],
+      },
+      {
+        name: "Noa Rivera",
+        topic: "When should we meet next?",
+        scope: "independent",
+        total: 0,
+        unresolved: 0,
+        rows: [
+          ["Before lunch", 0],
+          ["Around sunset", 0],
+        ],
+      },
+    ];
+
+    function eligible(post) {
+      const ids = post?.interaction?.question_ids;
+      return (
+        post?.public === true &&
+        !post.source &&
+        !post.revision &&
+        !post.attachments?.length &&
+        /^[a-f0-9]{64}$/.test(post.reply_to) &&
+        post.interaction?.kind === "poll_report" &&
+        post.interaction.v === 1 &&
+        post.interaction.scope === "public_local" &&
+        Array.isArray(ids) &&
+        ids.length <= 128 &&
+        ids.includes(post.reply_to) &&
+        ids.every(
+          (id, i) =>
+            typeof id === "string" &&
+            /^[a-f0-9]{64}$/.test(id) &&
+            (i === 0 || ids[i - 1] < id),
+        )
+      );
+    }
+
+    // Read counts from the typed report. The exact question supplies labels and
+    // order. Matching those fields here does not authenticate a peer's claim.
+    function reportData(post, question) {
+      const { respondents: total, counts, unresolved } = post.interaction;
+      if (
+        !integer(total) ||
+        !integer(unresolved) ||
+        !counts ||
+        typeof counts !== "object" ||
+        Array.isArray(counts)
+      )
+        return;
+      const entries = Object.entries(counts);
+      if (
+        entries.length < 2 ||
+        entries.length > 20 ||
+        !entries.every(
+          ([id, n]) =>
+            /^[a-z][a-z0-9_]{0,31}$/.test(id) &&
+            id !== "constructor" &&
+            integer(n) &&
+            n <= total,
+        )
+      )
+        return;
+      const votes = entries.reduce((sum, [, n]) => sum + n, 0);
+      if (votes < total) return;
+      if (question === null)
+        return { total, unresolved, rows: entries, missingQuestion: true };
+      const prompt = question.interaction;
+      if (
+        question.public !== true ||
+        question.id !== post.reply_to ||
+        prompt?.kind !== "question" ||
+        prompt.v !== 1 ||
+        typeof prompt.prompt !== "string" ||
+        !prompt.prompt.trim() ||
+        !["shared", "independent"].includes(prompt.scope) ||
+        (prompt.scope === "independent" &&
+          post.interaction.question_ids.length !== 1) ||
+        !["single", "multiple"].includes(prompt.mode) ||
+        (prompt.mode === "single" && votes !== total) ||
+        !Array.isArray(prompt.options) ||
+        prompt.options.length !== entries.length ||
+        new Set(prompt.options.map((option) => option.id)).size !==
+          entries.length ||
+        !prompt.options.every(
+          ({ id, label }) =>
+            Object.hasOwn(counts, id) &&
+            typeof label === "string" &&
+            label.trim(),
+        )
+      )
+        return;
+      const rows = prompt.options.map(({ id, label }) => [label, counts[id]]);
+      return {
+        total,
+        unresolved,
+        rows,
+        mode: prompt.mode,
+        scope: prompt.scope,
+        topic: prompt.prompt,
+      };
+    }
+    function element(tag, text, parent, className = "") {
+      const node = document.createElement(tag);
+      node.className = className;
+      node.textContent = text;
+      parent.appendChild(node);
+      return node;
+    }
+    function render(
+      post,
+      { rows, total, unresolved, mode, missingQuestion, topic, scope },
+    ) {
+      const ids = post.interaction?.question_ids || [];
+      const instances = demo ? post.instances || 1 : ids.length;
+      get("topic").textContent = topic || "Question unavailable";
+      get("coverage").textContent = [
+        scope === "shared"
+          ? "Shared poll"
+          : scope === "independent"
+            ? "Independent poll"
+            : "Poll report",
+        instances > 1 && format(instances) + " question posts",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      get("total").textContent = format(total);
+      get("unresolved").textContent = format(unresolved);
+      get("choices").textContent = rows.length;
+      get("chart").replaceChildren();
+      get("rows").replaceChildren();
+      for (const [label, count] of rows) {
+        const ratio = total ? count / total : 0;
+        const pct = total
+          ? ratio.toLocaleString(undefined, {
+              style: "percent",
+              maximumFractionDigits: 1,
+            })
+          : "—";
+        const row = element("li", "", get("chart"));
+        const line = element("div", "", row, "label");
+        element("bdi", label, line);
+        const value = element(
+          "span",
+          format(count) + (count === 1 ? " vote" : " votes"),
+          line,
+        );
+        element("b", " " + pct, value);
+        const track = element("div", "", row, "track");
+        track.setAttribute("aria-hidden", "true");
+        element("div", "", track, "fill").style.width = 100 * ratio + "%";
+        const tr = element("tr", "", get("rows"));
+        element("bdi", label, element("td", "", tr));
+        element("td", format(count), tr);
+        element("td", pct, tr);
+      }
+      const multiple =
+        mode === "multiple" ||
+        (demo && rows.reduce((sum, [, n]) => sum + n, 0) > total);
+      get("denominator").textContent = [
+        missingQuestion &&
+          "Question unavailable on this device. Showing option IDs.",
+        total
+          ? "Share of respondents."
+          : "No respondents in this report. Shares are unavailable.",
+        multiple && "People could choose several options.",
+        unresolved && "Unresolved answers are excluded.",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      get("caution").textContent = demo
+        ? "Illustrative data. In Vibe, choose Public posts, then paste this HTML into View and open the preview."
+        : "Unverified peer claim. To check the signature and question, open the poll in Questions → Poll reports → Compare totals. Use a signing key you trust and the report ID below.";
+      get("stamp").textContent = demo
+        ? ""
+        : "Reported by " + post.name + " · " + date(post.created_at);
+      get("stamp").hidden = demo;
+      get("source").hidden = demo;
+      get("source").open = false;
+      get("postId").textContent = post.id || "";
+      get("questionId").textContent = post.reply_to || "";
+      get("otherLabel").hidden = get("otherIds").hidden = ids.length < 2;
+      get("otherIds").replaceChildren();
+      for (const id of ids) {
+        if (id !== post.reply_to) element("code", id, get("otherIds"));
+      }
+      get("author").textContent = post.author || "";
+      get("report").hidden = false;
+    }
+
+    let page = [],
+      index = 0,
+      cursor = null,
+      requestNumber = 0;
+    function controls(busy) {
+      const picker = get("picker");
+      picker.disabled = busy || !page.length;
+      get("previous").disabled = busy || index <= 0;
+      get("next").disabled = busy || index + 1 >= page.length;
+      get("older").disabled = busy || !cursor;
+      get("recent").disabled = busy;
+      get("refresh").disabled = busy;
+    }
+    async function select(indexToShow) {
+      const request = ++requestNumber;
+      index = indexToShow;
+      get("picker").selectedIndex = index;
+      get("report").hidden = true;
+      controls(false);
+      get("message").textContent = demo ? "" : "Reading report…";
+      try {
+        const post = page[index];
+        const result = demo ? post : await bridge.read(post.id);
+        if (request !== requestNumber) return;
+        if (!demo && (result?.id !== post.id || !eligible(result)))
+          throw Error("Unavailable");
+        const parsed = demo
+          ? result
+          : reportData(result, await bridge.read(result.reply_to));
+        if (request !== requestNumber) return;
+        if (!parsed) throw Error("Unavailable");
+        render(result, parsed);
+        get("message").textContent = "";
+      } catch {
+        if (request === requestNumber)
+          get("message").textContent =
+            "This report is unavailable or inconsistent. Choose another report.";
+      }
+    }
+    async function load(after = null) {
+      const request = ++requestNumber;
+      page = [];
+      index = 0;
+      cursor = null;
+      get("message").textContent = "Looking for public reports…";
+      get("report").hidden = true;
+      get("paging").hidden = true;
+      get("refresh").hidden = demo;
+      get("picker").replaceChildren();
+      controls(true);
+      try {
+        if (demo) page = samples;
+        else {
+          // The bridge has no per-query public-only switch. Refuse a broader scope.
+          const stats = await bridge.stats();
+          if (request !== requestNumber) return;
+          if (stats.includes_private !== false) {
+            get("message").textContent =
+              "This view requires Public posts. Save your HTML first. Changing data access in Vibe clears the chat and view. Paste the HTML again to reopen the preview.";
+            return;
+          }
+          // Catalog search matches body text. Narrow candidates by the native
+          // heading, then use interaction.kind to distinguish reports from prose.
+          const batch = await bridge.search({
+            text: "## Poll results from one device",
+            limit: 20,
+            cursor: after,
+          });
+          if (request !== requestNumber) return;
+          if (!Array.isArray(batch.posts))
+            throw Error("Unable to query reports");
+          page = batch.posts.filter(eligible);
+          cursor = batch.next;
+          get("paging").hidden = !cursor && !after;
+          get("older").hidden = !cursor;
+          get("recent").hidden = !after;
+        }
+        const picker = get("picker");
+        for (const post of page) {
+          const caption = demo
+            ? post.topic + " · " + post.name
+            : post.name +
+              " · " +
+              date(post.created_at) +
+              " · " +
+              post.id.slice(0, 8);
+          picker.add(new Option(caption));
+        }
+        if (!page.length) {
+          get("message").textContent =
+            cursor || after
+              ? "No usable public reports on this page."
+              : "No public poll reports found. In Questions, open a poll and choose Poll reports → Share my tally → Publish as public reply, or sync a peer’s report.";
+        } else await select(0);
+      } catch {
+        if (request === requestNumber) {
+          page = [];
+          get("message").textContent =
+            "Couldn’t read public reports. Refresh to try again.";
+        }
+      } finally {
+        if (request === requestNumber) controls(false);
+      }
+    }
+    function mode(table) {
+      get("table").hidden = !table;
+      get("chart").hidden = table;
+      get("bars").setAttribute("aria-pressed", String(!table));
+      get("data").setAttribute("aria-pressed", String(table));
+    }
+    get("scope").textContent = demo ? "Sample data" : "Public · Unverified";
+    get("picker").onchange = (event) => select(event.target.selectedIndex);
+    get("previous").onclick = () => select(index - 1);
+    get("next").onclick = () => select(index + 1);
+    get("older").onclick = () => load(cursor);
+    get("recent").onclick = () => load();
+    get("refresh").onclick = () => load();
+    get("bars").onclick = () => mode(false);
+    get("data").onclick = () => mode(true);
+    load();
+  </script>
+</html>

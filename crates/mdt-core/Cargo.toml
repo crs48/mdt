@@ -13,6 +13,8 @@ base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+toml_parser = "1.1.7"
+schemars = { version = "1", optional = true }
 hex.workspace = true
 rand.workspace = true
 sha2.workspace = true

@@ -1,23 +1,31 @@
 //! A peer can sign a snapshot of the public answers it currently sees.
 //! The signature authenticates the claim. Different peers may see overlapping
 //! sets of respondents, so reports must stay separate from every other tally.
-use crate::{Document, Store, catalog::Catalog, document::valid_id, now, questions::Prompt};
+use crate::{
+    Document, Store,
+    catalog::Catalog,
+    document::valid_id,
+    now,
+    questions::{Interaction, Prompt, valid_option_id},
+};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const PREFIX: &str = "<!--mdt-poll-report:";
 const SCOPE: &str = "public_local";
-const FILE_LIMIT: usize = 16 * 1024;
+const FILE_LIMIT: usize = 32 * 1024;
+pub(crate) const MAX_QUESTIONS: usize = 128;
 
-#[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct Snapshot {
-    v: u8,
-    scope: String,
-    respondents: u64,
-    counts: BTreeMap<String, u64>,
-    unresolved: u64,
+pub struct Snapshot {
+    pub v: u8,
+    pub scope: String,
+    pub question_ids: Vec<String>,
+    pub respondents: u64,
+    pub counts: BTreeMap<String, u64>,
+    pub unresolved: u64,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -29,20 +37,45 @@ pub struct VerifiedReport {
     /// Unix seconds asserted by the reporting peer. Show this even for old snapshots.
     pub created_at: u64,
     pub scope: String,
+    pub question_ids: Vec<String>,
     pub respondents: u64,
     pub counts: BTreeMap<String, u64>,
     pub unresolved: u64,
 }
 
 impl Snapshot {
-    /// The v1 convention fixes option order in the readable text and sorts
-    /// the machine-readable map by ID. Comparing the two also rejects duplicate
-    /// keys, unexpected fields and misleading fallback text.
-    fn render(&self, prompt: &Prompt) -> Result<String> {
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             self.v == 1 && self.scope == SCOPE,
             "Unsupported report scope or version"
         );
+        ensure!(
+            (1..=MAX_QUESTIONS).contains(&self.question_ids.len())
+                && self.question_ids.iter().all(|id| valid_id(id))
+                && self.question_ids.windows(2).all(|pair| pair[0] < pair[1]),
+            "Expected sorted, distinct question versions"
+        );
+        ensure!(
+            (2..=20).contains(&self.counts.len())
+                && self.respondents <= 9_007_199_254_740_991
+                && self.unresolved <= 9_007_199_254_740_991
+                && self
+                    .counts
+                    .iter()
+                    .all(|(k, &n)| valid_option_id(k) && n <= self.respondents),
+            "Invalid report counts"
+        );
+        // Up to 20 safe integers fit in a u64.
+        ensure!(
+            self.counts.values().sum::<u64>() >= self.respondents,
+            "Too few votes for the reported number of respondents"
+        );
+        Ok(())
+    }
+
+    /// A prompt fixes the option set, choice cardinality and order of labels.
+    fn render(&self, prompt: &Prompt) -> Result<String> {
+        self.validate()?;
         ensure!(
             matches!(prompt.mode.as_str(), "single" | "multiple"),
             "Only choice questions support poll reports"
@@ -56,18 +89,9 @@ impl Snapshot {
             "Report choices do not match this question"
         );
         ensure!(
-            self.respondents <= 9_007_199_254_740_991
-                && self.unresolved <= 9_007_199_254_740_991
-                && self.counts.values().all(|&n| n <= self.respondents),
-            "Invalid report counts"
-        );
-        // Up to 20 safe integers fit in a u64.
-        let total = self.counts.values().sum::<u64>();
-        ensure!(
-            total == self.respondents || (prompt.mode == "multiple" && total > self.respondents),
+            prompt.mode == "multiple" || self.counts.values().sum::<u64>() == self.respondents,
             "Report totals disagree with the response count"
         );
-        let header = serde_json::to_string(self)?;
         // Indented Markdown code keeps labels literal. Prompt validation disallows
         // control characters, so a label cannot escape onto a new line.
         let rows = prompt
@@ -77,7 +101,7 @@ impl Snapshot {
             .collect::<Vec<_>>()
             .join("\n");
         Ok(format!(
-            "{PREFIX}{header}-->\n\n## Poll results from one device\n\nPublic respondents: {}\n\n{rows}\n\nUnresolved responses excluded: {}\n\nOther devices may see different answers. Counts can overlap.",
+            "## Poll results from one device\n\nPublic respondents: {}\n\n{rows}\n\nUnresolved responses excluded: {}\n\nOther devices may see different answers. Counts can overlap.",
             self.respondents, self.unresolved
         ))
     }
@@ -85,21 +109,21 @@ impl Snapshot {
 
 impl Store {
     fn poll_snapshot(&self, question_id: &str) -> Result<Document> {
-        let prompt = self.question_prompt(question_id)?;
-        let totals = self.question_totals(question_id)?;
+        let (prompt, totals, question_ids) = self.report_data(question_id)?;
         let snapshot = Snapshot {
             v: 1,
             scope: SCOPE.into(),
+            question_ids,
             respondents: totals.total,
             counts: totals.counts,
             unresolved: totals.unresolved,
         };
-        Document::create(
+        Document::create_interactive(
             self.identity(),
             &self.name()?,
             snapshot.render(&prompt)?,
             Some(question_id.into()),
-            None,
+            Interaction::PollReport(snapshot),
         )
     }
 
@@ -118,6 +142,10 @@ impl Store {
             "Invalid report request key"
         );
         let request = format!("poll-report:{key}");
+        if let Some(saved) = self.published_request(&request, question_id)? {
+            ensure!(!self.is_withdrawn(&saved.id)?, "Report withdrawn");
+            return Ok(saved);
+        }
         let post = self.poll_snapshot(question_id)?;
         self.write(|db| {
             // The exact question ID is already a digest of the entire request.
@@ -150,7 +178,7 @@ impl Store {
         expected_author: &str,
         file: &str,
     ) -> Result<VerifiedReport> {
-        ensure!(file.len() <= FILE_LIMIT, "Report exceeds 16 KiB");
+        ensure!(file.len() <= FILE_LIMIT, "Report exceeds 32 KiB");
         self.check_poll_report(question_id, expected_author, Document::from_markdown(file)?)
     }
 
@@ -166,7 +194,7 @@ impl Store {
             .context("Public report unavailable on this device")?;
         ensure!(
             post.to_markdown()?.len() <= FILE_LIMIT,
-            "Report exceeds 16 KiB"
+            "Report exceeds 32 KiB"
         );
         self.check_poll_report(question_id, expected_author, post)
     }
@@ -180,10 +208,6 @@ impl Store {
         let m = &post.metadata;
         ensure!(m.author == expected_author, "Unexpected report signer");
         ensure!(
-            m.reply_to.as_deref() == Some(question_id),
-            "Report belongs to a different question"
-        );
-        ensure!(
             m.source.is_none() && m.revision.is_none() && m.attachments.is_empty(),
             "A report must be an original native reply without attachments"
         );
@@ -193,13 +217,14 @@ impl Store {
             "Report signer is blocked"
         );
         ensure!(!self.document_withdrawn(&post)?, "Report withdrawn");
-        let prompt = self.question_prompt(question_id)?;
-        let (json, _) = post
-            .body
-            .strip_prefix(PREFIX)
-            .and_then(|s| s.split_once("-->\n\n"))
-            .context("Missing poll report marker")?;
-        let snapshot: Snapshot = serde_json::from_str(json).context("Malformed poll report")?;
+        let Some(Interaction::PollReport(snapshot)) = post.metadata.interaction else {
+            anyhow::bail!("Missing poll report metadata");
+        };
+        ensure!(
+            snapshot.question_ids.iter().any(|id| id == question_id),
+            "Report does not cover this question"
+        );
+        let prompt = self.report_prompt(question_id, &snapshot.question_ids)?;
         ensure!(
             post.body == snapshot.render(&prompt)?,
             "Inconsistent poll report"
@@ -211,6 +236,7 @@ impl Store {
             name: post.metadata.name,
             created_at: post.metadata.created_at,
             scope: snapshot.scope,
+            question_ids: snapshot.question_ids,
             respondents: snapshot.respondents,
             counts: snapshot.counts,
             unresolved: snapshot.unresolved,

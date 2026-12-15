@@ -18,9 +18,10 @@ use tokio::{
     time::timeout,
 };
 
-pub const ALPN: &[u8] = b"mdt/posts/3";
+// v5 metadata and page budgets require an upgraded reader on both ends.
+pub const ALPN: &[u8] = b"mdt/posts/4";
 const TICKET_DOMAIN: &[u8] = b"MDT peer ticket v1\0";
-const MAX_RESPONSE: usize = 600 * 1024;
+const MAX_RESPONSE: usize = mdt_core::store::MAX_SYNC_FRAME;
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 // Abort ongoing writes and discard queued transport buffers when policy changes.

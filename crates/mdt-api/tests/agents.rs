@@ -70,6 +70,7 @@ async fn witness_policy_is_opt_in_and_failure_never_undoes_a_save() -> anyhow::R
     app.store.import_document(&private.to_markdown()?)?;
     let revision = app
         .call(Request::Revise {
+            interaction: None,
             parents: vec![private.id],
             body: "Private correction".into(),
             attachments: vec![],
@@ -263,6 +264,7 @@ async fn disconnected_circle_members_can_read_and_decline_but_cannot_participate
         },
         Request::AcceptCircle { ticket },
         Request::Revise {
+            interaction: None,
             parents: vec![original.id.clone()],
             body: "Revised circle post".into(),
             witness_policy: None,

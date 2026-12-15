@@ -170,3 +170,31 @@ pub struct SearchPage {
     pub posts: Vec<mdt_core::Document>,
     pub next: Option<mdt_core::FeedCursor>,
 }
+
+impl SearchPage {
+    /// Both indexes store the complete JSON document, including its proof.
+    /// Consume at most one lookahead row instead of buffering the whole query.
+    pub(crate) fn from_rows(
+        limit: usize,
+        rows: impl Iterator<Item = Result<String>>,
+    ) -> Result<Self> {
+        use mdt_core::document::MAX_FILE;
+        let mut posts = Vec::<mdt_core::Document>::new();
+        let mut bytes = 0;
+        let mut next = None;
+        for row in rows {
+            let raw = row?;
+            ensure!(raw.len() <= MAX_FILE, "Oversized tracker document");
+            if posts.len() == limit || bytes + raw.len() > MAX_FILE {
+                next = posts.last().map(|p| mdt_core::FeedCursor {
+                    created_at: p.metadata.created_at,
+                    id: p.id.clone(),
+                });
+                break;
+            }
+            bytes += raw.len();
+            posts.push(serde_json::from_str(&raw)?);
+        }
+        Ok(Self { posts, next })
+    }
+}

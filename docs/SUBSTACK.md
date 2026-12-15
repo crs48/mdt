@@ -111,19 +111,17 @@ Current bounds:
 
 | Item | Limit |
 | --- | --- |
-| v2 Markdown body | 256 KiB |
-| v2 attachments | 32 |
+| v5 Markdown body | 256 KiB |
+| v5 attachments | 32 |
 | Individual / combined media | 50 / 100 MiB |
-| Signed file / TOML header | 300 / 16 KiB |
+| Signed file / TOML header | 512 / 64 KiB |
 | Local blob cache / cached post data | 512 MiB each |
 | Substack ZIP / cumulative expanded reads | 2 / 4 GiB |
 | Export CSV / one HTML article / feed | 16 / 2 / 12 MiB |
 | Feed entries / export rows | 200 / 100,000 |
 
 JSON escaping and header size can make a document hit its file/wire bound before
-the raw body bound. v1 native documents retain their 16 KiB / eight-attachment
-limits. Existing signatures are unchanged; older clients need an update to accept
-Substack provenance and the larger v2 bounds. Standard Markdown readers can read
+the raw body bound. Use v5 readers for signed imports. Standard Markdown readers can read
 the article text and adjacent media as usual.
 
 ## Validation

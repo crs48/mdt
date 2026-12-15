@@ -2,7 +2,7 @@
 
 MDT stores retained posts as signed Markdown with adjacent media. The app, CLI, provider imports and peer downloads all use this storage. Signed files, adjacent media, private JSON journals and editable TOML configuration are the system of record. The four top-level SQLite databases are rebuildable query indexes. The optional [witness log for this profile](WITNESSES.md#publish-and-verify) holds durable receipts and checkpoint history. Each document ID is the SHA-256 of the canonical Markdown bytes. Keep the detached proofs with the library.
 
-New posts use **`mdt.post.v4`**, with signed revision metadata and TOML front matter. Signed withdrawal notices use **`mdt.withdrawal.v3`** and suppress public availability while retaining local content by default; see [withdrawal and retention](WITHDRAWALS.md). Earlier prototype document formats are not supported. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
+New posts use **`mdt.post.v5`**, with signed revision metadata and TOML front matter. Signed withdrawal notices use **`mdt.withdrawal.v3`** and suppress public availability while retaining local content by default; see [withdrawal and retention](WITHDRAWALS.md). Earlier prototype document formats are not supported. Ordinary `.md` files are recommended for editor compatibility; `.mdt` filenames contain the same text. `.mdt.zip` is a standard single-post ZIP bundle. Stable account roots with delegated keys and historical provider evidence remain separate future protocol work. Arbitrary YAML is not supported.
 
 A [genuine signed example](../examples/portable-post/post.md) and [complete ZIP bundle](../examples/portable-post.mdt.zip) are included in the repository. Their disposable signing key makes no social identity claim.
 
@@ -34,7 +34,7 @@ For a separate agent library, use `mdt library init /absolute/path/to/MDT --name
 
 ## Signed documents and drafts
 
-Start with a fresh profile. The new signing key format rejects legacy seeds
+Use a fresh profile for v5 and upgrade peers and trackers together. There is no automatic conversion of older signed posts or draft versions. The new signing key format rejects legacy seeds
 without replacing them. Keep backups of existing profiles with their original reader.
 
 The authoritative `.mdt` file starts with `+++` and contains exact TOML and
@@ -80,7 +80,7 @@ A plain Markdown file can be passed directly to `publish`. `draft new` creates a
 
 ```markdown
 +++
-format = "mdt.draft.v2"
+format = "mdt.draft.v3"
 request_id = "generated-stable-request-id"
 account = "your-64-character-author-id"
 attachments = []
@@ -98,6 +98,72 @@ The generated request ID makes retries return the original post. Changing conten
 New posts made through the composer, CLI or provider importer also gain relative Markdown links for attachments that are not already linked. Existing signed files are never rewritten to add those links.
 
 A signature proves the signing key and exact content. Imported source fields remain the importer's attribution, not the provider author's cryptographic signature. The account directory uses the commitment to both signing keys. Bluesky handles remain independently verified social labels; renaming a handle does not move these files.
+
+## Where to put data
+
+| Information | Location | Reason |
+| --- | --- | --- |
+| Context, explanation, readable fallback | Markdown body, up to 256 KiB | Ordinary readers can follow the conversation. |
+| Prompt, scope, choice IDs, labels, selections and report counts | Signed TOML, up to 64 KiB | Clients can validate, compare and count without interpreting prose. |
+| Survey dataset, original chart, custom HTML view | File under `media/` referenced by hash | Peers can verify the post before downloading large assets. |
+| Current tally, profile, comparison | Rebuildable local index | A new answer changes no one else's file. A signed report can share a snapshot. |
+
+```mermaid
+flowchart LR
+  D[Draft TOML and Markdown] --> S[Sign one post]
+  M[Local data or view] --> H[Hash and store media]
+  H -->|descriptor| S
+  S --> P[Replicate signed file]
+  P --> I[Index interaction]
+  P --> R[Read Markdown]
+  P -->|on demand| B[Fetch media and verify hash]
+```
+
+For example, create a draft with `mdt draft new`, keep the generated account and request ID and insert this table immediately before the closing `+++`. Add any context and a readable version of the question below the fence.
+
+```toml
+[interaction]
+kind = "question"
+v = 1
+prompt = "What makes a good first date?"
+scope = "shared"
+mode = "single"
+options = [{ id = "walk", label = "A walk" }, { id = "dinner", label = "Dinner" }]
+```
+
+Choose `scope = "shared"` to count one response per signing key across matching versions. Choose `scope = "independent"` for a fresh vote. To reuse an existing question, include `reuse_of = "<source file ID>"` on a shared definition and preserve the exact wording, mode, option IDs, labels and order. The [reuse and voting rules](QUESTIONS.md#ask-once-or-run-a-separate-poll) describe how offline duplicates resolve.
+
+Publishing puts the table under `[metadata.interaction]`. See [answers and reports](QUESTIONS.md#one-optional-toml-table) for the other shapes. Use `mdt draft edit POST_ID` and publish the resulting draft to change a selection. A retry with changed metadata and an old request ID fails even when the body is identical.
+
+Use ordinary links such as `[Dataset](media/results.json)` or `[View source](media/chart.html)`. The signed descriptor commits to the bytes. An attached HTML file is inert data. Opening a custom interface requires a separate, explicitly scoped [Vibe preview](VIBE.md). A valid signature does not grant code execution or access to a library.
+
+Headers use UTF-8 with an opening `+++` line, LF delimiters and no byte order mark. Older draft versions and JSON front matter are rejected. The 64 KiB budget includes the header's final LF. Each array and table has at most 256 entries. A header allows 1,024 keys across tables and eight levels of arrays and tables counting the root. Both the portable file and its JSON projection must fit 512 KiB with room reserved for the largest proof. JSON escaping can make the wire limit bind first. See [protocol bounds](PROTOCOL.md) for the individual limits.
+
+## Verification cost
+
+The 64 KiB header is a ceiling. A poll revision with 20 maximal labels and 32 long attachment names used 16,882 bytes of TOML, enough to exceed the old 16 KiB ceiling. An ordinary test post used 210 bytes. Both pay for the bytes actually present. Keep datasets and executable content in separate media files.
+
+These measurements used an Apple M1 Max under variable concurrent load. Each row summarizes 100 in-memory validations after ten warmups. The [optimized Rust test](../crates/mdt-core/tests/header_limits.rs) reads a portable file and verifies its ID and hybrid proof. The [TypeScript test](../scripts/check-web-signatures.mjs) runs the web verifier on a decoded JSON document under Node 24. It uses a different fixture. The padded headers add TOML comments to isolate byte cost. The poll revision exercises named tables and real option and media descriptors.
+
+| Reader and input | TOML bytes | Body bytes | Median | 95th percentile |
+| --- | ---: | ---: | ---: | ---: |
+| Rust, ordinary post | 210 | 100 | 0.274 ms | 0.518 ms |
+| Rust, padded | 16,384 | 100 | 0.444 ms | 1.265 ms |
+| Rust, poll revision | 16,882 | 25 | 0.513 ms | 0.944 ms |
+| Rust, padded | 65,536 | 100 | 0.869 ms | 1.816 ms |
+| Rust, padded and full body | 65,536 | 262,144 | 2.410 ms | 3.963 ms |
+| Web, poll | 508 | 13 | 10.95 ms | 46.12 ms |
+| Web, padded | 65,536 | 13 | 13.43 ms | 80.95 ms |
+| Web, padded and full body | 65,536 | 262,144 | 15.98 ms | 44.20 ms |
+
+These samples exclude network, disk, media hashing, aggregate indexing and rendering. Scheduling load can move the tail substantially. In particular, avoid verifying a whole page of large posts synchronously on a browser's main thread. For local aggregate query costs see [question indexing](QUESTIONS.md#storage-and-performance).
+
+To repeat the measurements from the repository root, run
+
+```sh
+CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test -p mdt-core --release --test header_limits -- --include-ignored --nocapture --test-threads=1
+node scripts/check-web-signatures.mjs --fixtures-only --benchmark
+```
 
 ## On disk
 
@@ -180,9 +246,8 @@ existing destinations and never removes old copies or publishes anything. Once
 canonical copies exist, the rebuilt index prefers them. Keep private journals when
 restoring your own profile; documents alone do not carry local publication grants.
 
-`mdt.draft.v2` optionally includes `parents = ["version-id"]`. `draft edit` fills
-this field, copies editable media and preserves reply context. Ordinary v1 drafts
-remain accepted. Revision publication is idempotent, retains inherited media, and
+`mdt.draft.v3` optionally includes `parents = ["version-id"]`. `draft edit` fills
+this field, copies editable media and preserves reply context. Only v3 TOML drafts are accepted. Revision publication is idempotent, retains inherited media, and
 inherits privacy from the root and parents. `revise --replace-media --attach FILE`
 replaces inherited attachments; ordinary `--attach` adds to them. Revision text is
 literal Markdown. MDT edits do not change posts on other platforms.
@@ -212,7 +277,7 @@ Opening the upgraded app/profile migrates `social.json` to `social.toml`. Openin
 
 Once present, TOML is authoritative. A malformed file fails explicitly rather than loading stale JSON. A missing TOML file with a migration backup also fails; restore the desired data explicitly. Keep backups private: they may contain social connections, import cursors, or AI conversations. OAuth secrets stay in the OS credential store.
 
-Edit settings with the app/daemon closed, then reopen it to load changes. TOML comments are accepted; app saves regenerate formatting and do not preserve comments. Signed posts use TOML. Unsigned drafts can also use legacy JSON. Rebuilding preserves the exact canonical bytes. Upgraded peers exchange JSON envelopes with hybrid proofs. CLI output and private transaction histories also use JSON.
+Edit settings with the app/daemon closed, then reopen it to load changes. TOML comments are accepted; app saves regenerate formatting and do not preserve comments. Signed posts use TOML. Unsigned drafts use TOML or plain Markdown. Rebuilding preserves the exact canonical bytes. Upgraded peers exchange JSON envelopes with hybrid proofs. CLI output and private transaction histories also use JSON.
 
 ## Visibility and recovery
 
@@ -307,7 +372,7 @@ media/<sha256>
 
 `export ID post.md` writes adjacent `media/`. `export ID post.mdt.zip` packages the same data. Export never overwrites a different signed document or an existing ZIP. `ingest` accepts a Markdown file, a post directory or a ZIP; a retained root directory selects its `<root>.mdt` original. Use `library import` to import every version in a directory. Legacy adjacent `name.media/<sha256>` exports remain readable. Missing media is reported, while present media must match its signed digest and length. Ingest does not publish or crosspost, and re-importing an already public post does not make it private.
 
-Limits are 32 attachments, 50 MiB per attachment, 100 MiB total media and a 300 KiB document. ZIP input is bounded, single-volume, non-ZIP64, with at most 34 entries including an optional `media/` directory. Duplicate names, overlapping entries, unexpected files, special files, symlinks and unsafe paths are rejected. Collection bundles are not implemented.
+Limits are 32 attachments, 50 MiB per attachment, 100 MiB total media and a 512 KiB document. ZIP input is bounded, single-volume, non-ZIP64, with at most 34 entries including an optional `media/` directory. Duplicate names, overlapping entries, unexpected files, special files, symlinks and unsafe paths are rejected. Collection bundles are not implemented.
 
 ## Opt-in outbox watcher
 

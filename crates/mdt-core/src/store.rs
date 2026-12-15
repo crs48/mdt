@@ -102,6 +102,12 @@ pub struct Delivery {
     pub detail: Option<String>,
 }
 
+/// A page can always carry one maximum-size document. Keep room for framing
+/// and proof-group metadata separately from the sum of document sizes.
+pub const MAX_SYNC_FRAME: usize = 600 * 1024;
+pub const MAX_SYNC_POSTS: usize = 32;
+const _: () = assert!(crate::document::MAX_FILE < MAX_SYNC_FRAME);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncPage {
     pub posts: Vec<Document>,
@@ -505,6 +511,30 @@ impl Store {
         ai: Vec<crate::AiCredit>,
         feedback: Option<crate::FeedbackMetadata>,
     ) -> Result<Document> {
+        self.publish_with_interaction(
+            body,
+            reply_to,
+            attachments,
+            request,
+            destinations,
+            ai,
+            feedback,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_with_interaction(
+        &self,
+        body: String,
+        reply_to: Option<String>,
+        attachments: Vec<crate::Attachment>,
+        request: Option<(&str, &str)>,
+        destinations: &[crate::outbox::Destination],
+        ai: Vec<crate::AiCredit>,
+        feedback: Option<crate::FeedbackMetadata>,
+        interaction: Option<crate::questions::Interaction>,
+    ) -> Result<Document> {
         if let Some((key, fingerprint)) = request
             && let Some(post) = self.published_request(key, fingerprint)?
         {
@@ -546,6 +576,8 @@ impl Store {
             now(),
             ai,
             feedback,
+            interaction,
+            None,
         )?;
         let mut db = self.connection()?;
         let tx = db.transaction()?;
@@ -554,6 +586,7 @@ impl Store {
         {
             return Ok(post);
         }
+        crate::questions::check_publish(&tx, &post)?;
         Self::insert(&tx, &post)?;
         if let Some((key, fingerprint)) = request {
             tx.execute(
@@ -909,44 +942,41 @@ impl Store {
         let db = self.connection()?;
         let sql = match author {
             Some(_) => {
-                "SELECT l.seq,p.data,p.id FROM public_author_log l JOIN posts p ON p.id=l.post_id WHERE l.author=?2 AND l.seq>?1 AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author) ORDER BY l.seq LIMIT 33"
+                "SELECT l.seq,p.data,p.id FROM public_author_log l JOIN posts p ON p.id=l.post_id WHERE l.author=?2 AND l.seq>?1 AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=l.author) ORDER BY l.seq LIMIT ?3"
             }
             None => {
-                "SELECT l.seq,p.data,p.id FROM public_log l JOIN posts p ON p.id=l.post_id WHERE l.seq>?1 AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) AND ?2 IS NULL ORDER BY l.seq LIMIT 33"
+                "SELECT l.seq,p.data,p.id FROM public_log l JOIN posts p ON p.id=l.post_id WHERE l.seq>?1 AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) AND ?2 IS NULL ORDER BY l.seq LIMIT ?3"
             }
         };
         let mut query = db.prepare_cached(sql)?;
-        let rows = query
-            .query_map(params![after as i64, author], |r| {
-                Ok((
-                    r.get::<_, i64>(0)? as u64,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut rows = query.query(params![after as i64, author, (MAX_SYNC_POSTS + 1) as i64])?;
         let mut posts = Vec::new();
         let mut bytes = 0;
         let mut next = after;
-        let available = rows.len();
-        for (seq, raw, id) in rows {
-            if posts.len() == 32 || bytes + raw.len() + crate::proof::MAX_PROOF_TEXT > 512 * 1024 {
+        let mut more = false;
+        while let Some(row) = rows.next()? {
+            // The index stores an empty signature. Reserve the proof exactly
+            // once, using the same byte budget as Document::verify.
+            let raw = row.get_ref(1)?.as_str()?;
+            let reserved = raw.len() + crate::proof::MAX_PROOF_TEXT;
+            ensure!(
+                reserved <= crate::document::MAX_FILE,
+                "Oversized indexed post"
+            );
+            if posts.len() == MAX_SYNC_POSTS || bytes + reserved > crate::document::MAX_FILE {
+                more = true;
                 break;
             }
-            bytes += raw.len() + crate::proof::MAX_PROOF_TEXT;
-            next = seq;
+            bytes += reserved;
+            next = row.get::<_, i64>(0)? as u64;
             posts.push(crate::library::indexed_document(
                 self.root(),
                 &db,
-                &serde_json::from_str(&raw)?,
-                &id,
+                &serde_json::from_str(raw)?,
+                row.get_ref(2)?.as_str()?,
             )?);
         }
-        Ok(SyncPage {
-            more: posts.len() < available,
-            posts,
-            next,
-        })
+        Ok(SyncPage { posts, next, more })
     }
 
     /// Accept an explicitly public document fetched from a peer or gateway.
@@ -984,7 +1014,9 @@ impl Store {
     /// never advances the cursor, so retrying cannot silently skip a rejected event.
     pub fn ingest_page(&self, peer: &str, previous: u64, page: &SyncPage) -> Result<usize> {
         ensure!(
-            page.posts.len() <= 32 && page.next >= previous && page.next <= i64::MAX as u64,
+            page.posts.len() <= MAX_SYNC_POSTS
+                && page.next >= previous
+                && page.next <= i64::MAX as u64,
             "Invalid peer page"
         );
         ensure!(
@@ -992,7 +1024,7 @@ impl Store {
             "Non-advancing peer cursor"
         );
         ensure!(
-            serde_json::to_vec(page)?.len() <= 600 * 1024,
+            serde_json::to_vec(page)?.len() <= MAX_SYNC_FRAME,
             "Peer page exceeds byte limit"
         );
         for post in &page.posts {

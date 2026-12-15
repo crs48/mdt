@@ -68,7 +68,7 @@ enum Command {
         #[command(subcommand)]
         command: DraftCommand,
     },
-    /// Publish a plain Markdown file or an mdt.draft.v1 file with adjacent media.
+    /// Publish a plain Markdown file or an mdt.draft.v3 file with adjacent media.
     Publish {
         file: PathBuf,
         /// Submit the resulting public post to the witnesses pinned in this JSON policy.
@@ -658,6 +658,7 @@ async fn run(cli: Cli) -> Result<()> {
             return request(
                 &root,
                 Request::Revise {
+                    interaction: None,
                     parents,
                     witness_policy: witness_policy.map(absolute).transpose()?,
                     body,

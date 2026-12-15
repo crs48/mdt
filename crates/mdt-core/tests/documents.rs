@@ -18,7 +18,8 @@ fn file_id_hashes_canonical_markdown_and_header_edits_require_a_new_signature() 
         file.replace("name =", "name  ="),
         file.replace("\r\n", "\n"),
         format!("{file} "),
-        file.replace("mdt.post.v4", "mdt.post.v99"),
+        file.replace("mdt.post.v5", "mdt.post.v4"),
+        file.replace("mdt.post.v5", "mdt.post.v99"),
         file.replace("created_at = ", "created_at = 0.0 #"),
     ] {
         assert!(Document::from_markdown(&changed).is_err());
@@ -231,7 +232,7 @@ fn circle_and_ai_metadata_survive_hybrid_export() -> anyhow::Result<()> {
         include_str!("fixtures/sealed-ai-circle.mdt"),
     ] {
         let post = Document::from_markdown(file)?;
-        assert_eq!(post.metadata.format, "mdt.post.v4");
+        assert_eq!(post.metadata.format, "mdt.post.v5");
         assert_eq!(post.to_markdown()?, file);
     }
     Ok(())

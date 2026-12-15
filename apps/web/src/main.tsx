@@ -15,8 +15,13 @@ import "./web.css";
 
 import { Attachments } from "./Attachments";
 import { boundedBody } from "./verified-media";
-import { fileBytes, verify, type WebPost } from "./signature";
+import { fileBytes, maxFile, verifyPostBytes, type WebPost } from "./signature";
 import { Directory } from "./Directory";
+import { strip } from "../../desktop/src/display";
+import {
+  stripChoiceList,
+  stripPromptHeading,
+} from "../../desktop/src/questionMarker";
 
 function PublicPost({ id }: { id: string }) {
   const [verified, setVerified] = useState<{ post: WebPost; suite: string }>();
@@ -51,15 +56,11 @@ function PublicPost({ id }: { id: string }) {
           throw new Error(
             "This post is unavailable here. It may be withdrawn or not cached.",
           );
-        const post = JSON.parse(
-          new TextDecoder("utf-8", { fatal: true }).decode(
-            await boundedBody(response, 300 * 1024),
-          ),
-        ) as WebPost;
-        if (post.id !== id)
-          throw new Error("The server returned a different post");
-        const suite = await verify(post);
-        if (!controller.signal.aborted) setVerified({ post, suite });
+        const result = await verifyPostBytes(
+          await boundedBody(response, maxFile),
+          id,
+        );
+        if (!controller.signal.aborted) setVerified(result);
       })
       .catch((error) => {
         if (!controller.signal.aborted)
@@ -70,6 +71,20 @@ function PublicPost({ id }: { id: string }) {
   if (error) return <p role="alert">{error}</p>;
   if (!verified) return <p role="status">Loading and checking signature…</p>;
   const { post, suite } = verified;
+  const interaction = post.metadata.interaction;
+  const question = interaction?.kind === "question" ? interaction : null;
+  const poll = question && question.mode !== "text" ? question : null;
+  const prose = question ? strip(post.body) : post.body;
+  const context = question
+    ? stripPromptHeading(
+        stripChoiceList(prose, question.options),
+        question.prompt,
+      )
+    : prose;
+  // Preserve any signed display prelude while removing exact fallback copies.
+  const body = post.body.endsWith(prose)
+    ? post.body.slice(0, post.body.length - prose.length) + context
+    : post.body;
   return (
     <article className="public-post">
       <div className="post-heading">
@@ -94,7 +109,61 @@ function PublicPost({ id }: { id: string }) {
           public discovery and serving; copies may still be retained.
         </p>
       ) : null}
-      <Attachments key={post.id} post={post} />
+      {question && (
+        <div className="article-content markdown">
+          <p className="small muted">
+            {question.scope === "shared" ? "Shared" : "Independent"}{" "}
+            {poll ? "poll" : "question"}
+            {question.reuse_of && (
+              <>
+                {" · "}
+                <a href={`/p/${question.reuse_of}`}>View referenced question</a>
+              </>
+            )}
+          </p>
+          <h1>{question.prompt}</h1>
+        </div>
+      )}
+      <Attachments key={post.id} post={{ body, metadata: post.metadata }} />
+      {poll && (
+        <div className="markdown my-5">
+          <strong>
+            {poll.mode === "single"
+              ? "Single-choice poll"
+              : "Multiple-choice poll"}
+          </strong>
+          <ul>
+            {poll.options.map(({ id, label }) => (
+              <li key={id}>{label}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {interaction?.kind === "poll_report" && (
+        <details>
+          <summary>
+            {interaction.question_ids.length === 1
+              ? "Question covered by this report"
+              : `${interaction.question_ids.length} question posts covered by this report`}
+          </summary>
+          <p className="small my-3">
+            The signer supplied this list. The browser verifies the signature
+            without checking each question or recounting responses.
+          </p>
+          <ul className="space-y-2 mb-5">
+            {interaction.question_ids.map((id) => (
+              <li key={id}>
+                <a href={`/p/${id}`} title={id}>
+                  {id === post.metadata.reply_to
+                    ? "Parent question"
+                    : "Question"}{" "}
+                  <code>{id.slice(0, 12)}…</code>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <p className="small">Author signature verified in your browser.</p>
       {post.metadata.revision ? (
         <p className="small">

@@ -156,7 +156,7 @@ See the [deployment and customization guide](../apps/site/README.md). The genera
 
 ## Portable files and watched publishing
 
-See [portable files and recovery](FILES.md) for the format, folder layout and backup boundary. Use a fresh profile for `mdt.post.v4` and `mdt.withdrawal.v3`. Upgrade peers and trackers together. `mdt library` reports `mdt.library.v3`, `content_files`, the supported formats and the fact that the content tree includes private imports. Folder placement never grants publication permission.
+See [portable files and recovery](FILES.md) for the format, folder layout and backup boundary. Use a fresh profile for `mdt.post.v5` and `mdt.withdrawal.v3`. Upgrade peers and trackers together. `mdt library` reports `mdt.library.v3`, `content_files`, the supported formats and the fact that the content tree includes private imports. Folder placement never grants publication permission.
 
 ```sh
 mdt library
@@ -186,9 +186,9 @@ profile. It returns the number of posts whose proofs were replaced in
 `library/proofs/` with the files when backing up. A standalone `mdt export`
 includes everything needed to verify the post offline.
 
-The corresponding RPC methods are `library_info`, `compact_proofs`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. `draft new` and signed exports write TOML front matter between `+++` lines. Plain Markdown and legacy JSON drafts remain supported. Publish unsigned drafts; ingest signed files. CLI/RPC responses remain JSON.
+The corresponding RPC methods are `library_info`, `compact_proofs`, `draft_new`, `validate_draft`, `publish_file`, `file_path`, `export_file`, `ingest_file`, `index_rebuild` and `watch_outbox`. Paths in RPC requests must be absolute; `mdt schema` describes all fields. `draft new` and signed exports write TOML front matter between `+++` lines. Publish plain Markdown or an unsigned `mdt.draft.v3` TOML draft. Ingest signed files. CLI/RPC responses remain JSON.
 
-Revision/collection methods are `revise`, `history`, `read_version`, `draft_edit`, `import_collection`, `export_collection` and `organize_library`. `revise` accepts sorted/distinct parent IDs (the CLI sorts them), literal Markdown, optional absolute attachment paths, `keep_media` (default true), and an idempotency key. The CLI accepts `-` for stdin and `--replace-media` to drop inherited attachments. `draft edit` copies the selected body/media into an unsigned v2 draft with signed-parent IDs to use when publishing. Neither route edits social-platform posts.
+Revision/collection methods are `revise`, `history`, `read_version`, `draft_edit`, `import_collection`, `export_collection` and `organize_library`. `revise` accepts sorted/distinct parent IDs (the CLI sorts them), literal Markdown, optional absolute attachment paths, `keep_media` (default true), and an idempotency key. The CLI accepts `-` for stdin and `--replace-media` to drop inherited attachments. `draft edit` copies the selected body/media into an unsigned v3 draft with signed-parent IDs to use when publishing. To revise a question or answer, use `mdt draft edit POST_ID`, keep the [interaction table](FILES.md#where-to-put-data) and run `mdt publish PATH --literal`. The equivalent RPC revision includes `interaction`. A plain-text revision of a structured post is rejected. Neither route edits social-platform posts.
 
 History reports the root, current verified `heads`, paginated `versions`, and a `next` cursor. Each version includes `verified`, `pending` or `invalid` ancestry status. Multiple heads are a real branch conflict; merge selected heads explicitly. Public-only history/query never reveals private versions. Local feeds and search show verified current heads; exact `read` requests preserve original versions. Library statistics count retained documents, including historical versions.
 

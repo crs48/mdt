@@ -462,3 +462,107 @@ async fn filesystem_alone_recovers_all_local_indexes_and_private_state() {
     assert!(!config.enabled && !config.cache_posts && !config.sync_connections);
     assert_eq!(recovered.store.public_page(0).unwrap().posts.len(), 1);
 }
+
+#[tokio::test]
+async fn typed_drafts_bind_request_ids_and_update_only_the_selected_ballot() {
+    use std::path::Path;
+    let root = tempfile::tempdir().unwrap();
+    let app = host(root.path());
+    let draft = |fields: &str, body: &str| {
+        let path = app.store.create_draft(None).unwrap();
+        let file = fs::read_to_string(&path).unwrap();
+        let (header, _) = file.split_once("\n+++\n").unwrap();
+        fs::write(&path, format!("{header}\n{fields}\n+++\n{body}")).unwrap();
+        path
+    };
+    let publish = |path: &Path| Request::PublishFile {
+        path: path.into(),
+        witness_policy: None,
+        idempotency_key: None,
+        resolve_mentions: false,
+        destinations: vec![],
+    };
+    let question = draft(
+        r#"[interaction]
+kind = "question"
+v = 1
+prompt = "Pick one"
+scope = "shared"
+mode = "single"
+options = [{id="a",label="Art"}, {id="b",label="Books"}]"#,
+        "# Pick one",
+    );
+    let checked = app
+        .call(Request::ValidateDraft {
+            path: question.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(checked["interaction"]["options"][1]["label"], "Books");
+    let poll = app.call(publish(&question)).await.unwrap();
+    assert_eq!(poll["post"]["body"], "# Pick one");
+    assert_eq!(poll["post"]["metadata"]["interaction"]["kind"], "question");
+    let id = poll["post"]["id"].as_str().unwrap();
+    let fields = format!(
+        r#"reply_to = "{id}"
+[interaction]
+kind = "answer"
+v = 1
+profile = true
+choice_ids = ["a"]"#
+    );
+    let answer = draft(&fields, "My choice.");
+    let vote = app.call(publish(&answer)).await.unwrap();
+    let answer_id = vote["post"]["id"].as_str().unwrap();
+    assert_eq!(app.call(publish(&answer)).await.unwrap()["replayed"], true);
+    let update = |path: &Path, from: &str, to: &str| {
+        let text = fs::read_to_string(path).unwrap();
+        let changed = text.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+        assert_ne!(text, changed);
+        fs::write(path, changed).unwrap();
+    };
+    update(&answer, "a", "b");
+    let mismatch = app.call(publish(&answer)).await.unwrap_err();
+    assert!(
+        mismatch.to_string().to_lowercase().contains("key"),
+        "{mismatch}"
+    );
+    let duplicate = draft(&fields, "Again.");
+    assert!(
+        app.call(publish(&duplicate))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("Already answered")
+    );
+    let edit = app.store.create_revision_draft(answer_id, None).unwrap();
+    update(&edit, "a", "missing");
+    assert!(app.call(publish(&edit)).await.is_err());
+    let untyped = Request::Revise {
+        interaction: None,
+        parents: vec![answer_id.into()],
+        witness_policy: None,
+        body: "Plain text".into(),
+        attachments: vec![],
+        keep_media: true,
+        idempotency_key: None,
+    };
+    assert!(
+        app.call(untyped)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("draft edit")
+    );
+    assert_eq!(app.store.question_totals(id).unwrap().counts["a"], 1);
+    update(&edit, "missing", "b");
+    let changed = app.call(publish(&edit)).await.unwrap();
+    assert_eq!(changed["post"]["body"], vote["post"]["body"]);
+    assert_ne!(changed["post"]["id"], answer_id);
+    assert_eq!(app.call(publish(&edit)).await.unwrap()["replayed"], true);
+    let totals = app.store.question_totals(id).unwrap();
+    assert_eq!(
+        (totals.total, totals.counts["a"], totals.counts["b"]),
+        (1, 0, 1)
+    );
+}

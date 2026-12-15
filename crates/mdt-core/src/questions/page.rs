@@ -1,6 +1,6 @@
 //! Page the compact index first. Fetch full signed bodies only for the selected
 //! questions, the viewer, and either one profile or one page of respondents.
-use super::{Answer, Prompt, Question, index, selection};
+use super::{Answer, Interaction, Prompt, Question, index};
 use crate::{Document, Store, document::valid_id};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -92,7 +92,7 @@ impl Store {
             let mut question = read_question(&db, &id, &mut bytes)?;
             let mut heads = db.prepare_cached(
                 "SELECT h.id,h.id=s.id FROM question_heads h JOIN question_slots s USING(question,author)
-                 WHERE h.question=? ORDER BY h.author,h.id"
+                 WHERE h.question=(SELECT pool FROM available_questions WHERE id=?) ORDER BY h.author,h.id"
             )?;
             let mut rows = heads.query([&id])?;
             while let Some(row) = rows.next()? {
@@ -127,13 +127,30 @@ fn signed_post(db: &Connection, raw: &str) -> Result<Document> {
 }
 
 fn read_question(db: &Connection, id: &str, bytes: &mut usize) -> Result<Question> {
-    let (raw, json, current): (String,String,bool) = db.prepare_cached(
-        "SELECT p.data,q.prompt,q.current FROM available_questions q JOIN posts p ON p.id=q.id WHERE q.id=?"
-    )?.query_row([id], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.context("Question unavailable")?;
+    // A reference cannot redirect an answer to a different definition,
+    // a private copy, or a question unavailable on this device.
+    let (raw, json, current, fingerprint, answer_to): (String, String, bool, String, String) = db
+        .prepare_cached(
+            "SELECT p.data,q.prompt,q.current,q.fingerprint,coalesce(target.id,q.id)
+             FROM available_questions q JOIN posts p ON p.id=q.id
+             LEFT JOIN available_questions target
+               ON target.id=json_extract(q.prompt,'$.reuse_of') AND target.pool=q.pool
+             WHERE q.id=?",
+        )?
+        .query_row([id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .optional()?
+        .context("Question unavailable")?;
     *bytes += raw.len() + json.len() + crate::proof::MAX_PROOF_TEXT;
     let prompt: Prompt = serde_json::from_str(&json)?;
     let totals = index::totals(db, id, &prompt)?;
+    let (askers, instances) = index::stats(db, id)?;
     Ok(Question {
+        askers,
+        instances,
+        fingerprint,
+        answer_to,
         post: signed_post(db, &raw)?,
         prompt,
         current,
@@ -154,10 +171,9 @@ fn add_answer(
         .query_row([id], |r| r.get(0))?;
     *bytes += raw.len() + crate::proof::MAX_PROOF_TEXT;
     let post = signed_post(db, &raw)?;
-    let selection = if valid {
-        selection(&post.body, &q.prompt)
-    } else {
-        None
+    let selection = match &post.metadata.interaction {
+        Some(Interaction::Answer(a)) if valid && a.matches(&q.prompt) => Some(a.clone()),
+        _ => None,
     };
     q.answers.push(Answer { post, selection });
     Ok(())
@@ -165,8 +181,9 @@ fn add_answer(
 
 fn viewer(db: &Connection, q: &mut Question, me: &str, bytes: &mut usize) -> Result<()> {
     let mut heads = db.prepare_cached(
-        "SELECT h.id,s.id IS NOT NULL FROM question_heads h JOIN question_slots s USING(question,author)
-         WHERE h.question=? AND h.author=? ORDER BY h.id LIMIT ?"
+        "SELECT h.id,h.id IS s.id AS counted FROM question_heads h JOIN question_slots s USING(question,author)
+         WHERE h.question=(SELECT pool FROM available_questions WHERE id=?) AND h.author=?
+         ORDER BY counted DESC,h.id LIMIT ?"
     )?;
     let mut rows = heads.query(params![q.post.id, me, VIEWER_HEADS])?;
     while let Some(row) = rows.next()? {
@@ -186,8 +203,9 @@ fn detail(db: &Connection, query: &QuestionQuery, me: &str, limit: usize) -> Res
     let total =
         q.totals.total as usize - q.answers.iter().filter(|a| a.selection.is_some()).count();
     let mut stmt = db.prepare_cached(
-        "SELECT author,id FROM question_slots WHERE question=? AND author>? AND author<>? AND id IS NOT NULL
-         ORDER BY author LIMIT ?"
+        "SELECT author,id FROM question_slots
+         WHERE question=(SELECT pool FROM available_questions WHERE id=?)
+         AND author>? AND author<>? AND id IS NOT NULL ORDER BY author LIMIT ?",
     )?;
     let mut rows = stmt.query(params![id, after, me, limit as i64 + 1])?;
     let mut shown = 0;
@@ -240,7 +258,7 @@ fn browse(db: &Connection, query: &QuestionQuery, me: &str, limit: usize) -> Res
         Scope::Answered => "b.id IS NOT NULL",
         Scope::Featured => "b.id IS NOT NULL AND b.featured",
         Scope::Compare => {
-            "q.id IN (
+            "q.pool IN (
             SELECT question FROM question_slots WHERE author=?1 AND id IS NOT NULL
             UNION SELECT question FROM question_slots WHERE author=?2 AND id IS NOT NULL
         )"
@@ -255,25 +273,38 @@ fn browse(db: &Connection, query: &QuestionQuery, me: &str, limit: usize) -> Res
         "''"
     };
     let mine = if matches!(query.scope, Scope::Compare | Scope::Unanswered) {
-        "LEFT JOIN question_slots a ON a.question=q.id AND a.author=?1"
+        "LEFT JOIN question_slots a ON a.question=q.pool AND a.author=?1"
     } else {
         ""
     };
     let (profile, theirs) = match query.scope {
         Scope::Answered | Scope::Featured => (
-            "JOIN question_slots b ON b.question=q.id AND b.author=?2",
+            "JOIN question_slots b ON b.question=q.pool AND b.author=?2",
             "b.id",
         ),
         Scope::Asked | Scope::Compare => (
-            "LEFT JOIN question_slots b ON b.question=q.id AND b.author=?2",
+            "LEFT JOIN question_slots b ON b.question=q.pool AND b.author=?2",
             "b.id",
         ),
         _ => ("", "NULL"),
     };
+    // Select the representative before counting and applying the cursor.
+    // Asking credits stay with the actual asker. Answered profiles can still
+    // reach older versions after an edit changes the definition.
+    let askers = if matches!(query.scope, Scope::Asked) {
+        "AND candidate.author=?2"
+    } else {
+        ""
+    };
     let base = format!(
         "SELECT q.id,q.created,{theirs} AS theirs,{category} AS category
          FROM available_questions q {mine} {profile}
-         WHERE {scope} AND (?3='' OR instr(lower(q.title), lower(?3))>0)"
+         WHERE {scope} AND (?3='' OR instr(lower(q.title), lower(?3))>0)
+           AND q.id=(
+             SELECT candidate.id FROM available_questions candidate
+             WHERE candidate.pool=q.pool {askers}
+             ORDER BY candidate.current DESC,candidate.created DESC,candidate.id DESC LIMIT 1
+           )"
     );
     let mut page = QuestionPage::default();
     let filter = if matches!(query.scope, Scope::Compare) {

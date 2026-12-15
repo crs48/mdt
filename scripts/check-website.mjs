@@ -109,7 +109,7 @@ try {
   assert.equal(read("dist/index.html"), html);
   writeFileSync("site-data/posts.json", JSON.stringify([post]));
   const signed = JSON.parse(read("site-data/profile.json"));
-  assert.equal(post.metadata.format, "mdt.post.v4");
+  assert.equal(post.metadata.format, "mdt.post.v5");
   assert.equal(signed.profile.author, post.metadata.author);
   assert.match(signed.signature, /^[A-Za-z0-9_-]{171}$/);
   const swapped = Buffer.from(signed.signature, "base64url");

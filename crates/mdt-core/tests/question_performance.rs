@@ -6,7 +6,7 @@
 use anyhow::Result;
 use mdt_core::{
     Document, Identity, Store,
-    questions::{QuestionQuery, Scope},
+    questions::{Interaction, OptionLabel, Prompt, QuestionQuery, Scope, Selection},
     store::SyncPage,
 };
 use std::time::Instant;
@@ -40,21 +40,39 @@ fn public_question_reads() -> Result<()> {
     let store = Store::open(dir.path())?;
     let author = Identity::generate();
     let ask = || {
-        Document::create(&author, "Author", r#"<!--mdt-question:{"v":1,"mode":"single","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}-->
-
-Pick one"#.into(), None, None)
+        Document::create_interactive(
+            &author,
+            "Author",
+            "Pick one\n\n- A\n- B".into(),
+            None,
+            Interaction::Question(Prompt {
+                prompt: "Pick one".into(),
+                scope: "independent".into(),
+                reuse_of: None,
+                v: 1,
+                mode: "single".into(),
+                options: [("a", "A"), ("b", "B")]
+                    .into_iter()
+                    .map(|(id, label)| OptionLabel {
+                        id: id.into(),
+                        label: label.into(),
+                    })
+                    .collect(),
+            }),
+        )
     };
     let q = ask()?;
     let vote = || {
-        Document::create(
+        Document::create_interactive(
             &Identity::generate(),
             "Voter",
-            format!(
-                "<!--mdt-answer:{{\"v\":1,\"profile\":true,\"choice_ids\":[\"a\"]}}-->\n\nA{}",
-                "x".repeat(1024)
-            ),
+            format!("A{}", "x".repeat(1024)),
             Some(q.id.clone()),
-            None,
+            Interaction::Answer(Selection {
+                v: 1,
+                profile: true,
+                choice_ids: Some(vec!["a".into()]),
+            }),
         )
     };
     let ordinary = || Document::create(&author, "Author", "x".repeat(1024), None, None);

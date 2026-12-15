@@ -2,25 +2,33 @@ import type { Post } from "./types";
 
 // Display helpers only. Export, verify and revise against the original body.
 const display = /^<!--mdt-display:.*?-->\n\n/;
-const marker = /^<!--mdt-(question|answer|poll-report):(.*?)-->\n\n/;
-
-export const interactionMarker = (body: string) =>
-  marker.exec(body.replace(display, ""));
-export const stripInteraction = (body: string) => body.replace(marker, "");
-export const questionContent = (p: Post) =>
-  stripInteraction(p.body.replace(display, ""));
+export const questionContent = (p: Post) => p.body.replace(display, "");
 
 export function questionLink(post: Post) {
   if (post.metadata.source) return null;
-  const kind = interactionMarker(post.body)?.[1];
+  const kind = post.metadata.interaction?.kind;
   return kind === "question" ? post.id : kind ? post.metadata.reply_to : null;
 }
 
-// Strip only an exact trailing list that the ballot will render interactively.
+// An editor may add a final newline. Keep unrelated lists and prose intact.
+export function stripChoiceList(body: string, options: { label: string }[]) {
+  if (!options.length) return body;
+  const text = body.replace(/\r?\n$/, "");
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const list = options.map((o) => "- " + o.label).join(newline);
+  if (text === list) return "";
+  const suffix = newline + newline + list;
+  return text.endsWith(suffix) ? text.slice(0, -suffix.length) : body;
+}
+
+// Only remove a literal copy of the signed question. A hand-written file
+// may start right away with a paragraph that belongs in the context.
+export function stripPromptHeading(body: string, prompt: string) {
+  const [first] = body.split(/\r?\n/, 1);
+  if (first !== "# " + prompt && first !== prompt) return body;
+  return body.slice(first.length).replace(/^(?:\r?\n){1,2}/, "");
+}
+
 export function promptProse(post: Post, options: { label: string }[]) {
-  const body = questionContent(post);
-  const suffix = "\n\n" + options.map((o) => "- " + o.label).join("\n");
-  return options.length && body.endsWith(suffix)
-    ? body.slice(0, -suffix.length)
-    : body;
+  return stripChoiceList(questionContent(post), options);
 }

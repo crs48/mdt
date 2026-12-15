@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the actual MDT binary without public network access or user data."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,12 @@ def call(profile, *args, stdin=None, expected=0):
 with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
     root = Path(directory)
     call(root, 'init', '--name', 'CLI integration fixture')
-    schema = call(root, 'schema')['data']['request']
+    description = call(root, 'schema')['data']
+    limits = description['limits']
+    assert limits['header_bytes'] == 64 * 1024
+    assert limits['body_bytes'] == 256 * 1024
+    assert limits['file_bytes'] == limits['wire_bytes'] == 512 * 1024
+    schema = description['request']
     assert schema['oneOf']
     daemon = subprocess.Popen([binary, '--profile', str(root), 'serve', '--local-only'], env=environment(root), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -56,6 +62,9 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
         assert page['posts'][0]['id'] != next_page['posts'][0]['id'] and next_page['next'] is None
         read = call(root, 'read', first['id'])['data']
         assert read['signature'] and read['metadata']['attachments']
+        assert read['metadata']['format'] == 'mdt.post.v5'
+        canonical = f"+++\n{read['header']}+++\n{read['body']}".encode('utf-8')
+        assert read['id'] == hashlib.sha256(canonical).hexdigest()
         call(root, 'query', '--limit', '0', expected=2)
         mcp_input = '\n'.join(json.dumps(value) for value in [
             {'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'fixture','version':'1'}}},
