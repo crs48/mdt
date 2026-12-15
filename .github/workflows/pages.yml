@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/pages.yml
       - scripts/sign-macos.sh
+      - apps/desktop/src-tauri/Entitlements.plist
       - scripts/build-desktop.sh
       - scripts/publish-desktop.sh
       - scripts/check-release.sh
@@ -101,7 +102,7 @@ jobs:
       - run: node --test apps/landing/tests/platform.test.mjs
       - run: pnpm --dir apps/landing check
       - name: Validate the release mode
-        run: '[[ "$MDT_RELEASE_MODE" == preview || "$MDT_RELEASE_MODE" == signed ]]'
+        run: '[[ "$MDT_RELEASE_MODE" =~ ^(preview|macos|signed)$ ]]'
       - name: Test publication with disposable files and no network
         run: bash scripts/check-release.sh
       - name: Build the public landing site
@@ -133,7 +134,7 @@ jobs:
             environment: windows-signing
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
-    environment: ${{ vars.MDT_RELEASE_MODE == 'signed' && matrix.environment || 'desktop-preview' }}
+    environment: ${{ (vars.MDT_RELEASE_MODE == 'signed' || (vars.MDT_RELEASE_MODE == 'macos' && matrix.os == 'macOS')) && matrix.environment || 'desktop-preview' }}
     permissions:
       contents: read
       id-token: write
@@ -146,7 +147,7 @@ jobs:
           name: desktop-${{ matrix.os }}
           path: release-assets
       - name: Sign, notarize and validate the universal application
-        if: runner.os == 'macOS' && env.MDT_RELEASE_MODE == 'signed'
+        if: runner.os == 'macOS' && (env.MDT_RELEASE_MODE == 'signed' || env.MDT_RELEASE_MODE == 'macos')
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -159,7 +160,7 @@ jobs:
           scripts/sign-macos.sh "$RUNNER_TEMP/bundle/MDT.app"
           mv signed-macos/MDT-macos-*.zip release-assets/MDT-macOS.zip
       - name: Check the exact archive going to users
-        if: runner.os == 'macOS' && env.MDT_RELEASE_MODE == 'signed'
+        if: runner.os == 'macOS' && (env.MDT_RELEASE_MODE == 'signed' || env.MDT_RELEASE_MODE == 'macos')
         run: python3 apps/landing/scripts/check-preview.py release-assets/MDT-macOS.zip
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         if: runner.os == 'Windows' && env.MDT_RELEASE_MODE == 'signed'

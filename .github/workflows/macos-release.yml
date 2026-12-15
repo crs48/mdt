@@ -10,7 +10,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     environment: macos-signing
-    timeout-minutes: 65
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -21,8 +21,9 @@ jobs:
           node-version: 24
       - name: Build from the locked dependency graph
         run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
           pnpm install --frozen-lockfile
-          pnpm tauri build --ci --no-sign --bundles app --config apps/desktop/src-tauri/tauri.conf.json -- --locked
+          pnpm tauri build --ci --target universal-apple-darwin --no-sign --bundles app --config apps/desktop/src-tauri/tauri.conf.json -- --locked
       - name: Sign, notarize and verify the app
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -31,7 +32,12 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
-        run: scripts/sign-macos.sh target/release/bundle/macos/MDT.app
+        run: scripts/sign-macos.sh target/universal-apple-darwin/release/bundle/macos/MDT.app
+      - name: Launch the signed universal candidate with a disposable profile
+        run: |
+          MDT_VERSION="$(jq -er .version apps/desktop/src-tauri/tauri.conf.json)"
+          export MDT_VERSION
+          python3 apps/landing/scripts/check-preview.py signed-macos/MDT-macos-*.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: MDT-macOS-${{ github.sha }}
