@@ -56,7 +56,7 @@ export function CommunityPanel({ community: c }: { community: Community }) {
   const problem = !offer
     ? "Paste the complete Markdown invitation."
     : offer.recipient !== c.author
-      ? "This invitation is for another MDT key."
+      ? "This invitation is for another MDT membership key."
       : offer.root !== root
         ? "This invitation belongs to another community."
         : "";
@@ -112,7 +112,7 @@ export function CommunityPanel({ community: c }: { community: Community }) {
           />
           <SendBluesky items={c.bluesky ?? []} available={c.available} />
           <details>
-            <summary>Invite offline with an MDT key</summary>
+            <summary>Invite offline with an MDT membership key</summary>
             {!!c.available && (
               <form
                 onSubmit={(event) => {
@@ -121,7 +121,7 @@ export function CommunityPanel({ community: c }: { community: Community }) {
                 }}
               >
                 <label>
-                  Friend’s public MDT key
+                  Friend’s public MDT membership key
                   <input
                     value={recipient}
                     spellCheck={false}
@@ -212,11 +212,11 @@ export function CommunityPanel({ community: c }: { community: Community }) {
           {member ? "Accept another endorsement" : "Use an offline invitation"}
         </summary>
         <p className="small muted">
-          Send this public MDT key to your friend. They can invite you even
-          while the tracker is offline.
+          Send this public MDT membership key to your friend. They can invite
+          you even while the tracker is offline.
         </p>
         <code>{c.author}</code>
-        <Button onClick={() => copy(c.author)}>Copy my public key</Button>
+        <Button onClick={() => copy(c.author)}>Copy my membership key</Button>
         <label>
           Signed invitation
           <textarea

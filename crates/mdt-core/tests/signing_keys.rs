@@ -302,3 +302,22 @@ fn symlinked_seed_is_never_migrated() -> Result<()> {
     assert!(vault.entries.lock().unwrap().is_empty());
     Ok(())
 }
+
+#[test]
+fn membership_reopens_with_the_same_keychain_credential() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let vault = Arc::new(TestVault::default());
+    let founder = Store::open_with_keychain(dir.path(), vault.clone())?;
+    founder.community_found()?;
+    let root = founder.identity().public_key();
+    assert_eq!(root, founder.community_status()?.root);
+    let recipient = Identity::generate().public_key();
+    let invitation = founder.community_invite(&recipient)?;
+    drop(founder);
+    let reopened = Store::open_with_keychain(dir.path(), vault.clone())?;
+    assert_eq!(root, reopened.community_status()?.root);
+    assert_eq!(reopened.community_invite(&recipient)?, invitation);
+    assert_eq!(vault.entries.lock().unwrap().len(), 1);
+    check_protected(dir.path());
+    Ok(())
+}

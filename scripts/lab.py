@@ -246,7 +246,10 @@ def cohort(row):
 
 def metrics(row):
     result = row["result"]
-    values = {name: result.get(name) for name in ["setup_ms", "transfer_ms", "fetch_p50_ms", "fetch_p95_ms", "recovery_ms"]}
+    values = {name: result.get(name) for name in ["setup_ms", "transfer_ms", "fetch_p50_ms", "fetch_p95_ms", "recovery_ms", "total_ms"]}
+    # Include teardown and profiler/finalization overhead, which phase timings omit.
+    if isinstance(row.get("wall_seconds"), (int, float)):
+        values["process_wall_ms"] = row["wall_seconds"] * 1000
     values["peak_rss_bytes"] = row["resources"].get("peak_rss_bytes")
     return {name: value for name, value in values.items() if isinstance(value, (int, float))}
 
@@ -304,7 +307,7 @@ def compare(before, after, threshold):
     if len({cohort(row) for row in base + new}) != 1:
         raise RuntimeError("Incompatible scenario, environment, backend, or profiling mode")
     changes = {}
-    for metric in ["setup_ms", "fixture_ms", "transfer_ms", "fetch_p50_ms", "fetch_p95_ms", "fetch_p99_ms", "recovery_ms"]:
+    for metric in ["setup_ms", "fixture_ms", "transfer_ms", "fetch_p50_ms", "fetch_p95_ms", "fetch_p99_ms", "recovery_ms", "total_ms"]:
         old = statistics.median(row["result"][metric] for row in base)
         value = statistics.median(row["result"][metric] for row in new)
         changes[metric] = {"baseline": old, "candidate": value, "change_fraction": value / old - 1 if old else None}
@@ -353,18 +356,19 @@ def update_history():
                          **metrics(row), "warnings": len(row.get("warnings", {}).get("alerts", []))})
         except (OSError, ValueError, KeyError):
             continue
-    fields = ["run", "utc", "status", "scenario", "profiled", "source", "setup_ms", "transfer_ms", "fetch_p50_ms", "fetch_p95_ms", "recovery_ms", "peak_rss_bytes", "warnings"]
+    fields = ["run", "utc", "status", "scenario", "profiled", "source", "setup_ms", "transfer_ms", "fetch_p50_ms", "fetch_p95_ms", "recovery_ms", "total_ms", "process_wall_ms", "peak_rss_bytes", "warnings"]
     with (OUTPUT / "history.csv").open("w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
     lines = ["# MDT profiling history", "", "All raw artifacts are retained. Compare matching cohorts; warnings need investigation.", "",
-             "| Run (UTC) | Scenario | Profile | Status | Fetch p95 ms | Peak MiB | Flags |", "| --- | --- | --- | --- | --- | --- | --- |"]
+             "| Run (UTC) | Scenario | Profile | Status | Process time s | Fetch p95 ms | Peak MiB | Flags |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for row in reversed(rows):
         profile = f"[saved]({row['run']}/profile.json.gz)" if row["profiled"] and (OUTPUT / row["run"] / "profile.json.gz").exists() else "—"
         p95 = f"{row['fetch_p95_ms']:.1f}" if "fetch_p95_ms" in row else "—"
         memory = f"{row['peak_rss_bytes'] / 1048576:.1f}" if "peak_rss_bytes" in row else "—"
-        lines.append(f"| [{row['run']}]({row['run']}/summary.json) | {row['scenario']} | {profile} | {row['status']} | {p95} | {memory} | [{row['warnings']}]({row['run']}/warnings.json) |")
+        duration = f"{row['process_wall_ms'] / 1000:.2f}" if "process_wall_ms" in row else "—"
+        lines.append(f"| [{row['run']}]({row['run']}/summary.json) | {row['scenario']} | {profile} | {row['status']} | {duration} | {p95} | {memory} | [{row['warnings']}]({row['run']}/warnings.json) |")
     (OUTPUT / "HISTORY.md").write_text("\n".join(lines) + "\n")
 
 

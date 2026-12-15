@@ -91,7 +91,7 @@ impl Ask {
     }
     fn row(&self, handle: Option<&str>) -> Result<Value> {
         Ok(
-            json!({"id":self.id(),"author":self.author,"handle":handle,"intro":self.intro,"expires":self.issued+LIFETIME,"to":self.to,"link":self.link()?}),
+            json!({"id":self.id(),"author":self.author,"post_key":self.author,"handle":handle,"intro":self.intro,"expires":self.issued+LIFETIME,"to":self.to,"link":self.link()?}),
         )
     }
 }
@@ -172,7 +172,7 @@ impl Social {
         let did = owner.did.clone();
         let root = self.membership(move |_| listing.verify(&did)).await?;
         Ok(Some(
-            json!({"did":owner.did,"handle":owner.handle,"author":author,"root":root}),
+            json!({"did":owner.did,"handle":owner.handle,"author":author,"post_key":author,"root":root}),
         ))
     }
     pub async fn find_sponsor(&self, handle: &str) -> Result<Value> {
@@ -414,7 +414,7 @@ impl Social {
                 } else {
                     "Following"
                 };
-                (did.as_str(), relation)
+                (did, relation)
             })
             .filter(|(_, relation)| inbox || *relation != "Follower")
             .collect();
@@ -425,7 +425,7 @@ impl Social {
         for chunk in candidates.get(offset..end).unwrap_or_default().chunks(4) {
             let mut jobs = tokio::task::JoinSet::new();
             for &(did, relation) in chunk {
-                let did = did.to_owned();
+                let did = did.clone();
                 let social = self.clone();
                 let me = me.clone();
                 jobs.spawn(async move {
@@ -449,7 +449,7 @@ impl Social {
                     };
                     if social
                         .store
-                        .is_blocked(row["author"].as_str().context("No author")?)?
+                        .is_blocked(row["post_key"].as_str().context("No author")?)?
                     {
                         return Ok(None);
                     }

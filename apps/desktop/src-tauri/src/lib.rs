@@ -335,10 +335,10 @@ async fn snapshot(
         let (feed, morning) = if morning.unwrap_or(false) {
             let (page, details) = store.morning_page(cursor)?;
             (page, Some(details))
-        } else if community.unwrap_or(false) && !following && author.is_none() && tag.is_none() {
+        } else if community.unwrap_or(false) && !following {
             (
                 store.community_page(cursor, |cursor| {
-                    store.filtered_feed(cursor, false, None, None)
+                    store.filtered_feed(cursor, false, author.as_deref(), tag.as_deref())
                 })?,
                 None,
             )

@@ -1,5 +1,6 @@
 """Runner checks: comparable cohorts, robust alerts, units and bounded cleanup."""
 import importlib.util
+import csv
 from pathlib import Path
 import sys
 import tempfile
@@ -37,6 +38,36 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(lab.parse_resources(path, False)["peak_rss_bytes"], 123456)
             path.write_text("Maximum resident set size (kbytes): 123\n")
             self.assertEqual(lab.parse_resources(path, True)["peak_rss_bytes"], 123 * 1024)
+
+    def test_teardown_and_process_overhead_regressions_are_visible(self):
+        baseline = row()
+        baseline["result"]["total_ms"] = 6900
+        baseline["wall_seconds"] = 7.0
+        candidate = row()
+        candidate["result"]["total_ms"] = 14800
+        candidate["wall_seconds"] = 15.0
+        alerts = lab.deviations(candidate, [baseline] * 3)["alerts"]
+        self.assertEqual({a["metric"] for a in alerts}, {"total_ms", "process_wall_ms"})
+        candidate["result"]["total_ms"] = 6900
+        alerts = lab.deviations(candidate, [baseline] * 3)["alerts"]
+        self.assertEqual([a["metric"] for a in alerts], ["process_wall_ms"])
+        self.assertEqual(alerts[0]["value"], 15000)
+
+    def test_history_exports_complete_run_timings(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(lab, "OUTPUT", Path(root)):
+            run = Path(root) / "fixture"
+            run.mkdir()
+            summary = row()
+            summary["environment"].update(started_at_utc="2026-11-29T12:00:00Z", source_fingerprint="fixture")
+            summary["result"]["total_ms"] = 14800
+            summary["wall_seconds"] = 15.0
+            lab.write_json(run / "summary.json", summary)
+            lab.update_history()
+            with (Path(root) / "history.csv").open() as file:
+                exported = next(csv.DictReader(file))
+            self.assertEqual(float(exported["total_ms"]), 14800)
+            self.assertEqual(float(exported["process_wall_ms"]), 15000)
+            self.assertIn("| 15.00 |", (Path(root) / "HISTORY.md").read_text())
 
     def test_overlapping_runs_cannot_share_artifacts(self):
         with tempfile.TemporaryDirectory() as root, patch.object(lab, "OUTPUT", Path(root)):

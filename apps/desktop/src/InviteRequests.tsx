@@ -161,8 +161,8 @@ export function RequestInvitation({
         <>
           <small>
             Send a signed request privately. The link contains your introduction
-            and public MDT key. Anyone with it can read them. It expires after
-            30 days.
+            and public MDT membership key. Anyone with it can read them. It
+            expires after 30 days.
           </small>
           <Button
             disabled={busy}
@@ -581,7 +581,7 @@ export function RequestInbox({
                   <strong>
                     {row.handle
                       ? "@" + row.handle
-                      : "MDT key " + short(row.author)}
+                      : "MDT membership key " + short(row.author)}
                   </strong>
                   <small>
                     {row.relationship ||
