@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
-import { parse } from "smol-toml";
 import { verify, fileBytes } from "../apps/web/src/signature.ts";
 const profile = mkdtempSync(join(tmpdir(), "mdt-web-signatures-"));
 const hash = (file) => createHash("sha256").update(file).digest("hex");
@@ -25,26 +24,30 @@ async function checkStored(post) {
   assert.equal(hash(stored), post.id);
   assert.deepEqual(Buffer.from(fileBytes(post)), stored);
 }
+async function checkFixture(name) {
+  const path = join("crates/mdt-core/tests/fixtures", name);
+  const { post } = cli(["ingest", path]);
+  await checkStored(post);
+  assert.deepEqual(Buffer.from(fileBytes(post)), readFileSync(path));
+  return post;
+}
 try {
-  const publish = (input, ...args) =>
-    cli(["post", "--stdin", "--literal", ...args], input).post;
+  const publish = (input) => cli(["post", "--stdin", "--literal"], input).post;
   const post = publish(
     "# Hello 🌎\n\nUnicode: café / 你好 / 𝄞\n\n```mermaid\ngraph LR\n A-->B\n```\n",
   );
   assert.equal(post.metadata.format, "mdt.post.v3");
   await checkStored(post);
-  const circle = cli(
-    ["rpc", "-"],
-    JSON.stringify({ method: "save_circle", label: "oakland-friends" }),
-  );
-  const addressed = publish("Walk?", "--circle", circle.id);
+  // Reading a signed public post works offline. Creating a circle needs a verified account.
+  const addressed = await checkFixture("sealed-circle-post.mdt");
+  const circleId = "K3yq7mV2_nP8sW4x";
   assert.equal(addressed.metadata.format, post.metadata.format);
-  assert.ok(addressed.body.includes(circle.id));
-  assert.ok(!addressed.body.includes(circle.label));
-  await checkStored(addressed);
+  assert.ok(
+    addressed.body.startsWith(`<!-- mdt.audience {"id":"${circleId}"} -->`),
+  );
   const retargeted = {
     ...addressed,
-    body: addressed.body.replace(circle.id, "another-group-id"),
+    body: addressed.body.replace(circleId, "another-group-id"),
   };
   retargeted.id = hash(fileBytes(retargeted));
   await assert.rejects(verify(retargeted), /author signature is invalid/);
@@ -84,23 +87,8 @@ try {
       },
     }),
   );
-  const sealed = readFileSync(
-    "crates/mdt-core/tests/fixtures/sealed-post.mdt",
-    "utf8",
-  );
-  const boundary = sealed.indexOf("\n+++\n", 4);
-  const { signature, metadata } = parse(sealed.slice(4, boundary));
-  metadata.reply_to ??= null;
-  metadata.source ??= null;
-  const fixture = {
-    id: hash(sealed),
-    signature,
-    metadata,
-    header: sealed.slice(sealed.indexOf("\n", 4) + 1, boundary + 1),
-    body: sealed.slice(boundary + 5),
-  };
-  await verify(fixture);
-  assert.equal(fileBytes(fixture), sealed);
+  const fixture = await checkFixture("sealed-post.mdt");
+  const { metadata } = fixture;
   await assert.rejects(
     verify({ ...fixture, body: fixture.body.replace("�", "\uD800") }),
   );
