@@ -4,7 +4,7 @@ use crate::protocol::PublicPost;
 use anyhow::{Context, Result, ensure};
 use bytes::Bytes;
 use futures_util::TryStreamExt;
-use object_store::{ObjectStore, aws::AmazonS3Builder, path::Path};
+use object_store::{ObjectStore, ObjectStoreExt, aws::AmazonS3Builder, path::Path};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Arc};
 

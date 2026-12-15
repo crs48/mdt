@@ -57,7 +57,10 @@ pub fn import(
     );
     let mut zip = ZipArchive::new(File::open(path)?)?;
     ensure!(zip.len() <= 100_000, "Archive has too many entries");
-    let names: Vec<String> = zip.file_names().map(str::to_owned).collect();
+    let names: Vec<String> = zip
+        .file_names()
+        .map(|name| name.map(|n| n.into_owned()))
+        .collect::<Result<_, _>>()?;
     let account_index = names
         .iter()
         .position(|n| n.ends_with("/data/account.js") || n == "data/account.js")

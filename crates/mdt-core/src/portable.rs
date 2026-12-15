@@ -146,7 +146,7 @@ pub fn load(path: &Path) -> Result<Loaded> {
     let mut total = 0;
     for i in 0..archive.len() {
         let mut member = archive.by_index(i)?;
-        let name = member.name().to_owned();
+        let name = member.name()?.into_owned();
         let kind = member.unix_mode().unwrap_or(0) & 0o170000;
         ensure!(
             matches!(kind, 0 | 0o100000 | 0o040000),
