@@ -10,6 +10,17 @@ Rust core, a command-line client, and a hosted public tracker/viewer. Posts are 
 its author key and signature; images, videos, and other attachments travel between
 peers as verified, content-addressed files.
 
+## Tracker communities
+
+In **Your network**, open **Tracker communities** to explore
+[tracker.mdt.sh](https://tracker.mdt.sh/v1/communities) or another operator's
+directory. Check the full witness key through a trusted channel before
+subscribing. You choose which public posts to send to each community.
+
+[Host a lightweight community on Railway](deploy/railway/README.md) ·
+[CLI and desktop subscriptions](docs/TRACKER.md#community-trackers) ·
+[How timestamp quorums work](docs/WITNESSES.md)
+
 ## Try it
 
 Install Node 24+, pnpm 10, Rust 1.97+, and the
@@ -40,8 +51,8 @@ phone builds, full file round trips, and iOS/Android distribution have
 
 ## What works
 
-- Ed25519 author signatures over canonical Markdown and metadata; offline
-  verification, strict headers, and tamper rejection.
+- Hybrid Ed25519 and ML-DSA-44 signatures over canonical Markdown and metadata.
+  Compact archive proofs preserve immutable post IDs and witness receipts.
 - Offline publishing, saved text drafts, SQLite transactions, chronological feed,
   replies, profile names, follow/unfollow, and a local publication record.
 - Markdown, fenced Mermaid diagrams, inline/display LaTeX math, and local fonts.
