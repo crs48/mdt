@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod http;
 pub mod identity;
+pub mod invitations;
 pub mod oauth_store;
 pub mod posting;
 pub mod proof;
