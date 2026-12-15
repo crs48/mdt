@@ -14,6 +14,7 @@
 .DS_Store
 *.log
 *.key
+author.keychain
 /crates/mdt-mobile/.tauri/
 /crates/mdt-mobile/ios/.build/
 /crates/mdt-mobile/ios/.swiftpm/
