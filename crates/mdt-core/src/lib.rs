@@ -7,6 +7,7 @@ pub mod circles;
 pub mod collection;
 mod conversations;
 pub use conversations::{Reaction, ReactionCounts};
+pub mod community;
 pub mod directory;
 pub mod document;
 pub mod draft;

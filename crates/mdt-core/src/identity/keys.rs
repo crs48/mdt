@@ -71,7 +71,7 @@ impl Record {
 fn from_secret(bytes: Vec<u8>) -> Result<Identity> {
     let bytes = Zeroizing::new(bytes);
     let seed = bytes.as_slice().try_into().context("Invalid signing key")?;
-    Ok(Identity(SigningKey::from_bytes(seed)))
+    Ok(Identity(SigningKey::from_bytes(seed), Default::default()))
 }
 
 impl KeyRef {

@@ -71,6 +71,7 @@ pub struct Store {
     keys: ProfileKeys,
     root: PathBuf,
     blobs: crate::BlobStore,
+    pub(crate) community: Mutex<Option<crate::community::Profile>>,
     _lock: File,
     recovery_required: AtomicBool,
 }
@@ -164,6 +165,7 @@ impl Store {
             keys,
             root: root.into(),
             blobs,
+            community: Mutex::new(None),
             _lock: lock,
             recovery_required: AtomicBool::new(false),
         };

@@ -9,17 +9,18 @@ pub(crate) use keys::ProfileKeys;
 pub use keys::SigningKeyStore;
 
 /// Signing authority is deliberately separate from the transport endpoint key.
-pub struct Identity(SigningKey);
+pub struct Identity(SigningKey, std::sync::OnceLock<membership::Credentials>);
+mod membership;
 
 impl Identity {
     pub fn generate() -> Self {
         let mut bytes = Zeroizing::new([0; 32]);
         rand::rngs::OsRng.fill_bytes(bytes.as_mut());
-        Self(SigningKey::from_bytes(&bytes))
+        Self(SigningKey::from_bytes(&bytes), Default::default())
     }
 
     pub fn from_seed(bytes: [u8; 32]) -> Self {
-        Self(SigningKey::from_bytes(&bytes))
+        Self(SigningKey::from_bytes(&bytes), Default::default())
     }
 
     pub fn public_key(&self) -> String {
