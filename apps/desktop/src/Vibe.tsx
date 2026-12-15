@@ -48,6 +48,9 @@ import {
   X,
   ChevronDown,
   Settings2,
+  Monitor,
+  PanelRight,
+  PictureInPicture2,
   Pencil,
   RefreshCw,
   Trash2,
@@ -206,11 +209,22 @@ function useHost() {
   }, [host]);
   return host;
 }
+type Layout = "auto" | "dock" | "float";
+function savedLayout(): Layout {
+  try {
+    const value = localStorage.getItem("mdt-chat-layout");
+    if (value === "dock" || value === "float") return value;
+  } catch {
+    /* Storage may be disabled. */
+  }
+  return "auto";
+}
+
 type Props = {
   feedback: FeedbackContext;
   capture: () => Place;
   onVisit: (visit: Visit, restore?: boolean) => void;
-  onOpen: (open: boolean) => void;
+  onDockChange: (docked: boolean) => void;
   visit?: Visit;
   clearSearch?: { id: string };
   appliedDraft?: Proposal;
@@ -232,7 +246,7 @@ export default function Vibe({
   feedback,
   capture,
   onVisit,
-  onOpen,
+  onDockChange,
   visit,
   appliedDraft,
   available,
@@ -248,6 +262,7 @@ export default function Vibe({
   morning,
 }: Props) {
   const host = useHost();
+  const [layout, setLayout] = useState(savedLayout);
   const latest = useRef(visit);
   latest.current = visit;
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -323,8 +338,18 @@ export default function Vibe({
     );
   }
   useLayoutEffect(() => {
-    onOpen(!!focus);
-  }, [focus, onOpen]);
+    if (!focus || layout === "float") {
+      onDockChange(false);
+      return;
+    }
+    const screen = matchMedia(
+      layout === "auto" ? "(min-width: 1120px)" : "(min-width: 1000px)",
+    );
+    const update = () => onDockChange(screen.matches);
+    update();
+    screen.addEventListener("change", update);
+    return () => screen.removeEventListener("change", update);
+  }, [focus, layout, onDockChange]);
   useEffect(() => {
     if (reviewing) select("");
   }, [reviewing]);
@@ -1496,6 +1521,43 @@ export default function Vibe({
                 show("history");
               })}
             {icon("New chat", <Plus />, () => start())}
+            {!mobile && (
+              <label
+                className="vd-layout"
+                title={
+                  layout === "dock"
+                    ? "Dock right at 1000px or wider"
+                    : layout === "auto"
+                      ? "Auto layout · Dock at 1120px or wider"
+                      : "Floating chat"
+                }
+              >
+                {layout === "auto" ? (
+                  <Monitor />
+                ) : layout === "dock" ? (
+                  <PanelRight />
+                ) : (
+                  <PictureInPicture2 />
+                )}
+                <select
+                  aria-label="Chat layout"
+                  value={layout}
+                  onChange={(event) => {
+                    const next = event.target.value as Layout;
+                    setLayout(next);
+                    try {
+                      localStorage.setItem("mdt-chat-layout", next);
+                    } catch {
+                      /* Keep the choice for this session. */
+                    }
+                  }}
+                >
+                  <option value="auto">Auto</option>
+                  <option value="dock">Dock right</option>
+                  <option value="float">Float</option>
+                </select>
+              </label>
+            )}
             {icon("Connections & data", <Settings2 />, () => {
               setMenu(false);
               show("settings");

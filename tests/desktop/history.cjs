@@ -64,6 +64,31 @@ workspace(async (_, p) => {
   const option = (name) => p.getByRole("option", { name, exact: true });
   const draft = p.getByLabel("Message to AI");
   await draft.fill("My unsent message");
+  const layout = p.getByLabel("Chat layout");
+  const checkLayout = async (width, docked) => {
+    await p.setViewportSize({ width, height: 800 });
+    await p.waitForFunction(
+      (expected) => {
+        const feed = document.querySelector("main").getBoundingClientRect();
+        const chat = document
+          .querySelector(".vd-panel")
+          .getBoundingClientRect();
+        return feed.right <= chat.left === expected && chat.right <= innerWidth;
+      },
+      docked,
+      { timeout: 3000 },
+    );
+  };
+  assert.equal(await layout.inputValue(), "auto");
+  await checkLayout(1120, true);
+  await checkLayout(1119, false);
+  await layout.selectOption("dock");
+  await checkLayout(1000, true);
+  await checkLayout(999, false);
+  await checkLayout(1050, true);
+  await layout.selectOption("float");
+  await checkLayout(1240, false);
+  assert.equal(await draft.inputValue(), "My unsent message");
   await picker.click();
   await search.waitFor();
   if (process.env.MDT_SHOTS)
@@ -122,6 +147,10 @@ workspace(async (_, p) => {
   );
   await p.reload();
   await btn("Open Feed changes").click();
+  assert.equal(await layout.inputValue(), "float");
+  await checkLayout(1240, false);
+  await layout.selectOption("auto");
+  await checkLayout(1240, true);
   assert.equal(await btn("Open Lake walk").count(), 0);
   assert.match(
     await p.locator(".vd-provider").innerText(),

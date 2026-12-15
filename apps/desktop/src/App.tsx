@@ -222,7 +222,7 @@ export function App({
   const [draftPreview, displayDraft] = useState<Preview>();
   const [liveError, showLiveError] = useState("");
   const [compareSaved, compare] = useState(false);
-  const [chatOpen, setChatOpen] = useState(false);
+  const [chatDocked, setChatDocked] = useState(false);
   const [appliedDraft, setAppliedDraft] = useState<Proposal>();
   const [chatRequest, openChat] = useState<{
     morning: boolean;
@@ -396,7 +396,7 @@ export function App({
       return false;
     }
   });
-  const split = wide && showReader && view === "feed" && !chatOpen;
+  const split = wide && showReader && view === "feed" && !chatDocked;
   const [source, setSource] = useState<Post>();
   const [readerThread, setReaderThread] = useState<Post>();
   const inlineReader = !!(
@@ -1922,7 +1922,7 @@ export function App({
     <div
       className="shell"
       data-split={split}
-      data-live-dock={chatOpen && !split}
+      data-live-dock={chatDocked && !split}
     >
       {proposal && (
         <MorningEditor
@@ -3191,7 +3191,7 @@ export function App({
             request={chatRequest}
             capture={capture}
             onVisit={showVisit}
-            onOpen={setChatOpen}
+            onDockChange={setChatDocked}
             visit={visit}
             clearSearch={clearSearch}
             appliedDraft={appliedDraft}

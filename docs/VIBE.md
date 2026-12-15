@@ -2,6 +2,8 @@
 
 Open **New AI chat** in the bottom right or from Quick actions. Each conversation has its own messages, composer, generated HTML and pending reply. Hover over the stack to spread the avatars apart. Hover over an avatar to read recent messages, then click or tap to continue. Minimize a chat to leave it running.
 
+Use **Chat layout** in the desktop chat header to choose **Auto**, **Dock right**, or **Float**. Auto reserves space beside the feed at 1,120 pixels or wider. Dock right also works down to 1,000 pixels. Below that width chat floats until the window widens again. The app remembers your choice across chats and restarts.
+
 While a reply is pending, a muted status line shows the provider, attached context, elapsed time and current activity. Steps come from MDT actions and provider events. Some providers only report a wait and a final answer. Expand the activity line to see recent steps while a reply is in progress. Reduced motion turns off the shimmer. Activity labels never contain raw tool output or private reasoning.
 
 Scroll up to read older messages while a response streams. The down arrow returns to the latest message. Copy controls on individual drafts and code blocks copy just that text. Shift+Enter inserts a line break.
