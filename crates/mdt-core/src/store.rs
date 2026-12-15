@@ -180,6 +180,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS alert_cursor(id INTEGER PRIMARY KEY,seq INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS alert_reactions(author TEXT,post_id TEXT,kind TEXT,PRIMARY KEY(author,post_id,kind));
             CREATE TABLE IF NOT EXISTS public_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,post_id TEXT NOT NULL UNIQUE);
+            CREATE TABLE IF NOT EXISTS public_media(hash TEXT PRIMARY KEY,size INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS follows(author TEXT PRIMARY KEY,name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS blocked(author TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS outbox(post_id TEXT NOT NULL,destination TEXT NOT NULL,status TEXT NOT NULL,detail TEXT,PRIMARY KEY(post_id,destination));
@@ -321,7 +322,7 @@ impl Store {
         })
     }
 
-    pub(crate) fn insert(db: &Connection, post: &Document, public: bool) -> Result<bool> {
+    pub(crate) fn insert(db: &Connection, post: &Document) -> Result<bool> {
         let exists: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM posts WHERE id=?)",
             [&post.id],
@@ -359,13 +360,40 @@ impl Store {
                 db.execute("UPDATE social_outbox SET status='cancelled',detail='Withdrawn from MDT; retained locally.' WHERE post_id IN (SELECT post_id FROM withdrawn_posts WHERE withdrawal_id=?) AND status IN ('queued','failed','preparing')", [&post.id])?;
             }
         }
-        if public {
-            db.execute(
-                "INSERT INTO public_log(post_id) SELECT ?1 WHERE NOT EXISTS(SELECT 1 FROM public_log WHERE post_id=?1)",
-                [&post.id],
-            )?;
-        }
         Ok(!exists)
+    }
+
+    /// A peer supplying a signed document does not change a local import's
+    /// visibility. Only newly received posts join this replica's public log.
+    fn insert_peer(db: &Connection, post: &Document) -> Result<bool> {
+        let added = Self::insert(db, post)?;
+        if added {
+            db.execute("INSERT INTO public_log(post_id) VALUES(?)", [&post.id])?;
+        }
+        Ok(added)
+    }
+
+    /// Author-initiated publication grants access to verified bytes in the
+    /// same journal transaction as the document and its delivery record.
+    pub(crate) fn publish_local(&self, db: &Connection, post: &Document) -> Result<()> {
+        ensure!(
+            post.metadata.author == self.identity.public_key(),
+            "Only your own posts can be published"
+        );
+        for attachment in &post.metadata.attachments {
+            crate::portable::verify_media(&self.blobs.path(&attachment.hash)?, attachment)
+                .context("Restore the attachment before publishing")?;
+            crate::media::record_public(db, attachment)?;
+        }
+        db.execute(
+            "INSERT OR IGNORE INTO public_log(post_id) VALUES(?)",
+            [&post.id],
+        )?;
+        db.execute(
+            "INSERT OR IGNORE INTO outbox VALUES(?,'mdt','available',NULL)",
+            [&post.id],
+        )?;
+        Ok(())
     }
 
     pub fn publish(&self, body: String, reply_to: Option<String>) -> Result<Document> {
@@ -505,17 +533,14 @@ impl Store {
         {
             return Ok(post);
         }
-        Self::insert(&tx, &post, true)?;
+        Self::insert(&tx, &post)?;
         if let Some((key, fingerprint)) = request {
             tx.execute(
                 "INSERT INTO publish_requests VALUES(?,?,?)",
                 params![key, fingerprint, post.id],
             )?;
         }
-        tx.execute(
-            "INSERT INTO outbox VALUES(?,'mdt','available',NULL)",
-            [&post.id],
-        )?;
+        self.publish_local(&tx, &post)?;
         tx.execute("DELETE FROM settings WHERE key='draft'", [])?;
         crate::outbox::enqueue(&tx, &post.id, destinations)?;
         self.finish(tx)?;
@@ -588,7 +613,7 @@ impl Store {
         if exists {
             return Ok(None);
         }
-        Self::insert(&tx, &post, false)?;
+        Self::insert(&tx, &post)?;
         tx.execute(
             "INSERT INTO imports VALUES(?,?,?,?)",
             params![source.platform, source.account, source.post_id, post.id],
@@ -601,7 +626,7 @@ impl Store {
         let post = Document::from_markdown(file)?;
         let mut db = self.connection()?;
         let tx = db.transaction()?;
-        Self::insert(&tx, &post, false)?;
+        Self::insert(&tx, &post)?;
         self.finish(tx)?;
         Ok(post)
     }
@@ -643,11 +668,7 @@ impl Store {
                 );
             }
         }
-        tx.execute("INSERT OR IGNORE INTO public_log(post_id) VALUES(?)", [id])?;
-        tx.execute(
-            "INSERT OR IGNORE INTO outbox VALUES(?,'mdt','available',NULL)",
-            [id],
-        )?;
+        self.publish_local(&tx, &post)?;
         self.finish(tx)?;
         Ok(())
     }
@@ -765,21 +786,51 @@ impl Store {
 
     pub fn public_attachment(&self, hash: &str) -> Result<Option<crate::Attachment>> {
         let db = self.connection()?;
-        let raw:Option<(String,String)>=db.query_row("SELECT p.id,p.data FROM attachments a JOIN public_log l ON l.post_id=a.post_id JOIN posts p ON p.id=a.post_id WHERE a.hash=? AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 1",[hash],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+        let Some(size) = crate::media::public_size(&db, hash)? else {
+            return Ok(None);
+        };
+        self.active_attachment(&db, hash, size)
+    }
+
+    pub(crate) fn active_attachment(
+        &self,
+        db: &Connection,
+        hash: &str,
+        size: i64,
+    ) -> Result<Option<crate::Attachment>> {
+        let raw: Option<(String, String)> = db
+            .query_row(
+                "SELECT p.id,p.data FROM attachments a JOIN public_log l ON l.post_id=a.post_id
+                 JOIN posts p ON p.id=a.post_id
+                 WHERE a.hash=? AND json_extract(a.manifest,'$.size')=?
+                 AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
+                 AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author) LIMIT 1",
+                params![hash, size],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
         raw.map(|(id, raw)| {
             let post = crate::library::indexed_document(
                 self.root(),
-                &db,
+                db,
                 &serde_json::from_str(&raw)?,
                 &id,
             )?;
             post.metadata
                 .attachments
                 .into_iter()
-                .find(|attachment| attachment.hash == hash)
+                .find(|attachment| attachment.hash == hash && attachment.size as i64 == size)
                 .context("Attachment absent from authoritative post")
         })
         .transpose()
+    }
+
+    pub fn open_public_media(&self, hash: &str) -> Result<(File, u64)> {
+        let attachment = self
+            .public_attachment(hash)?
+            .context("Attachment is not public")?;
+        let file = crate::portable::open_verified(&self.blobs.path(hash)?, &attachment)?;
+        Ok((file, attachment.size))
     }
 
     pub fn missing_media(&self) -> Result<Vec<crate::Attachment>> {
@@ -807,7 +858,7 @@ impl Store {
             r.get::<_, String>(0)
         })? {
             let attachment: crate::Attachment = serde_json::from_str(&row?)?;
-            if !self.blobs.available(&attachment) {
+            if !crate::media::is_public(&db, &attachment)? || !self.blobs.available(&attachment) {
                 missing.push(attachment);
             }
             if missing.len() == 100 {
@@ -886,7 +937,7 @@ impl Store {
             |r| r.get(0),
         )?;
         ensure!(!blocked, "Author is blocked");
-        let added = Self::insert(&tx, post, true)?;
+        let added = Self::insert_peer(&tx, post)?;
         self.finish(tx)?;
         Ok(added)
     }
@@ -934,7 +985,7 @@ impl Store {
                 |r| r.get(0),
             )?;
             if !blocked {
-                added += usize::from(Self::insert(&tx, post, true)?);
+                added += usize::from(Self::insert_peer(&tx, post)?);
             }
         }
         // An idle poll must not append a journal transaction or fsync the disk.

@@ -1,5 +1,6 @@
 use crate::{document::valid_id, identity::private_directory};
 use anyhow::{Context, Result, ensure};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -68,7 +69,7 @@ impl BlobStore {
     pub fn available(&self, attachment: &Attachment) -> bool {
         self.path(&attachment.hash)
             .ok()
-            .and_then(|p| p.metadata().ok())
+            .and_then(|p| p.symlink_metadata().ok())
             .is_some_and(|m| m.is_file() && m.len() == attachment.size)
     }
     pub fn temporary(&self) -> Result<tempfile::NamedTempFile> {
@@ -114,35 +115,28 @@ impl BlobStore {
         Ok(attachment)
     }
 
-    /// Verify length and digest from disk before the atomic move into the served store.
-    pub fn commit(&self, mut tmp: tempfile::NamedTempFile, attachment: &Attachment) -> Result<()> {
+    /// Save local bytes. Importing a file never authorizes public redistribution.
+    pub fn commit(&self, tmp: tempfile::NamedTempFile, attachment: &Attachment) -> Result<()> {
+        self.persist(tmp, attachment)?;
+        crate::library::hydrate_media(self.root.parent().unwrap(), attachment)
+    }
+
+    /// Always verify the actual incoming bytes, even for a local cache hit.
+    pub(crate) fn persist(
+        &self,
+        mut tmp: tempfile::NamedTempFile,
+        attachment: &Attachment,
+    ) -> Result<()> {
         attachment.validate()?;
         let _guard = self
             .commit_lock
             .lock()
             .map_err(|_| anyhow::anyhow!("Media lock poisoned"))?;
-        ensure!(
-            tmp.as_file().metadata()?.len() == attachment.size,
-            "Media size does not match signed manifest"
-        );
-        let mut input = File::open(tmp.path())?;
-        let mut hasher = Sha256::new();
-        let mut chunk = [0u8; 64 * 1024];
-        loop {
-            let read = input.read(&mut chunk)?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&chunk[..read]);
-        }
-        ensure!(
-            hex::encode(hasher.finalize()) == attachment.hash,
-            "Media hash does not match signed manifest"
-        );
+        crate::portable::verify_media(tmp.path(), attachment)?;
         if self.available(attachment)
             && crate::portable::verify_media(&self.path(&attachment.hash)?, attachment).is_ok()
         {
-            return crate::library::hydrate_media(self.root.parent().unwrap(), attachment);
+            return Ok(());
         }
         let used = std::fs::read_dir(&self.root)?.try_fold(0u64, |n, e| {
             Ok::<_, std::io::Error>(n + e?.metadata()?.len())
@@ -155,7 +149,74 @@ impl BlobStore {
         tmp.as_file().sync_all()?;
         tmp.persist(self.path(&attachment.hash)?)
             .map_err(|e| e.error)?;
-        crate::library::sync_directory(&self.root)?;
-        crate::library::hydrate_media(self.root.parent().unwrap(), attachment)
+        crate::library::sync_directory(&self.root)
+    }
+}
+
+pub(crate) fn record_public(db: &Connection, attachment: &Attachment) -> Result<()> {
+    db.execute(
+        "INSERT OR IGNORE INTO public_media(hash,size) VALUES(?,?)",
+        params![attachment.hash, attachment.size as i64],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn public_size(db: &Connection, hash: &str) -> Result<Option<i64>> {
+    Ok(db
+        .query_row("SELECT size FROM public_media WHERE hash=?", [hash], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+pub(crate) fn is_public(db: &Connection, attachment: &Attachment) -> Result<bool> {
+    Ok(public_size(db, &attachment.hash)? == Some(attachment.size as i64))
+}
+
+/// Private local imports may use the local cache. A public document can only
+/// use bytes independently received from the network or published here.
+pub(crate) fn allowed_for(db: &Connection, id: &str, attachment: &Attachment) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM attachments a WHERE a.post_id=?1 AND a.hash=?2
+            AND json_extract(a.manifest,'$.size')=?3
+            AND (NOT EXISTS(SELECT 1 FROM public_log WHERE post_id=?1)
+              OR EXISTS(SELECT 1 FROM public_media WHERE hash=?2 AND size=?3))
+        )",
+        params![id, attachment.hash, attachment.size as i64],
+        |r| r.get(0),
+    )?)
+}
+
+impl crate::Store {
+    pub fn media_available_for(&self, id: &str, attachment: &Attachment) -> Result<bool> {
+        let db = self.connection()?;
+        Ok(allowed_for(&db, id, attachment)? && self.blobs().available(attachment))
+    }
+
+    /// For download planning only. Serving also requires an active public post.
+    pub fn public_media_available(&self, attachment: &Attachment) -> Result<bool> {
+        let db = self.connection()?;
+        Ok(is_public(&db, attachment)? && self.blobs().available(attachment))
+    }
+
+    /// A public receipt attests to a complete independent transfer. A signed
+    /// reference, filename, or already cached draft is insufficient.
+    pub fn receive_public_media(
+        &self,
+        tmp: tempfile::NamedTempFile,
+        attachment: &Attachment,
+    ) -> Result<()> {
+        attachment.validate()?;
+        self.write(|db| {
+            ensure!(
+                self.active_attachment(db, &attachment.hash, attachment.size as i64)?
+                    .is_some(),
+                "No active public post references this media"
+            );
+            self.blobs().persist(tmp, attachment)?;
+            record_public(db, attachment)
+        })?;
+        crate::library::hydrate_media(self.root(), attachment)
     }
 }
