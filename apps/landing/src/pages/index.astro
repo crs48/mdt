@@ -2,17 +2,17 @@
 import FeedExample from '../components/FeedExample.astro';
 import Site from '../layouts/Site.astro';
 import ThreadDemo from '../components/ThreadDemo';
-import download from '../data/download.json';
+import Downloads from '../components/Downloads.astro';
+import DownloadLink from '../components/DownloadLink.astro';
 import { asset } from '../lib/utils';
-const size = Math.round(download.bytes / 1024 / 1024);
 ---
 <Site>
   <main id="main">
     <section class="intro">
       <h1>Social media <span>for humanity.</span></h1>
       <p>What if social media served the people who use it instead of advertisers and AI labs? MDT starts with posts you own and share peer to peer.</p>
-      <div class="actions"><a href={download.available ? '#download' : 'https://bsky.app/profile/mdt.sh'} class="button">{download.available ? 'Get MDT for Mac' : 'Follow on Bluesky ↗'}</a><a href="#how-it-works" class="button secondary">Explore a thread</a></div>
-      <small>{download.available ? "Preview for Apple silicon" : "Apple silicon preview in development"}</small>
+      <div class="actions"><DownloadLink /><a href="#how-it-works" class="button secondary">Explore a thread</a></div>
+      <small><a href="#download">macOS · Windows · Linux</a></small>
     </section>
     <figure class="showcase">
       <a href={asset('MDT-rich.png')} id="expand" aria-label="Enlarge the MDT workspace">
@@ -55,7 +55,7 @@ const size = Math.round(download.bytes / 1024 / 1024);
       </div>
       <ThreadDemo client:load />
       <noscript><p class="mt-4 text-sm text-muted-foreground">This example conversation is available as ordinary Markdown files in the download below.</p></noscript>
-      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground"><span>Signed example posts from fictional accounts.{download.available && download.version === '0.1.0-preview.3' && ' Open these files in a text editor. Mac Preview 3 uses an earlier format.'}</span><a class="text-foreground underline underline-offset-4" href={asset('examples/mdt-example-thread.zip')} download>Download the whole conversation ↓</a></div>
+      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground"><span>Signed example posts from fictional accounts.</span><a class="text-foreground underline underline-offset-4" href={asset('examples/mdt-example-thread.zip')} download>Download the whole conversation ↓</a></div>
     </section>
 
     <section class="mt-22 border-t pt-15 sm:mt-28" aria-labelledby="ownership-heading">
@@ -128,14 +128,7 @@ const size = Math.round(download.bytes / 1024 / 1024);
       </div>
     </section>
 
-    <section id="download" class="mt-18 rounded-lg border bg-muted px-7 py-10 sm:mt-24 sm:px-10 sm:py-12" aria-labelledby="download-heading">
-      <div class="flex flex-wrap items-center justify-between gap-8"><div><p class="eyebrow mb-4">08 / DESKTOP PREVIEW</p><h2 id="download-heading" class="section-heading">Try MDT on Mac.</h2><p class="mt-4 max-w-lg text-[14px] leading-relaxed text-muted-foreground">Start a call in Clips or write a post together. Friends can join from the same link in MDT or in their browser. Recording starts only after you both agree.</p></div>
-        <div class="min-w-52">
-          {download.available ? <><a class="button w-full" href={asset(`downloads/${download.filename}`)} download>Download for Mac <span aria-hidden="true">↓</span></a><p class="mt-3 text-center text-[11px] text-muted-foreground">Apple silicon · {size} MB · {download.version}</p></> : <><a class="button w-full" href="https://bsky.app/profile/mdt.sh">Follow the preview <span aria-hidden="true">↗</span></a><p class="mt-3 text-center text-[11px] text-muted-foreground">Download being prepared</p></>}
-        </div>
-      </div>
-      <div class="mt-7 flex flex-wrap justify-between gap-4 border-t pt-5 text-[11px] leading-relaxed text-muted-foreground"><p class="max-w-lg">{download.available ? 'This macOS preview is not Apple-notarized. Keep a backup of your library while MDT is in development.' : 'The first preview is for macOS on Apple silicon.'} Windows, Linux and mobile downloads are not available yet.</p>{download.available && <a class="shrink-0 underline underline-offset-4" href={asset('downloads/checksums.txt')}>Verify your download</a>}</div>
-    </section>
+    <Downloads />
 
     <section class="mt-20 grid gap-8 sm:mt-24 sm:grid-cols-[1fr_1.5fr] sm:gap-20" aria-labelledby="questions-heading">
       <div><p class="eyebrow mb-4">A FEW THINGS TO KNOW</p><h2 id="questions-heading" class="section-heading">Common questions</h2></div>

@@ -1,6 +1,6 @@
 # MDT landing page
 
-The public site at <https://mdt.sh> is an Astro static build with Tailwind CSS and a small React/shadcn tabs island. The application repository remains private; GitHub Pages publishes only `apps/landing/dist`.
+The public site at <https://mdt.sh> is an Astro static build with Tailwind CSS and a small React/shadcn tabs island. GitHub Pages publishes only `apps/landing/dist`.
 
 ```sh
 pnpm --dir apps/landing install --frozen-lockfile
@@ -18,33 +18,27 @@ Node 24 is required. This app has its own lockfile so the desktop dependency gra
 - `src/data/thread.json`: three genuine signed v2 MDT files, made with disposable identities.
 - `public/examples/`: full files and a ZIP containing their canonical library paths. No private keys are included.
 - `src/pages/format.astro`: concise guide to the implemented format.
-- `src/data/download.json`: version, exact filename, byte count, and SHA-256 of the Mac preview.
+- `src/data/downloads.json` lists the stable GitHub release filenames used by both the website and the build scripts.
 
 The demo abbreviates long identifiers only on screen. Clipboard and download actions contain the full verifiable file. It works without fetching data from the tracker. No analytics, cookies, external fonts, or live account data are needed.
 
 ## Publishing
 
-```mermaid
-flowchart LR
-  Source[Private GitHub source] --> Build[Astro build]
-  Release[One private release asset] --> Verify[Verify SHA-256 and size]
-  Verify --> Build
-  Build --> Pages[Public GitHub Pages]
-  Pages --> Site[mdt.sh landing and downloads]
-  Client[MDT clients] --> Tracker[tracker.mdt.sh on Railway]
-```
+Every push to `main` runs [Desktop releases and website](../../.github/workflows/pages.yml). Manual dispatch on `main` builds a fresh preview from that commit. The version is `0.1.<workflow run number>` in the Tauri bundles and the release tag is `v0.1.<number>`. A retry keeps its original version. No source version or lockfile edits are committed. The scripts reject versions outside the 0.x.x series.
 
-`.github/workflows/pages.yml` builds on landing-page changes on `main`, or manual dispatch. The Pages source must be **GitHub Actions**. GitHub's configured custom domain determines the build base path.
+| Download | Build |
+| --- | --- |
+| macOS | Universal ZIP for Apple silicon and Intel, ad-hoc signed without Apple notarization |
+| Windows | Unsigned x64 NSIS installer |
+| Linux | x86_64 AppImage and amd64 Debian package |
 
-The preview ZIP is deliberately public, although its release and source repository are private. `scripts/prepare-download.mjs` uses the workflow's read-only repository token to fetch only the manifest's exact release asset. A mismatched checksum or length fails deployment. ZIPs are ignored by Git; the generated checksums file is public.
+The [builder](../../scripts/build-desktop.sh) runs once on each OS. The Mac job unpacks the ZIP into a temporary folder, checks both architectures, the signature and invitation metadata, then runs the app against a disposable profile. The website job runs the detection tests, Astro checks and a production build, and verifies the download URLs.
 
-For a new preview:
+The [publisher](../../scripts/publish-desktop.sh) waits for all four packages and the website build. It checks the tip of `main`, publishes the assets and `SHA256SUMS.txt` together, and downloads them anonymously to verify their hashes. Superseded builds cannot displace a newer release. A retry reuses published files. Only the publishing job gets repository write access.
 
-1. Build and validate the application from a committed revision. Run `pnpm tauri build --bundles app --config apps/desktop/src-tauri/tauri.conf.json` on an Apple silicon Mac.
-2. Sign and verify the **whole app bundle**. For an explicitly unnotarized development preview, use `codesign --force --deep --sign - target/release/bundle/macos/MDT.app` and `codesign --verify --deep --strict target/release/bundle/macos/MDT.app`. Production distribution needs Developer ID signing and notarization.
-3. Smoke-test startup with `MDT_PROFILE` pointing at a disposable directory, and inspect that the package contains only the app, license, and installation notes. Never package a personal profile.
-4. ZIP the bundle with `ditto`, upload that exact asset to a private prerelease, then update the manifest with its SHA-256 and byte count.
-5. Run `node apps/landing/scripts/prepare-download.mjs`, check/build, commit, push, and verify the successful Pages deployment and public download checksum.
+[mdt.sh](https://mdt.sh/#download) uses GitHub's public `releases/latest/download/<filename>` links. Desktop previews are regular releases marked Latest, so reserve that slot for complete desktop releases. Publish other products as prereleases or with `--latest=false`. Pages deploys after verification and uses the custom domain configured in GitHub. No binaries are checked into Git or copied into the site. If a platform fails, the previous working release stays available.
+
+To check recommendations locally, run `node --test apps/landing/tests/platform.test.mjs` from the repository root with Node 24. Detection runs entirely in the browser. All platforms are available even with JavaScript disabled.
 
 ## Domains and rollback
 
@@ -57,7 +51,3 @@ The Vercel DNS zone for `mdt.sh` belongs to `chris-smothers-projects`. Preserve 
 | `mdtweet.com` | Existing Railway service | Existing tracker/viewer alias |
 
 The old Railway apex binding remains available for rollback. Its previous DNS ALIAS was `lqubd02c.up.railway.app`. Restore that apex record if necessary; do not remove the new tracker host or Bluesky TXT record. Existing clients migrate the former default to `tracker.mdt.sh` while preserving settings. Older binaries need a tracker-origin update. The Pages 404 document redirects only legacy `/p/<64 lowercase hex characters>` browser links to the tracker; it does not proxy old API routes.
-
-## Validation
-
-The initial page was checked with Astro's type checker and a production build, then exercised in Chromium at desktop and mobile sizes: post selection, keyboard tabs, complete-file copying, and downloadable files. Each demo file is verified with the MDT CLI. The Mac preview was launched against a disposable profile and answered local status calls using the new tracker origin. The release is ad-hoc signed and **not Apple notarized**.

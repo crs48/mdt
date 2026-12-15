@@ -12,6 +12,10 @@ peers as verified, content-addressed files.
 
 ## Try it
 
+[Download MDT for macOS, Windows, or Linux](https://mdt.sh/#download). [Desktop previews](https://github.com/crs48/mdt/releases/latest) follow successful builds of `main`. The Mac app is ad-hoc signed without notarization and the Windows installer is unsigned. See [release details](apps/landing/README.md#publishing) for formats and verification.
+
+### Build from source
+
 Install Node 24+, pnpm 10, Rust 1.97+, and the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
 
