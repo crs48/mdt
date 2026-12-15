@@ -37,6 +37,8 @@ The TOML header has one root table, `metadata`. It contains:
 | `reply_to` | Optional referenced post file hash |
 | `source` | Optional importer attribution; not proof of account ownership |
 | `attachments` | Array of `{hash, name, mime, size}` descriptors |
+| `ai` | Optional array of up to eight credits with provider, optional model ID, reported flag and optional reviewed chat history |
+| `feedback` | Optional version, area and optional stack trace for feedback posts |
 | `revision` | Optional `{root, parents}` referencing earlier immutable file hashes |
 | `withdrawal` | Required only on withdrawals: `{root, scope: "post"}` |
 
@@ -44,6 +46,8 @@ Duplicate/unknown fields and incorrect types are rejected. Missing `reply_to`
 and `source` become null in the JSON projection. Missing `revision` and
 `withdrawal` stay omitted. Header parsing handles delimiter lines inside TOML
 multiline strings. Native dates and floats do not substitute for strings or integers.
+
+These optional fields are signed with the rest of the post and count toward the 16 KiB header limit. AI credit records the author's disclosure. A reported model ID comes from provider metadata. An unconfirmed ID records the requested model.
 
 ```mermaid
 flowchart LR

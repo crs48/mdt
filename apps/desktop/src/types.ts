@@ -1,8 +1,14 @@
+import type { Attribution } from "./vibe-client";
 export type Attachment = {
   hash: string;
   name: string;
   mime: string;
   size: number;
+};
+export type FeedbackMetadata = {
+  version: string;
+  area: string;
+  stack_trace?: string;
 };
 export type Post = {
   id: string;
@@ -10,6 +16,8 @@ export type Post = {
   header: string;
   body: string;
   metadata: {
+    ai?: Attribution[];
+    feedback?: FeedbackMetadata;
     format: string;
     author: string;
     name: string;

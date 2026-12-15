@@ -55,6 +55,51 @@ pub struct Source {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct AiCredit {
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    pub reported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_history: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FeedbackMetadata {
+    pub version: String,
+    pub area: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stack_trace: Option<String>,
+}
+
+impl AiCredit {
+    fn valid(&self) -> bool {
+        matches!(
+            self.provider.as_str(),
+            "local" | "claude" | "codex" | "unknown"
+        ) && match self.model.as_deref() {
+            None => !self.reported,
+            Some(id) => {
+                id.len() <= 160
+                    && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._:+/-".contains(&b))
+                    && !id.contains("..")
+                    && !matches!(
+                        id.split_once('/')
+                            .map(|(root, _)| root.to_ascii_lowercase())
+                            .as_deref(),
+                        Some("users" | "home" | "tmp" | "private" | "var")
+                    )
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Metadata {
     pub format: String,
     pub author: String,
@@ -68,6 +113,10 @@ pub struct Metadata {
     pub revision: Option<Revision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawal: Option<Withdrawal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ai: Vec<AiCredit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<FeedbackMetadata>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -107,7 +156,17 @@ impl Document {
         source: Option<Source>,
         attachments: Vec<Attachment>,
     ) -> Result<Self> {
-        Self::create_at(identity, name, body, reply_to, source, attachments, now())
+        Self::create_at(
+            identity,
+            name,
+            body,
+            reply_to,
+            source,
+            attachments,
+            now(),
+            vec![],
+            None,
+        )
     }
 
     pub fn create_import(
@@ -126,11 +185,13 @@ impl Document {
             Some(source),
             attachments,
             created_at,
+            vec![],
+            None,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create_at(
+    pub(crate) fn create_at(
         identity: &Identity,
         name: &str,
         body: String,
@@ -138,6 +199,8 @@ impl Document {
         source: Option<Source>,
         attachments: Vec<Attachment>,
         created_at: u64,
+        ai: Vec<AiCredit>,
+        feedback: Option<FeedbackMetadata>,
     ) -> Result<Self> {
         let mut nonce = [0; 16];
         rand::rngs::OsRng.fill_bytes(&mut nonce);
@@ -153,6 +216,8 @@ impl Document {
                 attachments,
                 revision: None,
                 withdrawal: None,
+                ai,
+                feedback,
             },
             body,
             id: String::new(),
@@ -173,6 +238,29 @@ impl Document {
             (m.format == WITHDRAWAL_FORMAT) == m.withdrawal.is_some(),
             "Withdrawal metadata requires the withdrawal format"
         );
+        if let Some(f) = &m.feedback {
+            ensure!(
+                m.format == POST_FORMAT
+                    && f.version.len() <= 64
+                    && f.area.len() <= 128
+                    && f.stack_trace.as_ref().is_none_or(|t| t.len() <= 16 * 1024),
+                "Invalid feedback metadata"
+            );
+        }
+        if !m.ai.is_empty() {
+            ensure!(
+                m.ai.iter()
+                    .filter_map(|a| a.chat_history.as_ref())
+                    .map(String::len)
+                    .sum::<usize>()
+                    <= 12 * 1024,
+                "Shared conversation is too long"
+            );
+            ensure!(
+                m.format == POST_FORMAT && m.ai.len() <= 8 && m.ai.iter().all(AiCredit::valid),
+                "Invalid AI attribution"
+            );
+        }
         if let Some(withdrawal) = &m.withdrawal {
             ensure!(
                 valid_id(&withdrawal.root)
@@ -379,6 +467,10 @@ impl Document {
             original.metadata.source.clone(),
             attachments,
         )?;
+        post.metadata
+            .feedback
+            .clone_from(&original.metadata.feedback);
+        post.metadata.ai.clone_from(&original.metadata.ai);
         post.metadata.revision = Some(Revision {
             root: original.id.clone(),
             parents,

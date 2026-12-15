@@ -26,6 +26,6 @@ pub mod store;
 pub mod withdrawals;
 pub use media::{Attachment, BlobStore};
 
-pub use document::{Document, Metadata, Source, now};
+pub use document::{AiCredit, Document, FeedbackMetadata, Metadata, Source, now};
 pub use identity::Identity;
 pub use store::{FeedCursor, FeedPage, Store};

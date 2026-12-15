@@ -2,7 +2,47 @@
 
 Open **New AI chat** in the bottom right or from Quick actions. Each conversation has its own messages, composer, generated HTML and pending reply. Hover over the stack to spread the avatars apart. Hover over an avatar to read recent messages, then click or tap to continue. Minimize a chat to leave it running.
 
+Use **Chat layout** in the desktop chat header to choose **Auto**, **Dock right**, or **Float**. Auto reserves space beside the feed at 1,120 pixels or wider. Dock right also works down to 1,000 pixels. Below that width chat floats until the window widens again. The app remembers your choice across chats and restarts.
+
+While a reply is pending, a muted status line shows the provider, attached context, elapsed time and current activity. Steps come from MDT actions and provider events. Some providers only report a wait and a final answer. Expand the activity line to see recent steps while a reply is in progress. Reduced motion turns off the shimmer. Activity labels never contain raw tool output or private reasoning.
+
+Scroll up to read older messages while a response streams. The down arrow returns to the latest message. Copy controls on individual drafts and code blocks copy just that text. Shift+Enter inserts a line break.
+
 The selected model receives a separate naming request with the first prompt. Open the title menu to rename the chat, ask the model to refresh its name from recent messages and context labels, open its HTML view, or delete the chat locally. If naming fails, the first few words serve as the title.
+
+## Chat history
+
+Open **Chat history** in the chat header. Search message text, draft previews and titles, or filter by **Active** and **Archived**. Conversations are grouped by the last message date. Older chats without a date appear under **Earlier chats**. The avatar stack shows up to 24 active chats. Archiving removes a chat from the stack and keeps it searchable. Restore it from history or resume by sending a regular prompt. Delete permanently removes the chat from the current workspace.
+
+History is local to this profile. The workspace has a 64 MiB safety limit. A failed save displays a warning. Previously discarded messages cannot be recovered. A regular model request uses up to 29 prior conversation messages. Archiving does not send any messages to a provider.
+
+## Writing posts and replies
+
+Choose **Draft a post** in a new chat or **Ask Vibe** in the individual editor. In a conversation, the sparkle beside **Reply** opens both the reply editor and a new writing chat for that message. Nothing goes to the model until you send. Edit the prefilled prompt to change how much of an existing draft to send. It starts with up to 8,800 characters of the draft.
+
+Replies open directly below the selected message in the conversation or reading pane. Cancel a reply to keep its draft for this session. When quoting, your words appear above the original in both Write and Preview. The counter tracks the 280-character text cutoff for each post. MDT applies its X cross-post character weights to the Markdown, counting emoji clusters as two and URLs at their full length. Longer text can still be published and expanded using **Show more**. Media has a separate collapse rule.
+
+The removable **Thread** chip includes the target and up to seven available ancestors in reading order, with at most 2,000 characters of text per post. Private imports follow your data settings. Thread excerpts are held in memory for that chat. Removing the chip stops further attachment but earlier answers may still mention those posts.
+
+The suggestion row sits directly above the message box. Tap a prompt to send its exact text immediately. Scroll sideways for more suggestions or type your own message. The row hides while you type. Vibe can offer several drafts. Choose **Use option 1** or **Use option 2** to preview a particular version.
+
+**Use as post** and **Use in reply** start a draft preview. **Edit wording** asks for replacement text. Use **Continue in editor** to transfer the reviewed version. Existing text stays in place unless you request **Replace current draft**. Publication, audience and cross-posting stay in the normal composer.
+
+When you use a Vibe draft, the **AI** badge travels with the post as signed metadata. Hover or focus to see the model ID. Vibe labels requested models separately when the provider cannot confirm the ID. **Hide model** keeps the badge and omits the model and provider for that draft. **Credit the model** restores them. The credit stays out of Markdown and cross-post text. AI-drafted feedback also carries the badge.
+
+**Include chat history** attaches up to 30 preceding messages as signed metadata. Click the badge to read the shared excerpt in the preview or on a post. Shared excerpts have a combined 12 KiB limit per post within the 16 KiB signed header. Anyone who receives the post can read its metadata. **Edit chat history** lets you replace it. Hidden instructions, attached context, tool results, local confirmations and later messages stay out. Review the text before sharing. Redaction is approximate.
+
+## Public feedback
+
+Send **Give feedback**, start with `/feedback`, or ask “Help me report a bug.” Vibe can ask a follow-up using a generic starter prompt. The app redacts identifying details from your notes locally. **Send to** the selected model submits the reviewed notes without previous messages, attached posts or library access. **Review post** also works without a model. **Edit feedback** lets you replace your notes. Each edit resets publication consent.
+
+Check the preview, send **I checked for private details**, then **Publish publicly** to sign the post with your regular MDT identity. The signed metadata includes app version, platform and general screen. Use **Add stack trace** to paste diagnostics separately (up to 16 KiB after redaction). This input stays out of the model request and post body. Review the redacted result before publishing. Click **AI** or **Details** to inspect metadata. Leave secrets and security vulnerabilities out of public reports. Anyone can use `#mdt.sh/o/feedback`. **Show feedback** opens locally available reports. Normal sync rules apply.
+
+Feedback and editor actions are saved in local history. These turns stay out of AI title generation, shared excerpts and future model context. Restarting does not restore a pending publication confirmation. Vibe handles local confirmations and previews on-device. Selecting the Feedback chip ends reporting and resumes normal chat.
+
+## Model-generated UI
+
+The Vercel AI SDK tool `present_options` and a fenced `mdt-ui` JSON block for text providers share a strict schema. The renderer accepts up to three short follow-up messages and three plain-text draft choices. No scripts, executable handlers, publication commands or tool permissions can be defined by a component. Generated suggestions require a user click. Only the app can advance a feedback review and publish a confirmed version.
 
 ## Context
 
@@ -17,6 +57,10 @@ Try “Show posts with links” to filter loaded posts immediately. Refine the s
 Click a chat avatar to resume its feed. Hovering only previews the conversation. Minimize to keep exploring the results, or use **Return to original context** to restore the starting filters and position. Returning leaves the chat available for later.
 
 ## Model settings
+
+Open the model menu beneath the prompt. Search for a provider, model ID and reasoning level together (for example, `astra 6.3 medium`). Choose a level under the model or press Enter on the highlighted result. The selection saves immediately across chats. Escape closes the menu without changing the selection. Use the gear for connections and data settings.
+
+Codex reads model IDs and supported reasoning levels from the installed CLI’s local catalog. If the catalog is unavailable, enter the exact ID manually. Claude Code accepts a typed ID and an optional effort. Default leaves the corresponding override unset.
 
 Choose an OpenAI-compatible local endpoint, discover installed models, and select a chat model. Ollama commonly uses `http://127.0.0.1:11434/v1`; LM Studio commonly uses port 1234. Loopback HTTP(S) is the default; an explicit local-network setting also permits private IPs. Redirects and proxies are disabled, and response/context sizes are bounded. Model servers with required API keys are not supported yet. Tool support varies by model; select Chat only for models without function calling.
 
@@ -44,3 +88,9 @@ Only synced data is searchable. The UI must not imply access to every device on 
 ## Models from a phone
 
 Mobile retains Vibe chat, data tools, and generated views. Enable **Allow a model on my local network** to connect to a computer you control by private IPv4 or unique-local IPv6 address. The default remains loopback only; public hosts, link-local addresses, embedded credentials, and redirects remain disallowed. HTTP traffic is unencrypted. Codex and Claude executable adapters require desktop. See [mobile validation](MOBILE.md).
+
+## Chat components
+
+The desktop app includes local adaptations of [AI Elements](https://elements.ai-sdk.dev/components) in `components/ai-elements` and [shadcn/ui](https://ui.shadcn.com/docs/components) in `components/shadcn`. Both directories contain the respective license notices. The components use MDT theme tokens and the app's existing Tailwind setup.
+
+Chat state, permissions and submission stay in Vibe. Context attachments are references to MDT content. Pasting a file never uploads it. The model may provide validated draft choices and suggested text through the existing schema. Markdown and fenced code render as text, and HTML previews still open through the native isolated preview command.
