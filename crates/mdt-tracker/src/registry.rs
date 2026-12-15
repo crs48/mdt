@@ -367,7 +367,34 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
     }
 
     #[cfg(feature = "server")]
-    pub(crate) fn finish_replay(&self) -> Result<()> {
+    pub(crate) fn initialize_media(&self, archived: i64) -> Result<()> {
+        self.db()?.execute(limits::INITIALIZE_MEDIA, [archived])?;
+        Ok(())
+    }
+
+    #[cfg(feature = "server")]
+    pub(crate) fn media_usage(&self) -> Result<i64> {
+        Ok(self
+            .db()?
+            .query_row(limits::MEDIA_USAGE, [], |row| row.get(0))?)
+    }
+
+    #[cfg(feature = "server")]
+    pub(crate) fn reserve_media(&self, hash: &str, bytes: i64) -> Result<()> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if tx.execute(limits::RESERVE_MEDIA, [hash])? == 1 {
+            ensure!(
+                tx.execute(limits::CHARGE_MEDIA, [bytes, self.limits.s3_media_bytes])? == 1,
+                "S3 media capacity reached"
+            );
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    #[cfg(feature = "server")]
+    pub(crate) fn finish_replay(&self, archived: Option<i64>) -> Result<()> {
         let mut db = self.db()?;
         let tx = db.transaction()?;
         let (records, bytes) = tx.query_row(limits::RESTORED_USAGE, [], |row| {
@@ -375,6 +402,11 @@ CREATE INDEX IF NOT EXISTS mail_page ON circle_mail(inbox,cursor);
         })?;
         self.limits.check_usage(records, bytes)?;
         tx.execute("DELETE FROM pending_publications", [])?;
+        if let Some(bytes) = archived {
+            tx.execute("DELETE FROM s3_media_reservations", [])?;
+            tx.execute("DELETE FROM s3_media_usage", [])?;
+            tx.execute(limits::INITIALIZE_MEDIA, [bytes])?;
+        }
         tx.commit()?;
         Ok(())
     }

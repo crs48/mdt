@@ -120,7 +120,6 @@ fn legacy(path: &Path) -> Result<Option<Identity>> {
 }
 
 pub(crate) struct ProfileKeys {
-    keychain: Option<(Arc<dyn SigningKeyStore>, KeyRef)>,
     paired: bool,
 }
 
@@ -141,7 +140,6 @@ impl ProfileKeys {
             record.remove_legacy(root, store.as_ref())?;
             return Ok((
                 Self {
-                    keychain: Some((store, record.active)),
                     paired: record.paired,
                 },
                 identity,
@@ -153,7 +151,7 @@ impl ProfileKeys {
         // Importing just library/ and .mdt/ into a fresh directory is supported.
         ensure!(
             primary.is_some() || linked.is_some() || !root.join("mdt.sqlite").try_exists()?,
-            "Missing signing key. Restore this profile's key files or pair a fresh profile"
+            "Missing signing key. Restore this profile's key files and credentials"
         );
 
         let paired = linked.is_some();
@@ -163,13 +161,7 @@ impl ProfileKeys {
             if fresh {
                 atomic_write(&root.join(PRIMARY), identity.0.as_bytes(), false)?;
             }
-            return Ok((
-                Self {
-                    keychain: None,
-                    paired,
-                },
-                identity,
-            ));
+            return Ok((Self { paired }, identity));
         };
 
         let bootstrap = primary
@@ -187,30 +179,10 @@ impl ProfileKeys {
         };
         record.save(root, false)?;
         record.remove_legacy(root, store.as_ref())?;
-        Ok((
-            Self {
-                keychain: Some((store, record.active)),
-                paired,
-            },
-            identity,
-        ))
+        Ok((Self { paired }, identity))
     }
 
-    pub(crate) fn is_paired(&self) -> bool {
+    pub(crate) fn uses_legacy_link(&self) -> bool {
         self.paired
-    }
-
-    pub(crate) fn pair(&self, root: &Path, identity: &Identity) -> Result<()> {
-        if let Some((store, device)) = &self.keychain {
-            let record = Record {
-                version: 1,
-                active: KeyRef::create(store.as_ref(), identity)?,
-                paired: true,
-                bootstrap: Some(device.clone()),
-            };
-            record.save(root, true)
-        } else {
-            atomic_write(&root.join(LINKED), identity.0.as_bytes(), false)
-        }
     }
 }

@@ -269,7 +269,8 @@ async function workspace(scenario, options = {}) {
               title: "Saved preview",
               description: "Sample description",
             };
-          if (cmd === "plugin:dialog|open") return ["0", "1", "2", "3"];
+          if (cmd === "plugin:dialog|open")
+            return window.selectedPaths ?? ["0", "1", "2", "3"];
           if (cmd === "plugin:dialog|save") return "saved.txt";
           if (cmd === "preview_media") {
             assertScoped(a);
@@ -291,8 +292,15 @@ async function workspace(scenario, options = {}) {
             window.saved = a;
             return;
           }
-          if (cmd === "attach")
+          if (cmd === "attach") {
+            if (a.stripMetadata === true && a.path === "0")
+              return {
+                attachment: { ...files[0], name: "photo.png" },
+                path: samples[0],
+              };
+            if (a.stripMetadata !== false) throw Error("Unsupported copy");
             return { attachment: files[a.path], path: samples[a.path] };
+          }
           if (cmd === "conversation")
             return {
               posts: posts.filter(
@@ -680,6 +688,21 @@ async function workspace(scenario, options = {}) {
     await key("c");
     await editor.fill("**A day by the lake**");
     await click('.composer-footer :text-is("Attach")');
+    await first(".attachment-privacy").waitFor();
+    await key("Escape");
+    await editor.waitFor();
+    await click('.composer-footer :text-is("Attach")');
+    await click('.attachment-privacy :text-is("Remove common metadata")');
+    await first(".compose-error").waitFor();
+    assert.match(await first(".compose-error").innerText(), /Unsupported copy/);
+    assert.equal(await p.locator(".composer .gallery").count(), 0);
+    await p.evaluate(() => (window.selectedPaths = ["0"]));
+    await click('.composer-footer :text-is("Attach")');
+    await click('.attachment-privacy :text-is("Remove common metadata")');
+    await click('.composer [aria-label="Remove photo.png"]');
+    await p.evaluate(() => delete window.selectedPaths);
+    await click('.composer-footer :text-is("Attach")');
+    await click('.attachment-privacy :text-is("Keep originals")');
     await first(".composer .picture img").waitFor();
     await p.waitForFunction(
       () =>
@@ -743,6 +766,12 @@ async function workspace(scenario, options = {}) {
     await editor.fill("Media on the second post");
     await click(".add-part");
     await click('[aria-label="Attach to post 2"]');
+    assert.ok(
+      await first(".attachment-privacy").evaluate(
+        (el) => el.scrollWidth <= el.clientWidth,
+      ),
+    );
+    await click('.attachment-privacy :text-is("Keep originals")');
     await first(".thread-part .gallery").waitFor();
     await click('.thread-part [aria-label="Remove Tone.mp3"]');
     await click(".composer-footer .primary");
@@ -798,6 +827,7 @@ async function workspace(scenario, options = {}) {
     await first(".bn-editor:focus").waitFor();
     await p.keyboard.type("Opening", { delay: 45 });
     await click('.composer-footer :text-is("Attach")');
+    await click('.attachment-privacy :text-is("Keep originals")');
     await click('.rich-tools :text-is("Movie.webm")');
     await p.keyboard.type("Middle", { delay: 45 });
     await click('.rich-tools :text-is("Image.png")');

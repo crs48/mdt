@@ -2,7 +2,7 @@
 
 This describes the implemented prototype. It is not a finalized interoperable
 standard. The earlier exploration contains longer-term designs that are not yet
-implemented, including device delegation and account proofs.
+implemented, including autonomous publication by delegated devices and account proofs.
 
 ## Sealed Markdown files
 
@@ -112,7 +112,12 @@ An existing circle with only a signing key keeps its history and ID. Its creator
 
 The owner signs the inner roster with Ed25519. The client seals it separately to each account's converted Curve25519 public key using libsodium-compatible sealed boxes. Subscription choices are signed and sealed to the subscriber's account. The relay accepts signed, monotonically increasing replacements per opaque slot, and requires a recent signature from the receiving account to read its inbox. It stores ciphertext in a separate database table. Public posts, archive receipts, search and peer replication omit circle names and rosters. The relay can observe inbox routing, message size and timing, and can associate an inbox with its account when that account checks for updates. Operators must retain the mailbox database for offline delivery.
 
-**Paired devices.** In **Network → Circles → Pair my devices**, compare the fresh device's MDT public key on both screens. The primary device encrypts the account signing seed for that device. The fresh profile checks the primary account key when importing the capsule. Restart it and sync against the same tracker. Paired devices share the account's signing authority, roster and subscription preferences. This pairing scheme has no individual device revocation. Keep each paired profile protected.
+**Paired devices.** The primary issues a 90-day grant to propose text posts. It signs the JCS array `[account,device,nonce,expires_at]` with the domain prefix `MDT device text proposal grant v1` followed by NUL. The two keys and random 32-byte nonce use lowercase hex. Expiry is in Unix seconds. The code carries the grant fields and signature as unpadded base64url JSON. It contains no private key.
+
+Each device signs a `device_post_v1` message within the existing encrypted inbox protocol. It binds the primary account, grant signature, increasing positive revision and exact proposed Markdown (up to 8 KiB). Each grant has one relay slot and one pending request. Only a newer signed revision for the same active grant can replace a pending request. The relay can delay or drop requests. A recipient can revoke a device without contacting the relay.
+
+The primary checks the grant, request signature and reviewed revision again in the transaction that publishes a new, ordinary `mdt.post.v3` file. Approval signs only the reviewed text using the primary account's key, display name and publication time. No attachment, crosspost, revision, withdrawal, membership or other account authority is transferred. A dismissed or approved revision stays consumed. Offline peers verify the published file normally and need no device list. See [device operation and recovery](SIGNING_KEYS.md).
+
 
 **Feed behavior.** The home feed matches the opaque ID against locally joined rosters and checks the original poster against the current member list. The Following tab additionally applies its author filter. Signed replies and revisions inherit the thread's circle. Ancestry can arrive out of order. Direct reads and public replication remain available, and older clients may show the post in any feed. Circle posts cannot cross-post through MDT to destinations that lack this audience convention.
 

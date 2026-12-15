@@ -3,6 +3,7 @@ mod alerts;
 mod captions;
 mod clips;
 mod files;
+mod media_privacy;
 mod notes;
 use mdt_core::catalog::{Catalog, Query};
 use mdt_core::{
@@ -287,7 +288,7 @@ async fn snapshot(
 #[tauri::command]
 async fn pair_device(state: State<'_, AppState>, device: String) -> CommandResult<String> {
     let store = state.store.clone();
-    blocking(move || store.identity().pair_capsule(&device)).await
+    blocking(move || store.authorize_device(&device)).await
 }
 #[tauri::command]
 async fn finish_pairing(
@@ -298,6 +299,50 @@ async fn finish_pairing(
     let store = state.store.clone();
     blocking(move || store.finish_pairing(&capsule, &account)).await
 }
+// Device approvals are restricted to the native UI, outside the network API.
+#[tauri::command]
+async fn paired_devices(
+    state: State<'_, AppState>,
+    sync: bool,
+) -> CommandResult<Vec<mdt_core::circles::DeviceLink>> {
+    if sync {
+        state
+            .agent
+            .sync_circles()
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let store = state.store.clone();
+    blocking(move || store.paired_devices()).await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum DeviceAction {
+    Request { account: String, body: String },
+    Publish { device: String, signature: String },
+    Dismiss { device: String, signature: String },
+    Revoke { device: String },
+    Forget { account: String },
+}
+
+#[tauri::command]
+async fn device_action(state: State<'_, AppState>, action: DeviceAction) -> CommandResult<()> {
+    let store = state.store.clone();
+    blocking(move || match action {
+        DeviceAction::Request { account, body } => store.request_device_post(&account, &body),
+        DeviceAction::Publish { device, signature } => {
+            store.approve_device_post(&device, &signature).map(|_| ())
+        }
+        DeviceAction::Dismiss { device, signature } => {
+            store.dismiss_device_post(&device, &signature)
+        }
+        DeviceAction::Revoke { device } => store.revoke_device(&device),
+        DeviceAction::Forget { account } => store.forget_primary(&account),
+    })
+    .await
+}
+
 #[tauri::command]
 async fn save_setting(state: State<'_, AppState>, key: String, value: String) -> CommandResult<()> {
     let store = state.store.clone();
@@ -538,12 +583,17 @@ async fn attach(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
+    strip_metadata: bool,
 ) -> CommandResult<serde_json::Value> {
     let picker = app.clone();
     let input = blocking(move || files::input(&picker, path, mdt_core::media::MAX_BLOB)).await?;
     let store = state.store.clone();
     blocking(move || {
-        let attachment = store.blobs().import(&input.path)?;
+        let attachment = if strip_metadata {
+            media_privacy::import_copy(store.blobs(), &input.path)?
+        } else {
+            store.blobs().import(&input.path)?
+        };
         let path = store.blobs().path(&attachment.hash)?;
         let bytes = store.blobs().verified_bytes(&attachment)?;
         let path = if mdt_core::preview_mime(&bytes) == Some(attachment.mime.as_str()) {
@@ -1007,6 +1057,8 @@ pub fn run() {
                     save_setting,
                     pair_device,
                     finish_pairing,
+                    paired_devices,
+                    device_action,
                     publish,
                     network_request,
                     files::mobile_export,

@@ -183,20 +183,78 @@ impl Archive {
             .await?;
         Ok(())
     }
-    pub async fn put_media(
+    /// Include retained, unreferenced and withdrawn media in the S3 budget.
+    /// Stream metadata only. A failed or incomplete scan must never grant space.
+    pub(crate) async fn s3_media_bytes(&self) -> Result<Option<i64>> {
+        if !self.is_remote() {
+            return Ok(None);
+        }
+        let mut objects = self.store.list(Some(&Path::from("media")));
+        let mut total = 0i64;
+        while let Some(meta) = objects.try_next().await? {
+            total = total
+                .checked_add(i64::try_from(meta.size)?)
+                .context("S3 media byte count overflow")?;
+        }
+        Ok(Some(total))
+    }
+    pub(crate) async fn put_media(
         &self,
         attachment: &mdt_core::Attachment,
         path: &std::path::Path,
+        reserve: impl Future<Output = Result<()>>,
     ) -> Result<()> {
-        let attachment = attachment.clone();
+        use object_store::PutMode;
+        use sha2::Digest;
+        use std::io::Read;
+
+        attachment.validate()?;
+        let claim = attachment.clone();
         let path = path.to_owned();
+        // Verify exactly the bytes handed to the storage backend. A bad digest
+        // must not consume capacity, even if the claimed size was correct.
         let bytes = tokio::task::spawn_blocking(move || -> Result<_> {
-            mdt_core::portable::verify_media(&path, &attachment)?;
-            Ok((attachment.hash, std::fs::read(path)?))
+            let meta = path.symlink_metadata()?;
+            ensure!(
+                meta.is_file() && meta.len() == claim.size,
+                "Invalid media file"
+            );
+            let mut bytes = Vec::with_capacity(claim.size as usize);
+            std::fs::File::open(path)?
+                .take(claim.size + 1)
+                .read_to_end(&mut bytes)?;
+            ensure!(
+                bytes.len() as u64 == claim.size
+                    && hex::encode(sha2::Sha256::digest(&bytes)) == claim.hash,
+                "Invalid media bytes"
+            );
+            Ok(Bytes::from(bytes))
         })
         .await??;
-        self.put(&format!("media/{}", bytes.0), bytes.1.into())
+        let key = format!("media/{}", attachment.hash);
+        if !self.is_remote() {
+            return self.put(&key, bytes).await;
+        }
+        // Objects already included in the initial inventory or a previous
+        // charge are immutable. A retry never allocates another object version.
+        let path = Path::from(key);
+        match self.store.head(&path).await {
+            Ok(meta) => {
+                ensure!(meta.size == attachment.size, "Archive media size mismatch");
+                return Ok(());
+            }
+            Err(object_store::Error::NotFound { .. }) => {}
+            Err(err) => return Err(err.into()),
+        }
+        reserve.await?;
+        match self
+            .store
+            .put_opts(&path, bytes.into(), PutMode::Create.into())
             .await
+        {
+            Ok(_) | Err(object_store::Error::AlreadyExists { .. }) => Ok(()),
+            Err(err) => Err(err.into()),
+        }
     }
     /// The signed upper bound may come from a different claim for the same
     /// digest. The HTTP handler must recheck an exact live claim before serving.
@@ -210,5 +268,81 @@ impl Archive {
             "Archive media hash mismatch"
         );
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{config::Config, server::Server};
+    use sha2::{Digest, Sha256};
+
+    #[tokio::test]
+    async fn s3_budget_counts_existing_objects_and_reconciles_interrupted_uploads() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let archive = Archive {
+            store: Arc::new(object_store::memory::InMemory::new()),
+            local: None,
+        };
+        let old = hex::encode(Sha256::digest(b"old"));
+        archive
+            .put(&format!("media/{old}"), Bytes::from_static(b"old"))
+            .await?;
+        let mut config = Config::at(root.path());
+        config.limits.s3_media_bytes = 7;
+        let open = || Server::configured(config.clone(), None, archive.clone());
+        let state = open()?;
+        let digest = hex::encode(Sha256::digest(b"next"));
+        // No write is admitted before a complete inventory initializes SQL.
+        assert!(state.registry.reserve_media(&digest, 4).is_err());
+        state.startup().await?;
+        assert_eq!(state.registry.media_usage()?, 3);
+        state.registry.reserve_media(&digest, 4)?;
+        drop(state);
+
+        let state = open()?;
+        state.startup().await?;
+        assert_eq!(state.registry.media_usage()?, 7);
+        state.registry.reserve_media(&digest, 4)?;
+        let another = hex::encode(Sha256::digest(b"more"));
+        assert!(state.registry.reserve_media(&another, 4).is_err());
+        assert!(state.registry.reserve_media(&another, 4).is_err());
+        assert_eq!(state.registry.media_usage()?, 7);
+
+        // Replaying with no new object releases only the unfulfilled charge.
+        state.replay().await?;
+        assert_eq!(state.registry.media_usage()?, 3);
+        let file = root.path().join("sample");
+        std::fs::write(&file, b"next")?;
+        let claim = mdt_core::Attachment {
+            hash: digest.clone(),
+            name: "next".into(),
+            size: 4,
+            mime: "text/plain".into(),
+        };
+        archive
+            .put_media(&claim, &file, async {
+                state.registry.reserve_media(&digest, 4)
+            })
+            .await?;
+        state.replay().await?;
+        assert_eq!(state.registry.media_usage()?, 7);
+        // The committed object was counted by replay. A retry may not charge it again.
+        archive
+            .put_media(&claim, &file, async { anyhow::bail!("Already counted") })
+            .await?;
+        assert_eq!(archive.media(&claim).await?, b"next".as_slice());
+        assert!(state.registry.reserve_media(&another, 4).is_err());
+
+        // Stale SQL after a mismatched restore must not grant new capacity.
+        archive
+            .put("media/orphan", Bytes::from_static(b"x"))
+            .await?;
+        assert!(state.startup().await.is_err());
+        state.replay().await?;
+        state.startup().await?;
+        assert_eq!(state.registry.media_usage()?, 8);
+        assert!(state.registry.reserve_media(&another, 4).is_err());
+        Ok(())
     }
 }

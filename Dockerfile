@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libdbus-1-dev l
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY algorithms/morning.edn ./algorithms/morning.edn
-COPY vendor/n0-dns-resolver ./vendor/n0-dns-resolver
+COPY vendor ./vendor
 COPY apps/desktop/src-tauri ./apps/desktop/src-tauri
 RUN cargo build --locked --release -p mdt-tracker --features server
 

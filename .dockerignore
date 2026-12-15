@@ -9,7 +9,7 @@
 !crates/**
 !algorithms/morning.edn
 !tests/network/**
-!vendor/n0-dns-resolver/**
+!vendor/**
 !apps/**
 !scripts/tracker-entrypoint.sh
 !deploy/certs/rds-global-bundle.pem

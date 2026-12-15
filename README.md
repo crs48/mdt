@@ -54,7 +54,7 @@ For automatic updates, choose scheduled GitHub Pages builds or a live server on 
 
 - Ed25519 author signatures over exact metadata and Markdown bytes, with whole-file SHA-256 IDs; offline
   verification, strict headers, and tamper rejection.
-- Bluesky verification for circle participation, public posts with opaque audience IDs, private `handle/o/slug` addresses and encrypted roster delivery to members and paired devices. [Circle format and invitations](docs/PROTOCOL.md#public-posts-addressed-to-circles).
+- Bluesky verification for circle participation, public posts with opaque audience IDs, private `handle/o/slug` addresses and encrypted roster delivery to members. [Circle format and invitations](docs/PROTOCOL.md#public-posts-addressed-to-circles).
 - Offline publishing, saved text drafts, SQLite transactions, chronological feed,
   replies, profile names, follow/unfollow, and a local publication record.
 - Markdown, fenced Mermaid diagrams, inline/display LaTeX math, and local fonts.
@@ -78,8 +78,8 @@ For automatic updates, choose scheduled GitHub Pages builds or a live server on 
 
 A signature means **this key signed this content**. It is not proof of factual
 truth or a human/social account identity. The desktop app and CLI keep author
-signing seeds in the OS credential store. Paired devices currently share an
-author key. Read the [recovery guide](docs/SIGNING_KEYS.md) before changing
+signing seeds in the OS credential store. Paired devices sign text requests with their own keys. Only the primary
+device can approve requests for publication under the primary author key. Read the [recovery guide](docs/SIGNING_KEYS.md) before changing
 devices and [SECURITY.md](SECURITY.md) before reporting a security concern.
 
 ## Media is part of the post

@@ -260,20 +260,10 @@ impl Store {
         );
         Ok(db)
     }
-    pub(crate) fn is_paired(&self) -> bool {
-        self.keys.is_paired()
+    pub(crate) fn uses_legacy_link(&self) -> bool {
+        self.keys.uses_legacy_link()
     }
 
-    pub fn finish_pairing(&self, capsule: &str, account: &str) -> Result<()> {
-        let db = self.connection()?;
-        ensure!(!self.is_paired() && !db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM posts UNION ALL SELECT 1 FROM circles UNION ALL SELECT 1 FROM follows)",[],|r|r.get::<_,bool>(0))?,
-            "Pair a fresh profile before publishing, joining circles or following people");
-        let identity = self.identity.paired_identity(capsule, account)?;
-        self.keys.pair(&self.root, &identity)?;
-        self.recovery_required.store(true, Ordering::Release);
-        Ok(())
-    }
     pub fn identity(&self) -> &Identity {
         &self.identity
     }

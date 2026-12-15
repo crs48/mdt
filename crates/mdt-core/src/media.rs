@@ -79,11 +79,20 @@ impl BlobStore {
     }
 
     pub fn import(&self, path: &Path) -> Result<Attachment> {
-        let mut input = File::open(path).context("Open attachment")?;
+        let input = File::open(path).context("Open attachment")?;
         ensure!(
             input.metadata()?.is_file() && input.metadata()?.len() <= MAX_BLOB,
             "Select a regular file up to 50 MiB"
         );
+        self.import_reader(path, input)
+    }
+
+    /// Hash and retain a prepared copy without caching the original file.
+    pub fn import_bytes(&self, name: &str, bytes: &[u8]) -> Result<Attachment> {
+        self.import_reader(Path::new(name), bytes)
+    }
+
+    fn import_reader(&self, path: &Path, mut input: impl Read) -> Result<Attachment> {
         let mut tmp = self.temporary()?;
         let mut hasher = Sha256::new();
         let mut size = 0;

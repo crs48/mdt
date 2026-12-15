@@ -11,7 +11,14 @@ on:
 permissions:
   contents: read
 jobs:
+  tests:
+    uses: ./.github/workflows/check.yml
+  security:
+    uses: ./.github/workflows/security.yml
+  hosting:
+    uses: ./.github/workflows/hosting.yml
   image:
+    needs: [tests, security, hosting]
     runs-on: ubuntu-latest
     permissions:
       contents: read

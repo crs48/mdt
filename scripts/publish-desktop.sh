@@ -2,7 +2,19 @@
 set -euo pipefail
 
 [[ "$MDT_VERSION" =~ ^0\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a 0.x.x desktop version' >&2; exit 1; }
+case "${MDT_RELEASE_MODE:?Missing release mode}" in
+  signed)
+    mac_note='Developer ID signed and notarized by Apple.'
+    windows_note='The installer has a verified publisher signature and timestamp.'
+    ;;
+  preview)
+    mac_note='Ad-hoc signed and not notarized by Apple.'
+    windows_note='The installer is unsigned.'
+    ;;
+  *) echo 'Invalid release mode' >&2; exit 1 ;;
+esac
 tag="v$MDT_VERSION"
+header="Built from $GITHUB_SHA on main in $MDT_RELEASE_MODE mode."
 mapfile -t files < <(jq -r '.mac,.windows,.linux,.deb' apps/landing/src/data/downloads.json)
 cd release-assets
 [[ ${#files[@]} == 4 ]]
@@ -20,8 +32,14 @@ fi
 
 # gh uploads all assets to a draft before publishing. Re-running a completed
 # job verifies the original release without replacing any published files.
-if gh release view "$tag" --json isDraft,targetCommitish > existing.json; then
-  jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha' existing.json >/dev/null
+if gh release view "$tag" --json isDraft,targetCommitish,body > existing.json; then
+  # A rerun retains its version even after the signing setting changes.
+  # Never publish a signed label over an earlier preview (or vice versa).
+  if ! jq -e --arg sha "$GITHUB_SHA" --arg header "$header" \
+    '.targetCommitish == $sha and (.body | split("\n")[0] | rtrimstr("\r")) == $header' existing.json >/dev/null; then
+    echo 'This tag belongs to another commit or release mode. Start a new release run.' >&2
+    exit 1
+  fi
   if jq -e '.isDraft' existing.json >/dev/null; then
     gh release upload "$tag" --clobber "${files[@]}" SHA256SUMS.txt
     gh release edit "$tag" --draft=false --latest
@@ -31,13 +49,14 @@ if gh release view "$tag" --json isDraft,targetCommitish > existing.json; then
 else
   gh release create "$tag" --target "$GITHUB_SHA" --latest \
     --title "MDT $MDT_VERSION · Desktop preview" \
-    --notes "Built from $GITHUB_SHA on main.
+    --notes "$header
 
-- macOS (Apple silicon and Intel) — unzip MDT.app. This preview is ad-hoc signed and has not been notarized by Apple.
-- Windows x64 — run the unsigned EXE installer.
+- macOS (Apple silicon and Intel) — unzip MDT.app. $mac_note
+- Windows x64 — run the EXE installer. $windows_note
 - Linux x86_64 — mark the AppImage executable before running it, or install the .deb on Debian or Ubuntu.
 
-Keep a backup of your library. SHA256SUMS.txt contains the SHA-256 digest for each file." \
+Keep a backup of your library. SHA256SUMS.txt contains the SHA-256 digest for each file.
+To verify the GitHub build provenance, run gh attestation verify FILE --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/pages.yml --source-ref refs/heads/main --source-digest $GITHUB_SHA." \
     "${files[@]}" SHA256SUMS.txt
 fi
 

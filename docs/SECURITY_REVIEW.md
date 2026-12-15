@@ -41,18 +41,47 @@ pnpm audit
 pnpm --dir apps/landing audit
 npm --prefix deploy/pulumi audit
 npm --prefix apps/site audit
-python3 scripts/check-rust-advisories.py
+python3 scripts/check-rust-patches.py
+cargo audit
 ```
 
-The Rust policy script requires cargo-audit. Read [the exception list](../SECURITY.md)
+Install cargo-audit to run the Rust check. Read [the dependency policy](../SECURITY.md#dependency-checks)
 and the full audit output. On an isolated Docker host, run
 `scripts/check-hosting.sh` to exercise two tracker replicas and disposable
 PostgreSQL and S3-compatible storage. This removes its Compose project afterward.
 
 After the desktop build, run the scripts in `tests/desktop` named
-`workspace.cjs`, `compose-ai.cjs`, `feedback.cjs`, `dock.cjs`, `vibe-feed.cjs`
+`workspace.cjs`, `devices.cjs`, `compose-ai.cjs`, `feedback.cjs`, `dock.cjs`, `vibe-feed.cjs`
 and `morning-chat.cjs` with Playwright Chromium, playwright-core on NODE_PATH
 and ffmpeg available. These tests use synthetic data and mocked app commands.
+
+## Desktop release gates
+
+Every desktop release runs the same test, dependency and hosting workflows on the release commit. The tracker image also requires all three workflows. On main the desktop job waits for all four packages, the website and every gate before preparing the downloads. A failed check stops publication.
+
+```mermaid
+flowchart LR
+    Main[Main commit] --> Checks[Tests, audits and hosting]
+    Main --> Apps[Native packages and site]
+    Checks --> Prepare
+    Apps --> Prepare
+    Prepare -->|Preview| Attest[Attest exact download files]
+    Prepare -->|Signed| Sign[Notarize Mac and sign Windows]
+    Sign --> Verify[Verify publisher and timestamp]
+    Verify --> Attest
+    Attest --> Publish[Check main and publish]
+    Publish --> Download[Verify public downloads and deploy site]
+```
+
+The repository variable `MDT_RELEASE_MODE` defaults to `preview`. Previews have an ad-hoc Mac signature and an unsigned Windows installer. To enable platform signing, restrict the two signing environments to main, enable release-owner review and configure **both** platforms before setting the variable to `signed`. Missing credentials or a rejected signature then stop the release. Both modes include GitHub provenance for each download.
+
+1. Configure `macos-signing` as described below. The automated flow signs the universal bundle, verifies the Apple notarization and performs a smoke test of the final archive.
+2. In `windows-signing`, configure [Azure Artifact Signing](https://github.com/Azure/artifact-signing-action) with a federated identity limited to this repository and environment. Grant only the certificate profile signing role. Set secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. Set variables `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT`, `SIGNING_PROFILE` and `WINDOWS_PUBLISHER_SUBJECT`. Use the complete expected certificate subject string. The workflow verifies the installer’s Authenticode status, publisher and timestamp.
+3. Check the release commit separately. With a current GitHub CLI, run `gh attestation verify FILE --repo crs48/mdt --signer-workflow crs48/mdt/.github/workflows/pages.yml --source-ref refs/heads/main --source-digest COMMIT_SHA` for each downloaded file. Provenance links the artifact to the workflow and revision. It does not certify the software’s behavior.
+
+### Native recovery
+
+The Check workflow uses disposable runners to write and remove one random OS credential on Windows, macOS and Linux. On a disposable desktop account, run `cargo test --locked -p mdt-social --lib credentials::tests::native_signing_recovery -- --ignored --exact`. On Linux, start a session with an unlocked Secret Service. The test exercises an interrupted migration, missing and incorrect credentials, and a signature after restoration. Locked-account and full backup recovery still require testing with the intended OS backup product.
 
 ## macOS distribution
 
@@ -87,7 +116,7 @@ the private review record. An internal engineering pass cannot certify a build.
 
 - [ ] Test [credential migration and recovery](SIGNING_KEYS.md) with a disposable
   OS account on each supported platform, including locked and interrupted cases.
-  Confirm key continuity after restart, pairing and restoring a backup.
+  Confirm key continuity after restart and backup restoration. Verify that pairing keeps the two author keys distinct and that revoking a device cancels pending requests.
 - [ ] Check a clean peer, offline replica and tracker against the publication,
   withdrawal and repair rules in [PUBLICATION.md](PUBLICATION.md).
 - [ ] Confirm download-only behavior, decoder resource usage and accessibility
@@ -102,6 +131,6 @@ the private review record. An internal engineering pass cannot certify a build.
 
 If an incident occurs, restrict affected publishing or serving services,
 preserve minimal redacted evidence, remove compromised credentials from use,
-and coordinate fixes in a private advisory. Treat a lost paired signing seed
-as compromised across all devices that share it. Follow the recovery guide
+and coordinate fixes in a private advisory. Revoke a lost device in the primary profile.
+Treat any loss of the primary seed, including a legacy shared copy, as an account compromise. Follow the recovery guide
 and communicate affected versions and remediation through the release channel.
