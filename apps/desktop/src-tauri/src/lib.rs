@@ -98,7 +98,10 @@ async fn question_badges(
 }
 
 #[tauri::command]
-async fn sign_poll_report(state: State<'_, AppState>, question_id: String) -> CommandResult<String> {
+async fn sign_poll_report(
+    state: State<'_, AppState>,
+    question_id: String,
+) -> CommandResult<String> {
     let store = state.store.clone();
     blocking(move || store.sign_poll_report(&question_id)).await
 }

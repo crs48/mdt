@@ -291,9 +291,9 @@ impl Log {
     pub(crate) fn recent_ids(&self, now: u64) -> Result<Vec<String>> {
         let state = self.advance(now)?;
         let signed = state.head.as_ref().map_or(0, |cp| cp.size);
-        let mut rows = state.db.prepare(
-            "SELECT post FROM observations WHERE idx < ? ORDER BY idx DESC LIMIT 32",
-        )?;
+        let mut rows = state
+            .db
+            .prepare("SELECT post FROM observations WHERE idx < ? ORDER BY idx DESC LIMIT 32")?;
         let ids = rows.query_map([signed as i64], |r| r.get::<_, Vec<u8>>(0).map(hex::encode))?;
         Ok(ids.collect::<rusqlite::Result<_>>()?)
     }

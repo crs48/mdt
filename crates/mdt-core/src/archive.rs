@@ -77,7 +77,12 @@ fn unpack(data: &[u8], id: &str) -> Result<String> {
         "Invalid proof manifest"
     );
     let (manifest, raw) = data[1..].split_at(32 * n);
-    let ids: Vec<_> = manifest.chunks_exact(32).map(hex::encode).collect();
+    let ids: Vec<_> = manifest
+        .as_chunks::<32>()
+        .0
+        .iter()
+        .map(hex::encode)
+        .collect();
     let i = ids
         .iter()
         .position(|v| v == id)
