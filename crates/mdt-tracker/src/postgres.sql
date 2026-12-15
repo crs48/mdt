@@ -17,9 +17,15 @@ CREATE TABLE IF NOT EXISTS documents(id text PRIMARY KEY, author text NOT NULL, 
 CREATE INDEX IF NOT EXISTS documents_created ON documents(created DESC,id DESC);
 CREATE INDEX IF NOT EXISTS documents_author_created ON documents(author,created DESC,id DESC);
 CREATE INDEX IF NOT EXISTS documents_search ON documents USING gin(body);
-CREATE TABLE IF NOT EXISTS media(hash text PRIMARY KEY, manifest text NOT NULL);
-CREATE TABLE IF NOT EXISTS document_media(post_id text NOT NULL, hash text NOT NULL, PRIMARY KEY(post_id,hash));
-CREATE INDEX IF NOT EXISTS document_media_hash ON document_media(hash,post_id);
+CREATE TABLE IF NOT EXISTS public_attachments(
+  post_id text NOT NULL, hash text NOT NULL, bytes bigint NOT NULL, mime text NOT NULL,
+  manifest text NOT NULL, PRIMARY KEY(post_id,hash)
+);
+CREATE INDEX IF NOT EXISTS attachment_sizes ON public_attachments(hash,bytes DESC,post_id);
+INSERT INTO public_attachments
+  SELECT d.id,a->>'hash',(a->>'size')::bigint,a->>'mime',a::text
+  FROM documents d CROSS JOIN LATERAL json_array_elements(d.data::json->'metadata'->'attachments') a
+  WHERE NOT EXISTS (SELECT 1 FROM public_attachments);
 CREATE TABLE IF NOT EXISTS revision_nodes(id text PRIMARY KEY, root text NOT NULL, author text NOT NULL, status text NOT NULL, reason text NOT NULL);
 CREATE INDEX IF NOT EXISTS revision_roots ON revision_nodes(root,author,id);
 CREATE INDEX IF NOT EXISTS withdrawal_roots ON revision_nodes(root,author,id) WHERE status='withdrawal';

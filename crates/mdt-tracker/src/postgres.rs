@@ -467,12 +467,14 @@ impl Postgres {
         }
         for a in &post.metadata.attachments {
             tx.execute(
-                "INSERT INTO document_media VALUES($1,$2) ON CONFLICT DO NOTHING",
-                &[&post.id, &a.hash],
-            )?;
-            tx.execute(
-                "INSERT INTO media VALUES($1,$2) ON CONFLICT DO NOTHING",
-                &[&a.hash, &serde_json::to_string(a)?],
+                "INSERT INTO public_attachments VALUES($1,$2,$3,$4,$5)",
+                &[
+                    &post.id,
+                    &a.hash,
+                    &(a.size as i64),
+                    &a.mime,
+                    &serde_json::to_string(a)?,
+                ],
             )?;
         }
         let (records, credit) = root.credit(post.is_withdrawal(), bytes);
@@ -490,7 +492,24 @@ impl Postgres {
     }
     pub fn media(&self, hash: &str) -> Result<mdt_core::Attachment> {
         ensure!(valid_id(hash), "Invalid media hash");
-        decode_optional(self.pool().get()?.query_opt("SELECT manifest FROM media m WHERE hash=$1 AND EXISTS(SELECT 1 FROM document_media a WHERE a.hash=m.hash AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=a.post_id))", &[&hash])?)?.context("Public attachment not found")
+        decode_optional(
+            self.pool()
+                .get()?
+                .query_opt(crate::registry::MEDIA_BOUND, &[&hash])?,
+        )?
+        .context("Public attachment not found")
+    }
+    pub(crate) fn media_exact(
+        &self,
+        hash: &str,
+        size: u64,
+        mime: &str,
+    ) -> Result<mdt_core::Attachment> {
+        decode_optional(self.pool().get()?.query_opt(
+            crate::registry::MEDIA_EXACT,
+            &[&hash, &(size as i64), &mime],
+        )?)?
+        .context("Public attachment not found")
     }
     pub fn search(&self, query: mdt_core::catalog::Query) -> Result<SearchPage> {
         ensure!(query.text.len() <= 512, "Search is limited to 512 bytes");

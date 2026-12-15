@@ -39,6 +39,8 @@ X numeric IDs and deterministic alias hashes are supported lookup namespaces. Th
 
 With public caching enabled, the author signs an additional publication authorization before uploading each public document and its attachments. A replica cannot use a copied private document to authorize web publication. The tracker verifies content IDs, author signatures and media hashes. It serves cached posts while the author's app is closed. The public page at `/p/POST_ID` verifies the document signature again in the browser.
 
+Attachment metadata belongs to the post that signed it. If posts disagree about a digest, the tracker bounds transfer by the largest active signed size, verifies the bytes, and requires an active claim with the exact length. Inline responses also require the file header checks and a matching signed MIME type. Other files are served as downloads with `application/octet-stream`. Header checks do not establish that a file is safe to decode.
+
 A signature proves control of the signing key and detects document changes. Imported history is signed as an import; it is not a historical provider signature or a guarantee that a statement is true.
 
 Tracker caching is a public copy. Pausing discovery stops future announcements and uploads; it does not retract cached posts. Global deletion and moderation controls are not implemented in this initial server. Operate it with the documented storage bounds, access monitoring and regular backups.
@@ -74,6 +76,8 @@ Defaults: `127.0.0.1:8787`, `.local/tracker`, `dist-web`. Configure `HOST`, `POR
 API routes: `/health`, `/ready`, `/metrics`, `/v1/info`, `/v1/announce`, `/v1/accounts/bluesky`, `/v1/lookup`, `/v1/peers/AUTHOR`, `/v1/providers/POST_ID`, `/v1/search`, `/v1/posts/POST_ID`, and `/v1/media/HASH`. Only explicit author publication authorizations can write `/v1/posts`.
 
 Default configurable bounds: 10,000 peers, 1,000,000 provider rows, 16 device keys per provider account, 100,000 cached documents / 512 MiB document JSON, 512 MiB local media, 120 writes per minute for the deployment, four expensive lookups and two concurrent uploads. Search returns at most 50 documents / 512 KiB per page. FTS indexes consume additional disk space. These are prototype operating limits, not measured production capacity.
+
+An extra signed withdrawal for each retained author and root pair can suppress content when the ordinary cache is full. See [hosting and recovery](HOSTING.md) for the reservation rules and how to reconcile interrupted publications.
 
 ## Verification
 
