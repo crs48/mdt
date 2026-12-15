@@ -1,4 +1,4 @@
-//! File syntax is independent of the canonical JSON signed data model.
+//! Header syntax for editable drafts and the exact metadata bytes of sealed files.
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 

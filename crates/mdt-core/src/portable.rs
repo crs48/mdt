@@ -109,11 +109,18 @@ fn zip_member_count(file: &mut File) -> Result<usize> {
 pub fn load(path: &Path) -> Result<Loaded> {
     if !is_bundle(path) {
         let path = if path.is_dir() {
-            if path.join("post.mdt").exists() {
-                path.join("post.mdt")
-            } else {
-                path.join("post.md")
-            }
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| crate::document::valid_id(name))
+                .map(|id| path.join(format!("{id}.mdt")))
+                .filter(|file| file.exists())
+                .unwrap_or_else(|| {
+                    if path.join("post.mdt").exists() {
+                        path.join("post.mdt")
+                    } else {
+                        path.join("post.md")
+                    }
+                })
         } else {
             path.to_owned()
         };

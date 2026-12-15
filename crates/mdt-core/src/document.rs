@@ -6,14 +6,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// v2 supports long-form Markdown while keeping the existing bounded wire frame.
+/// Published files and their JSON transport envelopes are both bounded.
 pub const MAX_BODY: usize = 256 * 1024;
 pub const MAX_ATTACHMENTS: usize = 32;
 pub const MAX_IMPORT_BODY: usize = 256 * 1024;
 pub const MAX_FILE: usize = 300 * 1024;
-const DOMAIN: &[u8] = b"MDT signed post v1\0";
-const DOMAIN_V2: &[u8] = b"MDT signed post v2\0";
-const WITHDRAWAL_DOMAIN: &[u8] = b"MDT signed withdrawal v1\0";
+pub const POST_FORMAT: &str = "mdt.post.v3";
+pub const WITHDRAWAL_FORMAT: &str = "mdt.withdrawal.v2";
+const DOMAIN: &[u8] = b"MDT signed file v1\0";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -77,20 +77,15 @@ pub struct Document {
     pub body: String,
     pub id: String,
     pub signature: String,
+    /// Exact unsigned TOML header, including its final LF. Never reserialize on receipt.
+    /// `metadata` is a checked projection of these signed bytes for clients and indexes.
+    pub header: String,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Header {
     metadata: Metadata,
-    id: String,
-    signature: String,
-}
-
-#[derive(Serialize)]
-struct Payload<'a> {
-    metadata: &'a Metadata,
-    body: &'a str,
 }
 
 impl Document {
@@ -148,7 +143,7 @@ impl Document {
         rand::rngs::OsRng.fill_bytes(&mut nonce);
         let mut document = Self {
             metadata: Metadata {
-                format: "mdt.post.v2".into(),
+                format: POST_FORMAT.into(),
                 author: identity.public_key(),
                 name: name.to_owned(),
                 created_at,
@@ -162,26 +157,21 @@ impl Document {
             body,
             id: String::new(),
             signature: String::new(),
+            header: String::new(),
         };
-        document.validate_payload()?;
-        let bytes = document.signing_bytes()?;
-        document.id = hex::encode(Sha256::digest(&bytes));
-        document.signature = identity.sign(&bytes);
+        document.seal(identity)?;
         Ok(document)
     }
 
     fn validate_payload(&self) -> Result<()> {
         let m = &self.metadata;
         ensure!(
-            matches!(
-                m.format.as_str(),
-                "mdt.post.v1" | "mdt.post.v2" | "mdt.withdrawal.v1"
-            ),
+            matches!(m.format.as_str(), POST_FORMAT | WITHDRAWAL_FORMAT),
             "Unsupported document format"
         );
         ensure!(
-            (m.format == "mdt.withdrawal.v1") == m.withdrawal.is_some(),
-            "Withdrawal metadata requires mdt.withdrawal.v1"
+            (m.format == WITHDRAWAL_FORMAT) == m.withdrawal.is_some(),
+            "Withdrawal metadata requires the withdrawal format"
         );
         if let Some(withdrawal) = &m.withdrawal {
             ensure!(
@@ -203,7 +193,7 @@ impl Document {
             );
         }
         if let Some(revision) = &m.revision {
-            ensure!(m.format == "mdt.post.v2", "Revisions require mdt.post.v2");
+            ensure!(m.format == POST_FORMAT, "Revisions require the post format");
             ensure!(
                 valid_id(&revision.root) && revision.root != self.id,
                 "Invalid revision root"
@@ -237,8 +227,6 @@ impl Document {
         );
         let limit = if m.source.is_some() {
             MAX_IMPORT_BODY
-        } else if m.format == "mdt.post.v1" {
-            16 * 1024
         } else {
             MAX_BODY
         };
@@ -249,13 +237,8 @@ impl Document {
             "Post is empty or exceeds the body limit"
         );
         ensure!(
-            m.attachments.len()
-                <= if m.format == "mdt.post.v1" {
-                    8
-                } else {
-                    MAX_ATTACHMENTS
-                },
-            "Too many attachments for this document version"
+            m.attachments.len() <= MAX_ATTACHMENTS,
+            "Too many attachments"
         );
         let mut hashes = std::collections::HashSet::new();
         for attachment in &m.attachments {
@@ -289,23 +272,45 @@ impl Document {
     }
 
     pub fn signing_bytes(&self) -> Result<Vec<u8>> {
-        let mut bytes = match self.metadata.format.as_str() {
-            "mdt.post.v1" => DOMAIN,
-            "mdt.post.v2" => DOMAIN_V2,
-            "mdt.withdrawal.v1" => WITHDRAWAL_DOMAIN,
-            _ => anyhow::bail!("Unsupported document format"),
-        }
-        .to_vec();
-        bytes.extend(serde_jcs::to_vec(&Payload {
-            metadata: &self.metadata,
-            body: &self.body,
-        })?);
-        // JSON escaping can expand a short imported body beyond a peer frame.
+        self.validate_payload()?;
         ensure!(
-            bytes.len() <= MAX_FILE - 1024,
-            "Encoded document exceeds the wire limit"
+            self.header.len() + 144 <= crate::frontmatter::MAX_HEADER
+                && self.header.ends_with('\n'),
+            "Invalid signed header length or terminator"
         );
+        let header_file = format!("+++\n{}+++\n", self.header);
+        let (header, remainder) =
+            crate::frontmatter::parse::<Header>(&header_file)?.context("Missing signed header")?;
+        ensure!(
+            remainder.is_empty() && header.metadata == self.metadata,
+            "Metadata differs from the signed header"
+        );
+        let mut bytes = DOMAIN.to_vec();
+        bytes.extend(header_file.as_bytes());
+        bytes.extend(self.body.as_bytes());
         Ok(bytes)
+    }
+
+    /// Only creation/revision paths call this. Receiving, indexing and exporting
+    /// preserve the original header bytes and never re-sign or normalize them.
+    fn seal(&mut self, identity: &Identity) -> Result<()> {
+        ensure!(
+            self.metadata.author == identity.public_key(),
+            "Wrong signing key"
+        );
+        self.header = toml::to_string_pretty(&Header {
+            metadata: self.metadata.clone(),
+        })?;
+        self.signature = identity.sign(&self.signing_bytes()?);
+        self.id = hex::encode(Sha256::digest(self.file_bytes()));
+        self.verify()
+    }
+
+    fn file_bytes(&self) -> String {
+        format!(
+            "+++\nsignature = \"{}\"\n{}+++\n{}",
+            self.signature, self.header, self.body
+        )
     }
 
     pub fn root_id(&self) -> &str {
@@ -330,17 +335,13 @@ impl Document {
         reason: String,
     ) -> Result<Self> {
         let mut record = Self::create(identity, name, "Withdrawn".into(), None, None)?;
-        record.metadata.format = "mdt.withdrawal.v1".into();
+        record.metadata.format = WITHDRAWAL_FORMAT.into();
         record.metadata.withdrawal = Some(Withdrawal {
             root: root.into(),
             scope: "post".into(),
         });
         record.body = reason;
-        record.validate_payload()?;
-        let bytes = record.signing_bytes()?;
-        record.id = hex::encode(Sha256::digest(&bytes));
-        record.signature = identity.sign(&bytes);
-        record.verify()?;
+        record.seal(identity)?;
         Ok(record)
     }
 
@@ -382,21 +383,29 @@ impl Document {
             root: original.id.clone(),
             parents,
         });
-        post.validate_payload()?;
-        let bytes = post.signing_bytes()?;
-        post.id = hex::encode(Sha256::digest(&bytes));
-        post.signature = identity.sign(&bytes);
-        post.verify()?;
+        post.seal(identity)?;
         Ok(post)
     }
 
     pub fn verify(&self) -> Result<()> {
-        self.validate_payload()?;
         ensure!(valid_id(&self.id), "Invalid event ID");
-        let bytes = self.signing_bytes()?;
         ensure!(
-            hex::encode(Sha256::digest(&bytes)) == self.id,
-            "Document content does not match its ID"
+            self.signature.len() == 128
+                && self
+                    .signature
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "Invalid signature encoding"
+        );
+        let bytes = self.signing_bytes()?;
+        let file = self.file_bytes();
+        ensure!(
+            file.len() <= MAX_FILE && serde_json::to_vec(self)?.len() <= MAX_FILE,
+            "Document exceeds the file or wire limit"
+        );
+        ensure!(
+            hex::encode(Sha256::digest(file.as_bytes())) == self.id,
+            "File bytes do not match the document ID"
         );
         let public: [u8; 32] = hex::decode(&self.metadata.author)?
             .try_into()
@@ -409,29 +418,29 @@ impl Document {
         Ok(())
     }
 
-    /// TOML is a readable representation of the unchanged v1 signed data model.
-    /// Missing optional TOML fields become the same canonical JSON null values.
+    /// The exact sealed file, including its signature. Its SHA-256 is `id`.
     pub fn to_markdown(&self) -> Result<String> {
         self.verify()?;
-        let header = Header {
-            metadata: self.metadata.clone(),
-            id: self.id.clone(),
-            signature: self.signature.clone(),
-        };
-        let file = crate::frontmatter::render(&header, &self.body)?;
-        ensure!(file.len() <= MAX_FILE, "Document file exceeds limit");
-        Ok(file)
+        Ok(self.file_bytes())
     }
 
     pub fn from_markdown(file: &str) -> Result<Self> {
         ensure!(file.len() <= MAX_FILE, "Document file exceeds limit");
-        let (header, body) =
-            crate::frontmatter::parse::<Header>(file)?.context("Missing MDT signing header")?;
+        let (signature, rest) = file
+            .strip_prefix("+++\nsignature = \"")
+            .context("Missing MDT signature line")?
+            .split_once("\"\n")
+            .context("Invalid MDT signature line")?;
+        ensure!(signature.len() == 128, "Invalid signature length");
+        let unsigned = format!("+++\n{rest}");
+        let (header, body) = crate::frontmatter::parse::<Header>(&unsigned)?
+            .context("Missing MDT signing header")?;
         let document = Self {
             metadata: header.metadata,
             body: body.into(),
-            id: header.id,
-            signature: header.signature,
+            id: hex::encode(Sha256::digest(file.as_bytes())),
+            signature: signature.into(),
+            header: unsigned[4..unsigned.len() - body.len() - 4].into(),
         };
         document.verify()?;
         Ok(document)

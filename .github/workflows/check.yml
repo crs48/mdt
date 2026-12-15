@@ -44,4 +44,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - run: pnpm build:web
+      - run: cargo build --locked -p mdt-cli
+      - run: node scripts/check-web-signatures.mjs
       - run: cargo check --locked -p mdt-app

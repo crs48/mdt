@@ -2,7 +2,9 @@
 
 MDT is an early prototype, not a security-audited release.
 
-- A valid Ed25519 signature proves that a key signed those exact canonical bytes.
+- A valid Ed25519 signature proves that a key signed the exact TOML header and Markdown bytes.
+  The document ID hashes the entire file, including its signature. Header comments
+  and whitespace are authenticated; no own-ID field is embedded in the file.
   It does not prove a person's legal identity, platform account ownership, or the
   truth of the content. Imported source fields are importer assertions.
 - Public posts and their attached media can be copied and retained by anyone who
