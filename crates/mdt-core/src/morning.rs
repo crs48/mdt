@@ -4,13 +4,33 @@ use anyhow::{Context, Result, ensure};
 use mdt_algo::{Candidate, Entry, MORNING, Plan};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 #[derive(Serialize, Deserialize)]
 pub struct Recipe {
     pub plan: String,
     pub previous: Option<String>,
     pub revision: String,
+}
+
+/// Read just the active plan and concurrency token, without opening a signing
+/// identity or disclosing previous preferences to the model.
+pub fn agent_morning(root: &Path) -> Result<serde_json::Value> {
+    let db = Connection::open_with_flags(
+        root.join("mdt.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    let current = recipe(&db)?;
+    validate_plan(&current.plan)?;
+    Ok(serde_json::json!({"plan":current.plan,"revision":current.revision}))
+}
+
+pub fn validate_plan(source: &str) -> Result<()> {
+    Plan::parse(source, directory::valid_tag)?;
+    Ok(())
 }
 
 fn recipe(db: &Connection) -> Result<Recipe> {
@@ -75,13 +95,47 @@ fn start() -> FeedCursor {
 
 type CandidatePage = (Vec<Candidate>, Option<FeedCursor>, HashMap<String, String>);
 
+// One query per window, and only when a plan needs this signal. Both ends
+// must be public, current and visible. An unresolved or circle thread never
+// establishes reciprocity. Ignore history added after this edition opened.
+fn reciprocal_authors(db: &Connection, viewer: &str, watermark: i64) -> Result<HashSet<String>> {
+    // Unary + removes TEXT affinity from the lookup key so SQLite can seek
+    // the reply_parent expression index instead of scanning the entire history.
+    let sql = format!(
+        "WITH evidence AS NOT MATERIALIZED (
+            SELECT p.id,p.author,json_extract(p.data,'$.metadata.reply_to') AS parent
+            FROM posts p
+            JOIN post_audiences a ON a.post_id=p.id
+            JOIN post_audiences root ON root.post_id=a.root_id
+            WHERE p.rowid<=?2 AND a.circle_id IS NULL AND root.circle_id IS NULL
+              AND EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)
+              AND {}
+        )
+        SELECT other.author FROM evidence me JOIN evidence other ON other.id=me.parent
+        WHERE me.author=?1 AND other.author<>?1
+        INTERSECT
+        SELECT other.author FROM evidence me JOIN evidence other ON other.parent=+me.id
+        WHERE me.author=?1 AND other.author<>?1",
+        crate::store::VISIBLE
+    );
+    let mut stmt = db.prepare_cached(&sql)?;
+    let authors = stmt.query_map(params![viewer, watermark], |row| row.get(0))?;
+    Ok(authors.collect::<rusqlite::Result<_>>()?)
+}
+
 fn candidates(
     db: &Connection,
     viewer: &str,
     before: FeedCursor,
     watermark: i64,
     limit: usize,
+    reciprocal: bool,
 ) -> Result<CandidatePage> {
+    let partners = if reciprocal {
+        reciprocal_authors(db, viewer, watermark)?
+    } else {
+        HashSet::new()
+    };
     let mut stmt = db.prepare_cached(&FeedQuery::Chronological.sql())?;
     let mut rows = stmt.query(params![
         before.created_at as i64,
@@ -114,6 +168,7 @@ fn candidates(
         );
         posts.push(Candidate {
             id: doc.id,
+            reciprocal: partners.contains(&doc.metadata.author),
             author: doc.metadata.author,
             reply: doc.metadata.reply_to.is_some(),
             tags: directory::tags(&doc.body),
@@ -130,7 +185,14 @@ fn build(
     watermark: i64,
 ) -> Result<Window> {
     let plan = Plan::parse(source, directory::valid_tag)?;
-    let (posts, older, _) = candidates(db, viewer, before, watermark, plan.window)?;
+    let (posts, older, _) = candidates(
+        db,
+        viewer,
+        before,
+        watermark,
+        plan.window,
+        plan.uses_reciprocal(),
+    )?;
     Ok(Window {
         plan: source.into(),
         watermark,
@@ -148,6 +210,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     // batches coalesce into one rebuild; drafts and alert cursors cost nothing.
     for table in [
         "posts",
+        "public_log",
         "follows",
         "blocked",
         "revision_edges",
@@ -238,7 +301,7 @@ impl Store {
     }
 
     pub fn apply_morning(&self, base: &str, source: &str) -> Result<Recipe> {
-        Plan::parse(source, directory::valid_tag)?;
+        validate_plan(source)?;
         self.write(|db| {
             let current = recipe(db)?;
             ensure!(
@@ -273,6 +336,7 @@ impl Store {
             start(),
             i64::MAX,
             current.window.max(proposed.window),
+            current.uses_reciprocal() || proposed.uses_reciprocal(),
         )?;
         drop(db);
         Ok(Comparison {

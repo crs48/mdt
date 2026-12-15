@@ -1,6 +1,8 @@
 # Morning
 
-Open **Feed → Morning → Customize** to change reply weights, add full MDT tags, adjust the author cap and group size, and compare the first group before applying. **Preview undo** restores the previous plan as a draft. In **Vibe → Edit Morning**, try “give replies minus two points and limit each author to three posts per group.” A supported response opens the same comparison. The model receives the active plan alongside the normal Vibe context for the selected provider. Only Apply changes the saved feed.
+Open **Feed → Morning → Customize** to change reply weights, add full MDT tags, adjust the author cap and group size, and compare the first group before applying. **Preview undo** restores the previous plan as a draft. In **Vibe → Edit Morning**, try “give replies minus two points and limit each author to three posts per group.” A supported response opens the same comparison. The model receives the active plan alongside the normal Vibe context for the selected provider. Choose **Apply changes** to save the comparison.
+
+With [agent proposals](../docs/CLI.md#mcp) enabled, an agent can call `read_morning` to read the active plan and revision. It can then call `propose_morning` with that revision as `base` and the replacement JSON text as `plan`. You can approve or reject the change in MDT. If you edited Morning in the meantime, the agent must start from the updated revision.
 
 ## Compose outside MDT
 
@@ -18,7 +20,8 @@ The interchange format uses the intersection of EDN vectors and JSON arrays. Use
 [1,"following",1000,[["boost","reply",-1],["boost","crs.land/o/music",2],["per-author",2],["take",20]]]
 ```
 
-- Choose 1–1,000 newest eligible Following posts per window, including your own. Signals are replies or fully qualified tags without the leading hash.
+- Choose 1–1,000 newest eligible Following posts per window, including your own. Use `reply`, `reciprocal`, or a fully qualified tag without the leading hash as a signal.
+- Add `["boost","reciprocal",3]` to give three points to each post by someone you’ve exchanged public replies with. You must have replied directly to them and they must have replied directly to you. Morning checks the local history available when the edition opened, including exchanges outside the ranked window. Only visible, current versions count toward the exchange. Morning ignores private imports, circle conversations, blocked authors and withdrawn posts when identifying conversation partners.
 - Each matching boost adds −100 to 100 points, starting from zero. Higher scores come first, followed by the existing descending timestamp and document ID order.
 - An optional per-author cap and a required final take each accept 1–100. The cap resets each group. Overflow moves to later groups. An author can fill fewer than twenty slots even when more posts are available.
 - The next window begins before the oldest scanned source key. Rank is local to a window. Newly ingested history waits for refresh. Changes in membership can affect unopened windows. Current visibility is checked again when reading cached IDs.

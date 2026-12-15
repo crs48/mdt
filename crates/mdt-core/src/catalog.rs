@@ -5,6 +5,24 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+mod agent;
+pub use agent::agent_tools;
+
+// The same visibility rule applies to every node of a thread and both ends
+// of an exchange. A private edit must not hide its public parent from a
+// public-only reader. Parameter ?1 is always the host-controlled data scope.
+const VISIBLE: &str = "visible AS NOT MATERIALIZED (
+    SELECT p.* FROM posts p
+    WHERE (?1 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id))
+      AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
+      AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
+      AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=p.id AND n.status='verified')
+      AND NOT EXISTS(
+        SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child
+        WHERE e.parent=p.id AND n.status='verified'
+          AND (?1 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=n.id)))
+)";
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
@@ -52,6 +70,15 @@ impl Catalog {
         Ok(Self(db, root.into()))
     }
     pub fn search(&self, query: Query, include_private: bool) -> Result<Page> {
+        self.search_range(query, include_private, 0, i64::MAX)
+    }
+    fn search_range(
+        &self,
+        query: Query,
+        include_private: bool,
+        since: i64,
+        before: i64,
+    ) -> Result<Page> {
         ensure!(query.text.len() <= 512, "Search is limited to 512 bytes");
         ensure!(
             query
@@ -70,23 +97,24 @@ impl Catalog {
             .replace('\\', "\\\\")
             .replace('%', "\\%")
             .replace('_', "\\_");
-        let mut stmt = self.0.prepare("SELECT data, EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id) FROM posts p
-            WHERE (created,id)<(?1,?2) AND (?3 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id))
-            AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)
-            AND (?4 IS NULL OR p.author=?4)
-            AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
-            AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=p.id AND n.status='verified')
-            AND NOT EXISTS(SELECT 1 FROM revision_edges e JOIN revision_nodes n ON n.id=e.child WHERE e.parent=p.id AND n.status='verified' AND (?3 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=n.id)))
-            AND (?5='' OR json_extract(data,'$.body') LIKE '%'||?5||'%' ESCAPE '\\')
-            ORDER BY created DESC,id DESC LIMIT ?6")?;
+        let mut stmt = self.0.prepare(&format!(
+            "WITH {VISIBLE}
+             SELECT data, EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id) FROM visible p
+             WHERE (created,id)<(?2,?3) AND (?4 IS NULL OR p.author=?4)
+             AND (?5='' OR json_extract(data,'$.body') LIKE '%'||?5||'%' ESCAPE '\\')
+             AND p.created>=?6 AND p.created<?7
+             ORDER BY created DESC,id DESC LIMIT ?8"
+        ))?;
         let rows = stmt
             .query_map(
                 params![
+                    include_private,
                     cursor.created_at.min(i64::MAX as u64) as i64,
                     cursor.id,
-                    include_private,
                     query.author,
                     text,
+                    since,
+                    before,
                     (limit + 1) as i64
                 ],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
@@ -113,9 +141,21 @@ impl Catalog {
     }
     pub fn read(&self, id: &str, include_private: bool) -> Result<Option<Entry>> {
         ensure!(crate::document::valid_id(id), "Invalid post ID");
-        let raw = self.0.query_row("SELECT data, EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id) FROM posts p WHERE p.id=?1 AND (?2 OR NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id))
-            AND (?2 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id))
-            AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)", params![id,include_private], |r| Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?))).optional()?;
+        // Explicit CLI archive reads use document(). Model access to imported
+        // history never authorizes reading a withdrawn post.
+        let raw = self
+            .0
+            .query_row(
+                "SELECT data, EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)
+             FROM posts p WHERE p.id=?1
+              AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=p.id)
+              AND EXISTS(SELECT 1 FROM revision_nodes n WHERE n.id=p.id AND n.status='verified')
+              AND (?2 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id))
+              AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)",
+                params![id, include_private],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
+            )
+            .optional()?;
         raw.map(|(raw, public)| {
             Ok(entry(
                 crate::library::indexed_document(
@@ -138,15 +178,35 @@ impl Catalog {
         })
         .transpose()
     }
+    /// Model-facing counts use exactly the same visible heads as search.
+    pub fn agent_stats(&self, include_private: bool) -> Result<Stats> {
+        self.count(&format!("WITH {VISIBLE}"), include_private)
+    }
+    /// Archive statistics include historical versions.
     pub fn stats(&self, include_private: bool) -> Result<Stats> {
-        let (posts,authors,attachments): (i64,i64,i64) = self.0.query_row("SELECT count(*),count(DISTINCT author),coalesce(sum(json_array_length(json_extract(data,'$.metadata.attachments'))),0) FROM posts p
-            WHERE (?1 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id)) AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author)", [include_private], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
-        Ok(Stats {
-            posts: posts as u64,
-            authors: authors as u64,
-            attachments: attachments as u64,
-            includes_private: include_private,
-        })
+        self.count(
+            "WITH visible AS (SELECT p.* FROM posts p
+             WHERE (?1 OR EXISTS(SELECT 1 FROM public_log l WHERE l.post_id=p.id))
+               AND NOT EXISTS(SELECT 1 FROM blocked b WHERE b.author=p.author))",
+            include_private,
+        )
+    }
+    fn count(&self, scope: &str, include_private: bool) -> Result<Stats> {
+        Ok(self.0.query_row(
+            &format!(
+                "{scope} SELECT count(*), count(DISTINCT author),
+              coalesce(sum(json_array_length(data,'$.metadata.attachments')),0) FROM visible"
+            ),
+            [include_private],
+            |row| {
+                Ok(Stats {
+                    posts: row.get::<_, i64>(0)? as u64,
+                    authors: row.get::<_, i64>(1)? as u64,
+                    attachments: row.get::<_, i64>(2)? as u64,
+                    includes_private: include_private,
+                })
+            },
+        )?)
     }
     pub fn history(
         &self,

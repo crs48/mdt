@@ -35,8 +35,8 @@ impl Plan {
                     if op == "boost" && cap.is_none() =>
                 {
                     ensure!(
-                        signal == "reply" || valid_tag(signal),
-                        "Step {number}: use reply or a full tag such as crs.land/o/music"
+                        matches!(signal.as_str(), "reply" | "reciprocal") || valid_tag(signal),
+                        "Step {number}: use reply, reciprocal or a full tag such as crs.land/o/music"
                     );
                     let points = points
                         .as_i64()
@@ -66,6 +66,10 @@ impl Plan {
         })
     }
 
+    pub fn uses_reciprocal(&self) -> bool {
+        self.boosts.iter().any(|(signal, _)| signal == "reciprocal")
+    }
+
     pub fn rank(&self, posts: &[Candidate]) -> Vec<Entry> {
         let mut entries: Vec<_> = posts
             .iter()
@@ -74,7 +78,12 @@ impl Plan {
                 let mut reasons = Vec::new();
                 let mut score = 0;
                 for (signal, points) in &self.boosts {
-                    if (signal == "reply" && post.reply) || post.tags.contains(signal) {
+                    let matches = match signal.as_str() {
+                        "reply" => post.reply,
+                        "reciprocal" => post.reciprocal,
+                        _ => post.tags.contains(signal),
+                    };
+                    if matches {
                         score += points;
                         reasons.push(format!("{signal} {points:+}"));
                     }
@@ -137,6 +146,7 @@ pub struct Candidate {
     pub id: String,
     pub author: String,
     pub reply: bool,
+    pub reciprocal: bool,
     pub tags: BTreeSet<String>,
 }
 
@@ -166,6 +176,36 @@ mod tests {
     }
 
     #[test]
+    fn reciprocal_boost_combines_with_reply_and_ignores_tags() {
+        let plan = Plan::parse(
+            r#"[1,"following",5,[["boost","reciprocal",3],["boost","reply",-1],["take",3]]]"#,
+            |_| false,
+        )
+        .unwrap();
+        assert!(plan.uses_reciprocal());
+        let candidate = |name: &str, reciprocal, reply| Candidate {
+            id: name.into(),
+            author: name.into(),
+            reciprocal,
+            reply,
+            tags: BTreeSet::from(["reciprocal".into()]),
+        };
+        let ranked = plan.rank(&[
+            candidate("other", false, false),
+            candidate("partner-reply", true, true),
+            candidate("partner", true, false),
+        ]);
+        assert_eq!(
+            ranked
+                .iter()
+                .map(|entry| (entry.id.as_str(), entry.score))
+                .collect::<Vec<_>>(),
+            [("partner", 3), ("partner-reply", 2), ("other", 0)]
+        );
+        assert_eq!(ranked[1].reasons, ["reciprocal +3", "reply -1"]);
+    }
+
+    #[test]
     fn matches_greedy_reference_even_with_sparse_authors() {
         for authors in [1, 2, 3, 7, 11, 29] {
             let mut plan = Plan::parse(MORNING, |_| true).unwrap();
@@ -174,6 +214,7 @@ mod tests {
                     id: i.to_string(),
                     author: ((i * i + 3 * i + 7) % authors).to_string(),
                     reply: i % 3 == 0,
+                    reciprocal: false,
                     tags: if i % 5 == 0 {
                         BTreeSet::from(["crs.land/o/music".into()])
                     } else {

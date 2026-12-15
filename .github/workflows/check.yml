@@ -15,8 +15,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: cargo fmt --all --check
-      - run: cargo test --locked -p mdt-core -p mdt-net -p mdt-social -p mdt-api -p mdt-vibe -p mdt-lab
-      - run: cargo clippy --locked -p mdt-core -p mdt-net -p mdt-cli -p mdt-social -p mdt-api -p mdt-vibe -p mdt-lab --all-targets -- -D warnings
+      - run: cargo test --locked -p mdt-algo -p mdt-core -p mdt-net -p mdt-social -p mdt-api -p mdt-vibe -p mdt-lab
+      - run: cargo clippy --locked -p mdt-algo -p mdt-core -p mdt-net -p mdt-cli -p mdt-social -p mdt-api -p mdt-vibe -p mdt-lab --all-targets -- -D warnings
   network-lab:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -51,6 +51,7 @@ jobs:
       - run: pnpm build:web
       - run: node --test scripts/check-web-media.mjs apps/web/verification.test.mjs
       - run: cargo build --locked -p mdt-cli
+      - run: python3 scripts/check-agent-tools.py
       - run: node scripts/check-web-signatures.mjs
       - run: npm ci --ignore-scripts --prefix apps/site
       - run: node scripts/check-website.mjs

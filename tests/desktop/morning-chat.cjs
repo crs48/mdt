@@ -91,6 +91,7 @@ workspace(async (_, page) => {
     const calls = await page.evaluate(() => window.calls);
     assert(!JSON.stringify(calls).includes("private"));
     assert.match(calls.at(-1).messages.at(-1).content, /"take",\s*10/);
+    assert.match(calls.at(-1).messages.at(-1).content, /"reciprocal"/);
     assert.equal(calls.at(-1).messages.length, 3);
     await send("wait");
     await page.waitForFunction(() => !!window.release);

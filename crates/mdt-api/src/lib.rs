@@ -23,6 +23,8 @@ use tokio::{
     sync::{Mutex, Semaphore},
     task::{JoinHandle, JoinSet},
 };
+pub mod agent;
+mod agent_search;
 mod circle_identity;
 pub use circle_identity::CircleIdentity;
 mod files;
@@ -34,6 +36,12 @@ mod witness;
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    /// Trusted local review surface. Agent tools cannot list or decide proposals.
+    AgentPending,
+    AgentDecide {
+        id: String,
+        approve: bool,
+    },
     Status,
     BlueskyInvite {
         handle: String,
@@ -148,6 +156,13 @@ pub enum Request {
         destinations: Vec<String>,
     },
     NetworkStatus,
+    /// Return bounded agent excerpts rather than full signed documents over the local bridge.
+    AgentNetworkSearch {
+        text: String,
+        author: Option<String>,
+        cursor: Option<String>,
+        limit: Option<usize>,
+    },
     NetworkQuery {
         text: String,
         author: Option<String>,
@@ -501,6 +516,10 @@ impl Host {
                 })
                 .await?
             }
+            Request::AgentPending => agent::pending(self).await,
+            Request::AgentDecide { id, approve } => {
+                Box::pin(agent::decide(self, id, approve)).await
+            }
             Request::OnboardingStatus => self.onboarding_status().await,
             Request::OnboardingComplete {
                 provider,
@@ -681,6 +700,22 @@ impl Host {
                 account,
                 destinations,
             } => self.watch_outbox(account, destinations).await,
+            Request::AgentNetworkSearch {
+                text,
+                author,
+                cursor,
+                limit,
+            } => {
+                let query = Query {
+                    text,
+                    author,
+                    cursor: cursor.map(|c| serde_json::from_str(&c)).transpose()?,
+                    limit,
+                };
+                let page = self.discovery.client()?.search(query).await?;
+                let store = self.store.clone();
+                tokio::task::spawn_blocking(move || agent_search::excerpts(&store, page)).await?
+            }
             Request::NetworkQuery {
                 text,
                 author,
@@ -905,12 +940,7 @@ impl Host {
                 recipient,
                 active,
                 name,
-            } => {
-                self.check_circle_admin(&id).await?;
-                let mail = self.store.change_member(&id, &recipient, &name, active)?;
-                self.circle_wake.notify_one();
-                Ok(json!(mail))
-            }
+            } => self.circle_invitation(&id, &recipient, &name, active).await,
             Request::AcceptCircle { ticket } => {
                 if let Some((owner, handle)) = self.store.invitation_host(&ticket)? {
                     self.check_invitation(&owner, &handle).await?;
@@ -980,10 +1010,7 @@ impl Host {
                 author,
                 name,
                 enabled,
-            } => {
-                self.store.follow(&author, &name, enabled)?;
-                Ok(json!({"author":author,"following":enabled}))
-            }
+            } => self.follow(&author, &name, enabled),
             Request::Ticket => {
                 let node = self.node().await?;
                 let ticket = if self.local_only {
@@ -994,34 +1021,64 @@ impl Host {
                 Ok(json!({"ticket":ticket,"local_only":self.local_only}))
             }
             Request::Seeding { mode, network } => {
-                let node = self.node().await?;
-                let mut config = node.seeding_status().config;
-                let status = if mode.is_some() || network.is_some() {
-                    if let Some(mode) = mode {
-                        config.mode = serde_json::from_value(json!(mode))
-                            .context("Expected seeding mode auto, off, light, or full")?;
-                    }
-                    if let Some(network) = network {
-                        config.network = serde_json::from_value(json!(network))
-                            .context("Expected network unknown, metered, or unmetered")?;
-                    }
-                    node.configure_seeding(config).await?
-                } else {
-                    node.seeding_status()
-                };
-                let mut result = serde_json::to_value(status)?;
-                result["traffic"] = serde_json::to_value(node.transfer_status())?;
-                Ok(result)
+                self.seeding(
+                    serde_json::from_value(json!(mode))
+                        .context("Expected seeding mode auto, off, light, or full")?,
+                    serde_json::from_value(json!(network))
+                        .context("Expected network unknown, metered, or unmetered")?,
+                )
+                .await
             }
-            Request::Sync { ticket, author } => {
-                let node = self.node().await?;
-                let result = match author {
-                    Some(author) => node.sync_author(&ticket, &author).await?,
-                    None => node.sync(&ticket).await?,
-                };
-                Ok(serde_json::to_value(result)?)
-            }
+            Request::Sync { ticket, author } => self.sync(&ticket, author.as_deref()).await,
         }
+    }
+
+    // Direct CLI requests and reviewed actions share the same implementations.
+    // Keep execution separate from the full request dispatcher.
+    fn follow(&self, author: &str, name: &str, enabled: bool) -> Result<Value> {
+        self.store.follow(author, name, enabled)?;
+        Ok(json!({"author":author,"following":enabled}))
+    }
+
+    async fn circle_invitation(
+        &self,
+        id: &str,
+        recipient: &str,
+        name: &str,
+        active: bool,
+    ) -> Result<Value> {
+        self.check_circle_admin(id).await?;
+        let mail = self.store.change_member(id, recipient, name, active)?;
+        self.circle_wake.notify_one();
+        Ok(json!(mail))
+    }
+
+    async fn seeding(
+        &self,
+        mode: Option<mdt_net::seeding::Mode>,
+        network: Option<mdt_net::seeding::Network>,
+    ) -> Result<Value> {
+        let node = self.node().await?;
+        let mut config = node.seeding_status().config;
+        let status = if mode.is_some() || network.is_some() {
+            config.mode = mode.unwrap_or(config.mode);
+            config.network = network.unwrap_or(config.network);
+            node.configure_seeding(config).await?
+        } else {
+            node.seeding_status()
+        };
+        let mut result = serde_json::to_value(status)?;
+        result["traffic"] = serde_json::to_value(node.transfer_status())?;
+        Ok(result)
+    }
+
+    async fn sync(&self, ticket: &str, author: Option<&str>) -> Result<Value> {
+        let node = self.node().await?;
+        let result = match author {
+            Some(author) => node.sync_author(ticket, author).await?,
+            None => node.sync(ticket).await?,
+        };
+        Ok(serde_json::to_value(result)?)
     }
 
     pub async fn fetch(&self, id: &str) -> Result<Value> {

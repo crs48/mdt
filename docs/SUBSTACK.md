@@ -31,7 +31,7 @@ mdt substack import --archive /path/export.zip --publication https://writer.subs
 mdt substack disconnect
 ```
 
-All commands emit the standard JSON envelope. RPC/MCP clients use:
+All commands emit the standard JSON envelope. Local RPC clients use:
 
 ```json
 {"method":"substack_import","archive":"/absolute/path/export.zip","publication":"https://writer.substack.com"}

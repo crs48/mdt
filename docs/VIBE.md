@@ -48,7 +48,22 @@ The Vercel AI SDK tool `present_options` and a fenced `mdt-ui` JSON block for te
 
 A new chat captures its starting page. The feed chip includes excerpts from up to five posts. The selected post has a separate chip. Morning rules enable feed editing. Remove a chip with **×** to omit it from future requests. The paperclip replaces page context with the current page. Removing a chip cannot retract data already sent or remove references from earlier replies. For a clean conversation, start a new chat and remove the chips before sending.
 
-**Attach library** gives the CLI a bounded snapshot or lets a local model use enabled catalog tools. Those results can include source fields and attachment metadata. The feed’s existing search text stays out of automatic excerpts. Morning shows a local description until you choose **Summarize rules** or send a question. Library access is off in new chats. HTML previews use the configured catalog scope independently. Chats, names and view code persist in the local workspace. Each chat also saves its starting view, scroll position, search, Morning proposal and attached post IDs locally. Post excerpts are resolved from available posts when sending. Unsent messages and library access reset on restart.
+**Attach library** enables scoped lookups for Codex, Claude and local models with tools enabled. Results can include source fields and attachment metadata. The feed’s existing search text stays out of automatic excerpts. Morning shows a local description until you choose **Summarize rules** or send a question. Library access is off in new chats. HTML previews use the configured catalog scope independently. Chats, names and view code persist in the local workspace. Each chat also saves its starting view, scroll position, search, Morning proposal and attached post IDs locally. Post excerpts are resolved from available posts when sending. Unsent messages and library access reset on restart.
+
+## Library tools and approvals
+
+Choose **Attach library** in a chat. Ask “Who have I exchanged replies with about community in the last six months? Show me three threads.” Vibe can search by date, read a thread and rank people by direct replies in both directions. Results cover posts on this device. Keep private imports off unless you want to share them with the selected model. The private scope also allows listing followed authors with visible public posts. Conversation counts require direct MDT reply links. Imported text alone cannot establish a two-way conversation.
+
+Two additional permissions start off and apply only to this chat.
+
+- **Search tracker** lets the model send search terms to the configured public tracker. Turn it on only when the query is safe to share.
+- **Allow proposals** lets the model read your current Morning plan and queue a post, reply, follow, unfollow, circle invitation, peer sync, change to upload settings or a new Morning plan. Ask “Give more weight to people I've exchanged replies with.” The `reciprocal` signal requires public replies in both directions.
+
+Choose **Pending actions** in the chat menu to review proposals from this profile, including external MCP clients. Review each action before approving or rejecting it. Circle posts are public. Invitations share a roster. Items expire after 30 minutes. For an editable post, use **Use as post** and **Continue in editor** instead of approving a queued version. Reject the old version if you change the text.
+
+Codex and Claude request MDT tools through a series of isolated prompts. MDT validates each request against the selected permissions and sends the result back to the provider. Each turn allows up to six lookups or proposals. Results may be clipped to fit. A regular chat without library access, AI naming and feedback prompts cannot invoke these tools. Tool outputs and pending actions are separate from saved chat history. The selected provider can repeat details in its answer.
+
+See the [shared tool reference](CLI.md#mcp) for flags, examples, approval rules and limits.
 
 ## Live feed
 
@@ -66,14 +81,16 @@ Choose an OpenAI-compatible local endpoint, discover installed models, and selec
 
 Codex and Claude providers invoke the installed CLI, using its own sign-in. They are not APIs into arbitrary open ChatGPT/Claude desktop windows. These CLI bridges may use cloud models: they receive the conversation and your attached context. Their native tools and ambient MCP/plugin configuration are disabled for this operation. Compatibility must be checked against the installed CLI version.
 
-Public local/replicated posts are the default data scope. Include local imports only when you want that history in the selected model's context. Changing scope detaches context from all chats. Existing messages and saved view code remain. Queries exclude blocked authors. Private contacts, identity keys, tokens, drafts, and arbitrary files are never AI tools. MCP offers the same read-only catalog to external clients; see [CLI](CLI.md).
+Public local/replicated posts are the default data scope. Include local imports only when you want that history in the selected model's context. Changing scope detaches context from all chats. Existing messages and saved view code remain. Queries exclude blocked authors. Private contacts, identity keys, tokens, drafts, and arbitrary files are never AI tools. External clients can use the [same catalog through MCP](CLI.md#mcp).
 
 ```mermaid
 flowchart LR
   Chat[Vibe chat] --> Agent[Vercel AI SDK]
   Agent --> Native[Bounded native model transport]
   Native --> Model[Loopback model server]
-  Agent --> Read[Read-only scoped catalog]
+  Agent --> Read[Scoped catalog]
+  Agent -->|Opt in| Queue[Pending actions]
+  Queue -->|User approval| API[MDT API]
   Agent --> Draft[HTML draft]
   Draft -->|user opens preview| View[Isolated view window]
   View --> Read
@@ -83,7 +100,7 @@ Generated views run only after Open / refresh preview. The separate window has n
 
 The view API is `window.mdt.search({text,author,limit,cursor})`, `window.mdt.read(id)`, and `window.mdt.stats()`. Search is paginated, returns `{posts,next}`, and truncates long bodies. Read returns the full body. Build with `textContent` for untrusted post text. Do not interpolate posts into HTML. Views cannot install native extensions; a privileged plugin system is future work.
 
-Only synced data is searchable. The UI must not imply access to every device on the global P2P network. Chat transcripts and view source are saved locally; a connected model provider receives only the configured request context. Signatures establish the signing key and content integrity, not factual truth.
+HTML previews can only search local data. They have no access to tracker searches or action proposals. Chat transcripts and view source are saved locally; a connected model provider receives only the configured request context. Signatures establish the signing key and content integrity, not factual truth.
 
 ## Models from a phone
 
