@@ -978,15 +978,32 @@ main.settings > .network-view {
 }
 
 .network-view .net-services {
-  margin-block: 22px;
+  margin: 22px 0;
+  border: 0;
+  background: transparent;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   max-width: none;
   padding: 0;
 }
+.net-services .advanced-connection,
 .net-services .tracker-communities {
+  margin: 0;
   padding: 17px 18px;
   border: 1px solid var(--net-stroke);
   background: #ffffff03;
   border-radius: 12px;
+}
+.net-services .advanced-connection > summary {
+  font-size: 14px;
+  padding: 0;
+}
+@container (max-width: 325px) {
+  .net-box h3 > svg {
+    display: none;
+  }
 }
 .net-services .tracker-communities h3 {
   font-size: 14px;

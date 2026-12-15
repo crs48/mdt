@@ -861,8 +861,6 @@ async fn transfer_preview(
     state: State<'_, AppState>,
     id: u64,
 ) -> CommandResult<tauri::ipc::Response> {
-    use std::io::Read;
-
     // A session row can outlive its public post. Resolve it again and return
     // only checked preview bytes, never a permanent asset path or a ticket.
     let Some(node) = state.agent.node.lock().await.clone() else {
@@ -879,12 +877,8 @@ async fn transfer_preview(
         };
         // Requires a public receipt and an active public post. A local draft
         // with the same hash cannot authorize a network preview.
-        let (file, size) = store.open_public_media(&hash)?;
-        let mut bytes = Vec::with_capacity(size as usize);
-        file.take(size + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 != size
-            || mdt_core::preview_mime(&bytes) != Some(attachment.mime.as_str())
-        {
+        let bytes = store.blobs().verified_bytes(&attachment)?;
+        if mdt_core::preview_mime(&bytes) != Some(attachment.mime.as_str()) {
             return Ok(unavailable());
         }
         Ok(tauri::ipc::Response::new(bytes))
