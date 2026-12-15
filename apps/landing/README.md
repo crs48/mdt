@@ -13,10 +13,13 @@ Node 24 is required. This app has its own lockfile so the desktop dependency gra
 
 ## Content
 
-- `src/pages/index.astro`: value proposition, download, and FAQ.
+- `src/pages/index.astro` follows the First Light group from online posts to a weekend in Manzanita.
+- `src/components/Tour.astro` opens the screenshots in page order. The tour uses the same images as the reading experience.
+- `src/components/FeedExample.astro` illustrates how changing feed rules reorders three posts.
+- `public/images/` includes desktop and narrow-layout captures with fictional data, an illustrated landscape for each end of the story, and the link preview image.
 - `src/components/ThreadDemo.tsx`: one conversation shown as posts or files.
-- `src/data/thread.json`: three genuine signed v2 MDT files, made with disposable identities.
-- `public/examples/`: full files and a ZIP containing their canonical library paths. No private keys are included.
+- `src/data/thread.json`: three genuine signed v3 MDT files, made with disposable identities.
+- `public/examples/`: full files and a ZIP containing the three .mdt files. No private keys are included.
 - `src/pages/format.astro`: concise guide to the implemented format.
 - `src/data/downloads.json` lists the stable GitHub release filenames used by both the website and the build scripts.
 

@@ -1,153 +1,190 @@
 ---
-import FeedExample from '../components/FeedExample.astro';
 import Site from '../layouts/Site.astro';
-import ThreadDemo from '../components/ThreadDemo';
-import Downloads from '../components/Downloads.astro';
+import FeedExample from '../components/FeedExample.astro';
 import DownloadLink from '../components/DownloadLink.astro';
+import Downloads from '../components/Downloads.astro';
+import Tour from '../components/Tour.astro';
+import ThreadDemo from '../components/ThreadDemo';
 import { asset } from '../lib/utils';
+import '../styles/home.css';
+
+const shots = {
+  compose: {
+    name: 'Rich text', width: 1240, height: 1048,
+    description: 'Taylor drafts an invitation to spend a weekend together on the Oregon coast.',
+  },
+  markdown: {
+    name: 'Markdown', width: 1240, height: 1046,
+    description: 'Switch to Markdown and the very same invitation is plain text you can edit.',
+  },
+  collaborate: {
+    name: 'Write together', width: 1240, height: 1704,
+    description: 'Rae joins the draft by link and adds an offer to drive. Each line has a credit.',
+  },
+  replies: {
+    name: 'Thread', width: 950, height: 1626,
+    description: 'The replies fill in the details. Noa takes the train, Rae drives and Mira has coffee waiting.',
+  },
+  find: {
+    name: 'Before the trip', width: 1824, height: 1120,
+    description: 'Search for Manzanita to find the house with the big porch and the plan for getting there.',
+  },
+  memory: {
+    name: 'After the trip', width: 1824, height: 1120,
+    description: 'The same search, back home. Now it brings back the voices of friends on the beach.',
+  },
+};
+const writing = ['compose', 'markdown', 'collaborate'] as const;
+const search = ['find', 'memory'] as const;
+const imagePath = (name: string) => asset(`images/${name}.webp`);
+const questions = [
+  ['What can I try today?', 'The desktop preview lets you publish signed posts, write together, search your library and start calls. The feed switcher on this page is an illustration. We’d love to make sharing a feed as easy as sharing a playlist.'],
+  ['Do my friends need MDT?', 'You can invite someone to write with you or join a call in their browser. The host uses MDT. Recording starts only after both people agree.'],
+  ['Can I bring my existing posts?', 'You can import from Bluesky, X and Substack. Available history varies by service. X and Substack exports can help bring in older posts. Imports stay local until you choose to share them.'],
+  ['Does my computer have to stay on?', 'Your library works offline. For someone else to download a post, a peer with a copy needs to be online. Other peers and optional hosted caches can help.'],
+  ['What happens to photos and recordings?', 'They live alongside the Markdown. When you share a bundle, the post and its attachments travel together. MDT checks the files against their original hashes.'],
+  ['Can I edit or withdraw a post?', 'An edit creates a signed revision. A withdrawal asks participating apps to stop listing and sharing the post. Someone who already has a copy may keep it.'],
+  ['Can I use AI with my library?', 'You can give a tool of your choice access to files you select. Cloud providers have their own data policies. Public posts can still be copied by others, including for training.'],
+];
 ---
 <Site>
   <main id="main">
-    <section class="intro">
-      <h1>Social media <span>for humanity.</span></h1>
-      <p>What if social media served the people who use it instead of advertisers and AI labs? MDT starts with posts you own and share peer to peer.</p>
-      <div class="actions"><DownloadLink /><a href="#how-it-works" class="button secondary">Explore a thread</a></div>
-      <small><a href="#download">macOS · Windows · Linux</a></small>
+    <section class="intro" aria-labelledby="headline">
+      <img class="landscape" src={imagePath('twilight')} width="1983" height="793" fetchpriority="high" alt="" />
+      <h1 id="headline">A social network <em>of your own.</em></h1>
+      <p>MDT is a place to write, share, and talk with friends.<br class="wide-break" /> Your posts live on your device as simple Markdown files.</p>
+      <div class="actions">
+        <DownloadLink />
+        <a class="button secondary" href="#product" id="start-tour" aria-haspopup="dialog">
+          <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="8.7" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M8 6.3v7.4l6-3.7z" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-width=".6"/>
+          </svg>Take a tour
+        </a>
+      </div>
     </section>
-    <figure class="showcase">
-      <a href={asset('MDT-rich.png')} id="expand" aria-label="Enlarge the MDT workspace">
-        <picture><source media="(max-width:640px)" srcset={asset('MDT-rich-mobile.png')} />
-        <img fetchpriority="high" width="1440" height="944" src={asset('MDT-rich.png')} alt="MDT with namespaced tags, a media feed and a conversation open beside it" /></picture>
-        <span><b>Workspace preview</b> Expand ↗</span>
+    <figure class="showcase" id="product">
+      <a class="workspace" href={imagePath('feed')} aria-label="Enlarge the MDT feed" aria-haspopup="dialog"
+         data-shot="It starts with a question in #firstlight. What does morning look like where you are?">
+        <div class="titlebar" aria-hidden="true"><span></span><span></span><span></span><b>MDT</b></div>
+        <picture>
+          <source media="(max-width:640px)" srcset={imagePath('feed-mobile')} width="780" height="1688" />
+          <img src={imagePath('feed')} width="2560" height="1640" fetchpriority="high" alt="Mira shares a Portland sunrise in MDT and friends reply from around the coast." />
+        </picture>
       </a>
+      <figcaption>
+        <span><strong>Home</strong> &nbsp; / &nbsp; Photos, video, and audio in one thread</span>
+        <a href={imagePath('feed')} id="expand" aria-label="Expand the workspace screenshot">
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.45" fill="none" aria-hidden="true"><path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"/></svg>Expand
+        </a>
+      </figcaption>
     </figure>
-    <dialog id="preview" aria-label="MDT workspace preview">
-      <form method="dialog"><button type="button" id="zoom" aria-pressed="false">Actual size</button><button aria-label="Close preview" autofocus>Close ×</button></form>
-      <div class="preview-scroll" tabindex="0" aria-label="Workspace image"><img alt="Expanded MDT workspace" /></div>
-    </dialog>
-    <script>
-      const preview = document.querySelector<HTMLDialogElement>('#preview')!;
-      const zoom = preview.querySelector<HTMLButtonElement>('#zoom')!;
-      const viewport = preview.querySelector<HTMLElement>('.preview-scroll')!;
-      function setZoom(active:boolean) {
-        viewport.classList.toggle('actual',active);
-        zoom.setAttribute('aria-pressed',String(active));
-        zoom.textContent=active?'Fit to window':'Actual size';
-        viewport.scrollTo(0,0);
-      }
-      zoom.addEventListener('click',()=>setZoom(!viewport.classList.contains('actual')));
-      document.querySelector('#expand')?.addEventListener('click', (event) => {
-        if (event instanceof MouseEvent && (event.ctrlKey || event.metaKey || event.shiftKey)) return;
-        event.preventDefault();
-        const img=preview.querySelector('img')!;
-        img.src=document.querySelector<HTMLImageElement>('#expand img')!.currentSrc;
-        img.alt = img.src.includes('mobile')?'MDT mobile feed':'MDT desktop feed and conversation';
-        preview.showModal();
-        setZoom(false);
-      });
-      preview.addEventListener('click', event => {if(event.target===preview)preview.close()});
-    </script>
+    <Tour />
 
-    <section id="how-it-works" aria-labelledby="demo-heading">
-      <div class="mb-7 flex flex-wrap items-end justify-between gap-5">
-        <div><p class="eyebrow mb-3">01 / INSIDE A THREAD</p><h2 id="demo-heading" class="section-heading">Every reply has a file.</h2></div>
-        <p class="max-w-[310px] text-[13px] leading-relaxed text-muted-foreground">Select a post to see its Markdown.</p>
+    <section class="story chapter">
+      <div class="preface">
+        <p class="eyebrow">A weekend with #firstlight</p>
+        <h2>“What if we all watched<br class="wide-break"/> the <em>same sunrise?</em>”</h2>
+        <p>Mira posts a photo of Portland at dawn. Noa replies with a video of birds over Vancouver. Rae sends a recording of waves breaking in Seattle.</p>
+        <p>A year of trading sunrises later, they know the sound of each other’s mornings. They’ve never met. Then Taylor asks the question that gets everyone looking at train times.</p>
       </div>
-      <ThreadDemo client:load />
-      <noscript><p class="mt-4 text-sm text-muted-foreground">This example conversation is available as ordinary Markdown files in the download below.</p></noscript>
-      <div class="mt-5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-muted-foreground"><span>Signed example posts from fictional accounts.</span><a class="text-foreground underline underline-offset-4" href={asset('examples/mdt-example-thread.zip')} download>Download the whole conversation ↓</a></div>
-    </section>
+      <div class="feature-row" data-switcher>
+        <div class="copy">
+          <h3>One invitation,<br/> written together.</h3>
+          <p>Taylor picks a weekend on the Oregon coast. Rae opens the draft from a link and adds a line about three spare seats from Portland.</p>
+          <p>Switch between rich text and Markdown, or choose <strong>Write together</strong> to see who wrote each line.</p>
+          <div class="modes" role="group" aria-label="Show the invitation in different editing modes">
+            {writing.map((name, i) => <button aria-pressed={i === 0}>{shots[name].name}</button>)}
+          </div>
+        </div>
+        <div class="stage writing">
+          {writing.map((name, i) =>
+            <a href={imagePath(name)} data-shot={shots[name].description} hidden={i !== 0} aria-haspopup="dialog">
+              <img src={imagePath(name)} width={shots[name].width} height={shots[name].height} loading="lazy" alt={shots[name].description} />
+            </a>
+          )}
+        </div>
+      </div>
 
-    <section class="mt-22 border-t pt-15 sm:mt-28" aria-labelledby="ownership-heading">
-      <div class="grid gap-6 sm:grid-cols-2 sm:gap-20"><div><p class="eyebrow mb-4">02 / A DIFFERENT FOUNDATION</p><h2 id="ownership-heading" class="section-heading max-w-sm">A library you can take with you.</h2></div><p class="max-w-md self-end text-[15px] leading-[1.8] text-muted-foreground">Read offline, back up your archive, or open the same posts in your favorite editor.</p></div>
-      <div class="mt-10 grid sm:grid-cols-3">
-        <article class="feature"><span class="eyebrow">[ .MDT ]</span><h3>Files come first.</h3><p>Posts are readable Markdown, with authorship and reply information included. Open them in an editor. Back them up. Bring your own tools.</p></article>
-        <article class="feature"><span class="eyebrow">[ PEER ↔ PEER ]</span><h3>Share the actual thing.</h3><p>Your posts, images and attachments travel together between peers. Trackers help people find each other. Your words stay in your library.</p></article>
-        <article class="feature"><span class="eyebrow">[ $ MDT ]</span><h3>Your agents are welcome.</h3><p>Let an agent read your files, explore your archive or draft a reply. A JSON-friendly CLI makes querying and posting part of your own workflow.</p></article>
+      <div class="feature-row reverse">
+        <div class="copy">
+          <h3>A feed that helps you show up.</h3>
+          <p>Taylor’s flying in from Oakland. Noa’s train from Vancouver stops in Portland. The beach is still a long drive away.</p>
+          <p>Try <strong>Lend a hand</strong> to see the request Rae might have missed. Same friends, same posts. You choose what comes first.</p>
+          <a class="inline-link" href={imagePath('replies')} data-shot={shots.replies.description} aria-haspopup="dialog">
+            <img src={imagePath('replies')} width="950" height="1626" loading="lazy" alt={shots.replies.description} hidden />
+            Read the planning thread <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        <FeedExample />
       </div>
     </section>
 
-    <section class="mt-22 grid gap-7 border-t pt-15 sm:mt-28 md:grid-cols-2 md:gap-20" id="vision">
-      <div>
-        <p class="eyebrow mb-4 uppercase">03 / The incentives</p>
-        <h2 class="section-heading">What counts as a win?</h2>
+    <section id="vision" class="chapter vision">
+      <div class="preface">
+        <p class="eyebrow">Our vision</p>
+        <h2>Less time scrolling.<br/><em>More mornings like this.</em></h2>
+        <p>On Saturday, they walk down to the beach in Manzanita before dawn. For once, nobody has to ask what morning looks like where the others are.</p>
       </div>
-      <div class="vision-copy">
-        <p>You open your feed and see that a friend you haven’t talked to in a year is in town. You call them. Ten minutes later you’re walking out the door.</p>
-        <p>Thirty seconds on the app. Three hours with someone you love.</p>
-        <p>If you’re selling ads, there’s money in keeping that person scrolling. If you’re training a model, there’s value in getting the whole conversation into a dataset. For the two friends, the best part happened after you closed the app.</p>
-        <p>We love that a stranger on the internet can become one of the most important people in your life. We want to build a network that treats <strong>that friendship</strong> as the reason the whole thing exists.</p>
-      </div>
-    </section>
-
-    <section class="mt-22 grid gap-7 border-t pt-15 sm:mt-28 md:grid-cols-2 md:gap-20">
-      <div class="vision-copy">
-        <p class="eyebrow mb-4 uppercase">04 / A feed you can change</p>
-        <h2 class="section-heading">Same people.<br/>Different priorities.</h2>
-        <p>Think of a friend who always knows which two people should meet. What if you could borrow their eye for connection as easily as you borrow a playlist?</p>
-        <p>Imagine a library of feeds made by people you trust. Read the rules, change one, pass your version along. A whole neighborhood could try a new idea without waiting for a company to roll it out.</p>
-        <p class="aside">Try the example. Switch the rule to see which post comes first.</p>
-      </div>
-      <FeedExample />
-    </section>
-
-    <section class="mt-22 grid gap-7 border-t pt-15 sm:mt-28 md:grid-cols-2 md:gap-20">
-      <div>
-      <p class="eyebrow mb-4 uppercase">05 / Thinking together</p>
-      <h2 class="section-heading">What changed your mind?</h2>
-      </div>
-      <div class="vision-copy">
-        <p>Take the concert in the square. A clip of a furious neighbor might travel halfway around the world. The quiet experiment that worked for both the band and the family upstairs might never make it past the block.</p>
-        <p>Imagine the next town searching for a way to keep its music scene alive. They find the original disagreement, the acoustic set, and a note from the neighbor a month later about what happened on weekends.</p>
-        <p>That’s a kind of collective intelligence we’d love to see grow. We could get better at solving problems together because someone, somewhere, left a trail we could follow.</p>
+      <img src={imagePath('manzanita')} width="1983" height="793" alt="Friends sit together on driftwood as dawn breaks over the Oregon coast." loading="lazy" />
+      <div class="letter">
+        <p>We love that a stranger on the internet can become one of the most important people in your life.</p>
+        <p>That’s what we want social software to be good at. Helping you find each other, giving you a reason to get together, and letting you keep what you made along the way.</p>
+        <p>So we’re building MDT around a small promise. Even if this app disappears, you can still open the first thing you wrote to each other.</p>
       </div>
     </section>
 
-    <section class="mt-22 grid gap-7 border-t pt-15 sm:mt-28 md:grid-cols-2 md:gap-20">
-      <div>
-        <p class="eyebrow mb-4 uppercase">06 / An AI that works for you</p>
-        <h2 class="section-heading">Who gets to ask<br/>the questions?</h2>
+    <section id="how-it-works" class="chapter">
+      <div class="feature-row" data-switcher>
+        <div class="copy">
+          <p class="eyebrow">Your library</p>
+          <h2>Keep the whole story.</h2>
+          <p>Search for “Manzanita” before the trip and you’ll find the house with the big porch. Search again back home and you’ll find a recording of everyone laughing over the waves.</p>
+          <p>MDT saves posts and media on your device and shares them peer to peer. You can search your library offline, back it up, or open it in your favorite editor.</p>
+          <div class="modes" role="group" aria-label="Compare search results">
+            {search.map((name, i) => <button aria-pressed={i === 0}>{shots[name].name}</button>)}
+          </div>
+        </div>
+        <div class="stage library">
+          {search.map((name, i) =>
+            <a href={imagePath(name)} data-shot={shots[name].description} hidden={i !== 0} aria-haspopup="dialog">
+              <picture>
+                <source media="(max-width:520px)" srcset={imagePath(name + '-mobile')} width="780" height="1688" />
+                <img src={imagePath(name)} width={shots[name].width} height={shots[name].height} loading="lazy" alt={shots[name].description} />
+              </picture>
+            </a>
+          )}
+        </div>
       </div>
-      <div class="vision-copy">
-        <p>There’s a big difference between a lab using a decade of your writing to train its model and you asking a model to help you understand a decade of your life.</p>
-        <blockquote>“What did I keep saying I’d love to do someday? Who wanted to do it with me?”</blockquote>
-        <p>That’s a question worth giving a computer some time with. With files on your device, you can choose a tool, point it at the writing you want it to read, and keep the rest out of the conversation.</p>
-        <p>We want that same choice for conversations with friends. Imagine two people finishing a call, picking out the minute that surprised them both, and publishing it together only if both agree. The rest can stay between them.</p>
+
+      <div id="files" class="files-head">
+        <h3>Every reply is a file.</h3>
+        <p>Choose a post to see its signed Markdown. Each reply points back to the post it belongs to.</p>
+      </div>
+      <ThreadDemo client:visible />
+      <div class="file-links">
+        <span>Fictional friends. Real signed files.</span>
+        <a href={asset('format/')}>Explore the file format ↗</a>
+        <a href={asset('examples/mdt-example-thread.zip')} download>Download the thread ↓</a>
       </div>
     </section>
 
-    <section class="mt-22 grid gap-7 border-t pt-15 sm:mt-28 md:grid-cols-2 md:gap-20">
-      <div>
-        <p class="eyebrow mb-4 uppercase">07 / A network that can outlive us</p>
-        <h2 class="section-heading">What if MDT<br/>goes away?</h2>
-      </div>
-      <div class="vision-copy">
-        <p>A social network can take years to build. A new owner can change the terms in an afternoon. How much freedom do you really have to leave if everyone you care about has to leave with you?</p>
-        <p>We started with a small design decision. The basic unit of MDT is a file anyone can read and anyone can write software for. Ten years from now, you could still open a thread you saved today in a text editor.</p>
-        <p>Our hope is that a hundred different apps grow around those files. Your friend could read your posts in a quiet little weekend newspaper. You could follow the same thread in a busy studio full of collaborators. Neither of you would have to convince the other to switch.</p>
-      </div>
+    <section id="faq" class="chapter questions">
+      <h2 class="section-heading">Common questions</h2>
+      <div>{questions.map(([title, answer]) =>
+        <details class="faq-item"><summary>{title}</summary><p>{answer}</p></details>
+      )}</div>
     </section>
-
-    <Downloads />
-
-    <section class="mt-20 grid gap-8 sm:mt-24 sm:grid-cols-[1fr_1.5fr] sm:gap-20" aria-labelledby="questions-heading">
-      <div><p class="eyebrow mb-4">A FEW THINGS TO KNOW</p><h2 id="questions-heading" class="section-heading">Common questions</h2></div>
-      <div>
-        <details class="faq-item !pt-0"><summary>Can I try everything described here?</summary><p>The preview includes signed posts, shared writing and calls. The feed above is a simulation. The shared library of algorithms, collaborative call excerpts and weekend newspaper illustrate where we’d like this to go.</p></details>
-        <details class="faq-item"><summary>Does MDT stop AI training on my public posts?</summary><p>No. Keeping files locally gives you control over what you share. Once you publish a post, others can copy it, including for training. If you use a cloud AI tool on private files, its own data policies apply.</p></details>
-        <details class="faq-item"><summary>Can I bring my existing posts?</summary><p>MDT supports imports from Bluesky, X and Substack. Available history depends on each service; X and Substack exports can help bring in older posts. Imports stay local until you choose to share them.</p></details>
-        <details class="faq-item"><summary>Does my computer have to stay on?</summary><p>A peer needs to have a copy online for someone else to download it. Other peers and optional hosted caches can help. Your local library stays readable offline, and phones only seed under their power and network rules.</p></details>
-        <details class="faq-item"><summary>What happens to images and attachments?</summary><p>They live beside the Markdown and are shared with the post. File hashes let MDT verify that the received media matches the original. Downloading a bundle keeps the post and its media together.</p></details>
-        <details class="faq-item"><summary>Can I edit or withdraw a post?</summary><p>Edits create signed revisions. Withdrawals ask participating clients to stop indexing and serving a post. As with anything shared publicly, other people may retain a copy.</p></details>
-      </div>
-    </section>
+    <Downloads heading="Bring a friend." />
   </main>
 </Site>
-
-<style>
-  .vision-copy { color:var(--muted-foreground); font-size:16px; line-height:1.75; }
-  .vision-copy h2, .vision-copy strong { color:var(--foreground); }
-  .vision-copy > * + p, .vision-copy blockquote { margin-top:1.1em; }
-  .vision-copy blockquote { color:#b3b7fa; font-size:20px; line-height:1.45; letter-spacing:-.02em; }
-  .vision-copy .aside { font-size:13px; }
-</style>
+<script>
+  document.querySelectorAll('[data-switcher]').forEach(section => {
+    const buttons = section.querySelectorAll('button');
+    const shots = section.querySelectorAll<HTMLElement>('[data-shot]');
+    buttons.forEach((button,i) => button.addEventListener('click', () => {
+      buttons.forEach((other,j) => other.setAttribute('aria-pressed', String(i === j)));
+      shots.forEach((shot,j) => { shot.hidden = i !== j; });
+    }));
+  });
+</script>
