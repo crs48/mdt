@@ -43,6 +43,16 @@
   text-wrap:balance;
 }
 .actions { margin:30px auto 0; display:flex; justify-content:center; gap:12px; flex-wrap:wrap; }
+.sample-link {
+  display:inline-block;
+  margin-top:14px;
+  padding:6px;
+  font-size:14px;
+  color:#eef0fa;
+  text-shadow:0 1px 5px #0b0c10;
+}
+.sample-link:hover,.reader-note a:hover { color:white; text-decoration:underline; text-underline-offset:4px; }
+.sample-link span { margin-left:4px; }
 .showcase { position:relative; width:96%; margin-inline:auto; }
 .workspace {
   display:block;
@@ -147,6 +157,8 @@
 .file-links span { margin-right:auto; }
 .file-links a,.fine-print a { color:#dddff5; text-decoration:underline; text-decoration-color:#636375; text-underline-offset:4px; }
 .file-links a:hover,.fine-print a:hover { color:white; text-decoration-color:white; }
+.reader-note { margin-top:32px; color:var(--muted-foreground); font-size:15px; line-height:1.65; text-wrap:pretty; }
+.reader-note a { color:var(--accent); }
 .questions { grid-template-columns:.85fr 1.15fr; }
 .questions h2 { max-width:330px; }
 .questions .faq-item:first-child { padding-top:5px; }
