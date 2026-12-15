@@ -125,7 +125,7 @@ impl Server {
         })
         .await??;
         let mut records = self.archive.receipts();
-        let mut count = 0;
+        let (mut posts, mut notices, mut post_bytes) = (0i64, 0i64, 0i64);
         while let Some(meta) = records.try_next().await? {
             let key = meta.location.as_ref();
             let id = key
@@ -133,6 +133,18 @@ impl Server {
                 .and_then(|s| s.strip_suffix(".json"))
                 .context("Unexpected archive receipt key")?;
             let receipt = self.archive.receipt(id).await?;
+            // Bound the in-progress projection even when every notice arrives
+            // first. At most one notice per ordinary slot can earn a credit.
+            let post = &receipt.publication.post;
+            if post.is_withdrawal() {
+                notices += 1;
+            } else {
+                posts += 1;
+                post_bytes += serde_json::to_vec(post)?.len() as i64;
+            }
+            self.config
+                .limits
+                .check_usage(posts.max(notices), post_bytes)?;
             let state = self.clone();
             tokio::task::spawn_blocking(move || {
                 state
@@ -140,7 +152,6 @@ impl Server {
                     .project_document(&receipt.publication.post, true, || Ok(()))
             })
             .await??;
-            count += 1;
         }
         let state = self.clone();
         // Receipt listing order is arbitrary. Check the final net usage only
@@ -148,7 +159,7 @@ impl Server {
         tokio::task::spawn_blocking(move || state.registry.finish_replay()).await??;
         std::fs::remove_file(marker)?;
         std::fs::File::open(&self.config.data)?.sync_all()?;
-        Ok(count)
+        Ok(posts as u64 + notices as u64)
     }
     // Bound the blocking queue as well as the database lock. Cancellation keeps the
     // permit with the actual job, so timed-out clients cannot accumulate hidden work.
@@ -204,7 +215,19 @@ impl<E: Into<anyhow::Error>> From<E> for Error {
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let message = self.0.to_string();
-        let status = if message.contains("recovery") || message.contains("unavailable") {
+        let status = if matches!(
+            self.0.downcast_ref::<object_store::Error>(),
+            Some(object_store::Error::NotFound { .. })
+        ) {
+            StatusCode::NOT_FOUND
+        } else if message.contains("recovery")
+            || message.contains("unavailable")
+            || self.0.is::<std::io::Error>()
+            || self.0.is::<object_store::Error>()
+            || self.0.is::<rusqlite::Error>()
+            || self.0.is::<r2d2_postgres::postgres::Error>()
+            || self.0.is::<r2d2::Error>()
+        {
             StatusCode::SERVICE_UNAVAILABLE
         } else if message.contains("not found") {
             StatusCode::NOT_FOUND
@@ -213,7 +236,9 @@ impl IntoResponse for Error {
         } else {
             StatusCode::BAD_REQUEST
         };
-        (status, Json(json!({"error":{"message":message}}))).into_response()
+        // Backend errors can contain filesystem paths or object-store URLs.
+        let public = status.canonical_reason().unwrap_or("Request failed");
+        (status, Json(json!({"error":{"message":public}}))).into_response()
     }
 }
 type Result<T> = std::result::Result<Json<T>, Error>;

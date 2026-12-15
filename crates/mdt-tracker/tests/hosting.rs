@@ -213,7 +213,17 @@ async fn archive_failure_leaves_an_invisible_reservation_until_retry_or_replay()
     let (origin, task) = serve(&state).await;
     let blocker = root.path().join("archive/receipts");
     std::fs::write(&blocker, "unavailable").unwrap();
-    assert!(!publish(&origin, &key, &post).await.is_success());
+    let response = reqwest::Client::new()
+        .post(format!("{origin}/v1/posts"))
+        .json(&PublicPost::create(&key, post.clone()).unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"error":{"message":"Service Unavailable"}})
+    );
     assert!(state.registry.document(&post.id).is_err());
     assert_eq!(publish(&origin, &key, &other).await, 429);
     assert!(
@@ -258,6 +268,15 @@ async fn byte_limit_precedes_durable_acceptance_and_survives_replay() {
     config.data = root.path().join("small");
     let too_small = Server::configured(config, None, archive).unwrap();
     assert!(too_small.replay().await.is_err());
+    assert!(
+        too_small
+            .registry
+            .search(Default::default())
+            .unwrap()
+            .posts
+            .is_empty()
+    );
+    assert!(too_small.registry.document_count().unwrap() <= 1);
     assert!(too_small.startup().await.is_err());
 }
 
