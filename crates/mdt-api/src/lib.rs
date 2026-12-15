@@ -27,6 +27,7 @@ pub mod agent;
 mod agent_search;
 mod circle_identity;
 pub use circle_identity::CircleIdentity;
+mod discovery_schedule;
 mod files;
 pub mod invite_requests;
 pub mod onboarding;
@@ -1318,13 +1319,10 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
     file.persist(&path)?;
     let weak = Arc::downgrade(&host);
     let wake = host.network_wake.clone();
+    let device = host.device.clone();
     let background = tokio::spawn(async move {
         loop {
-            // Spread fleet restarts across the heartbeat window.
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(45 + rand::random::<u64>() % 31)) => {},
-                _ = wake.notified() => {},
-            }
+            discovery_schedule::wait(&device, &wake).await;
             let Some(host) = weak.upgrade() else { break };
             if host.device.mobile && !host.device.current().is_some_and(|state| state.foreground) {
                 continue;

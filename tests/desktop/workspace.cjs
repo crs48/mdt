@@ -238,6 +238,19 @@ async function workspace(scenario, options = {}) {
             initialized = true;
             window.previewPosts?.({ posts, make, stats, media });
           }
+          if (cmd === "background_config")
+            return (
+              window.backgroundConfig ?? {
+                upload: "default",
+                connections: "default",
+                sync: "default",
+                release_previews: false,
+              }
+            );
+          if (cmd === "save_background_config") {
+            window.backgroundConfig = a.config;
+            return;
+          }
           if (cmd === "plugin:deep-link|get_current")
             return window.testLinks ?? null;
           if (
@@ -272,15 +285,17 @@ async function workspace(scenario, options = {}) {
           if (cmd === "plugin:dialog|open")
             return window.selectedPaths ?? ["0", "1", "2", "3"];
           if (cmd === "plugin:dialog|save") return "saved.txt";
+          if (cmd === "transfer_preview")
+            return sampleBytes(window.transferSample ?? 0);
           if (cmd === "preview_media") {
             assertScoped(a);
-            return Uint8Array.from(
-              atob(
-                samples[
-                  files.findIndex((f) => f.hash === a.attachment.hash)
-                ].split(",")[1],
-              ),
-              (c) => c.charCodeAt(0),
+            return sampleBytes(
+              files.findIndex((f) => f.hash === a.attachment.hash),
+            );
+          }
+          function sampleBytes(index) {
+            return Uint8Array.from(atob(samples[index].split(",")[1]), (c) =>
+              c.charCodeAt(0),
             ).buffer;
           }
           function assertScoped({ id, attachment }) {

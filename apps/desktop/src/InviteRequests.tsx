@@ -171,7 +171,7 @@ export function RequestInvitation({
               run(async () => {
                 const result = await request<Ask>("link", { intro });
                 setLink(result.link);
-                return "Your friend can paste this in Network → Invitation requests.";
+                return "Your friend can paste this in Network → Invitations → Requests.";
               })
             }
           >
@@ -403,10 +403,12 @@ export function RequestInbox({
   author,
   available,
   pending,
+  embedded = false,
 }: {
   author: string;
   available: number;
   pending: string[];
+  embedded?: boolean;
 }) {
   const account = useContext(InviteAccount);
   const { busy, run, status } = useJob();
@@ -454,43 +456,43 @@ export function RequestInbox({
   const visible = rows.filter(
     (row) => !dismissed.includes(row.id) && row.expires * 1000 > Date.now(),
   );
-  return (
-    <details>
-      <summary>
-        Invitation requests{visible.length ? " · " + visible.length : ""}
-      </summary>
-      <div className="ask-flow">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              const row = await request<Ask>("review", {
-                link: link.trim(),
-                approve: false,
-              });
-              setRows((prev) => merged([row], prev, (r) => r.id));
-              setLink("");
-              return dismissed.includes(row.id)
-                ? "You already dismissed this request."
-                : "";
+  const title =
+    "Invitation requests" + (visible.length ? " · " + visible.length : "");
+  const inbox = (
+    <div className="ask-flow invite-inbox">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            const row = await request<Ask>("review", {
+              link: link.trim(),
+              approve: false,
             });
-          }}
-        >
-          <input
-            placeholder="Paste a request link"
-            aria-label="Request link"
-            value={link}
-            onChange={(e) => setLink(e.target.value)}
-          />
-          <Button disabled={busy || !link.trim()} type="submit">
-            Review request
-          </Button>
-        </form>
-        <small>
-          Opening a public inbox lets others find you through Bluesky. It
-          publishes your membership proof, including the endorsements and
-          credits that support it.
-        </small>
+            setRows((prev) => merged([row], prev, (r) => r.id));
+            setLink("");
+            return dismissed.includes(row.id)
+              ? "You already dismissed this request."
+              : "";
+          });
+        }}
+      >
+        <input
+          placeholder="Paste a request link"
+          aria-label="Request link"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+        />
+        <Button disabled={busy || !link.trim()} type="submit">
+          Review request
+        </Button>
+      </form>
+      {embedded && <h3>Bluesky inbox</h3>}
+      <small>
+        Opening a public inbox lets others find you through Bluesky. It
+        publishes your membership proof, including the endorsements and credits
+        that support it.
+      </small>
+      <div className="ask-flow invite-inbox-actions">
         {!account ? (
           <Button disabled={busy} onClick={() => run(connect)}>
             Connect Bluesky
@@ -562,114 +564,125 @@ export function RequestInbox({
             </Button>
           </>
         )}
-        {["Connections", "Other requests"].map((group) => {
-          const list = visible.filter((r) =>
-            group === "Connections"
-              ? r.relationship === "Mutual follow" ||
-                r.relationship === "Following"
-              : !(
-                  r.relationship === "Mutual follow" ||
-                  r.relationship === "Following"
-                ),
-          );
-          if (!list.length) return null;
-          return (
-            <div className="ask-flow" key={group}>
-              <strong>{group}</strong>
-              {list.map((row) => (
-                <article className="ask-card" key={row.id}>
-                  <strong>
-                    {row.handle
-                      ? "@" + row.handle
-                      : "MDT membership key " + short(row.author)}
-                  </strong>
-                  <small>
-                    {row.relationship ||
-                      (row.handle
-                        ? "Verified Bluesky account"
-                        : "Check the key with your friend")}{" "}
-                    · Expires {expiry(row)}
-                  </small>
-                  <details>
-                    <summary>Public key</summary>
-                    <code>{row.author}</code>
-                  </details>
-                  {row.intro && <p>{row.intro}</p>}
-                  {confirm === row.id && (
-                    <small>
-                      {" "}
-                      {pending.includes(row.author)
-                        ? "Reuses the existing invitation."
-                        : "Uses an invitation slot."}{" "}
-                      {row.to
-                        ? "Publishes a key-specific invitation and its supporting membership proof to your Bluesky repository."
-                        : "You’ll receive signed Markdown to send back privately."}
-                    </small>
-                  )}
-                  <Button
-                    disabled={
-                      busy ||
-                      (!available &&
-                        !pending.includes(row.author) &&
-                        confirm !== row.id)
-                    }
-                    variant="primary"
-                    onClick={() => {
-                      if (confirm !== row.id) {
-                        setConfirm(row.id);
-                        return;
-                      }
-                      void run(async () => {
-                        const result = await request<{ grant?: string }>(
-                          "review",
-                          { link: row.link, approve: true },
-                        );
-                        setAnswer(result.grant || "");
-                        hide(row.id);
-                        setConfirm("");
-                        change();
-                        return result.grant
-                          ? "Send the complete invitation to your friend."
-                          : "Approved. They can now check their requests.";
-                      });
-                    }}
-                  >
-                    {confirm === row.id
-                      ? "Confirm invitation"
-                      : pending.includes(row.author)
-                        ? "Resend invitation"
-                        : available
-                          ? "Invite"
-                          : "No invites available"}
-                  </Button>
-                  <Button
-                    disabled={busy}
-                    variant="ghost"
-                    onClick={() => hide(row.id)}
-                  >
-                    Dismiss
-                  </Button>
-                </article>
-              ))}
-            </div>
-          );
-        })}
-        {answer && (
-          <>
-            <textarea
-              aria-label="Signed reply"
-              readOnly
-              value={answer}
-              rows={3}
-              onFocus={(e) => e.target.select()}
-            />
-            <Button onClick={() => run(() => copy(answer))}>
-              Copy invitation
-            </Button>
-          </>
-        )}
-        {status}
       </div>
+      {["Connections", "Other requests"].map((group) => {
+        const list = visible.filter((r) =>
+          group === "Connections"
+            ? r.relationship === "Mutual follow" ||
+              r.relationship === "Following"
+            : !(
+                r.relationship === "Mutual follow" ||
+                r.relationship === "Following"
+              ),
+        );
+        if (!list.length) return null;
+        return (
+          <div className="ask-flow" key={group}>
+            <strong>{group}</strong>
+            {list.map((row) => (
+              <article className="ask-card" key={row.id}>
+                <strong>
+                  {row.handle
+                    ? "@" + row.handle
+                    : "MDT membership key " + short(row.author)}
+                </strong>
+                <small>
+                  {row.relationship ||
+                    (row.handle
+                      ? "Verified Bluesky account"
+                      : "Check the key with your friend")}{" "}
+                  · Expires {expiry(row)}
+                </small>
+                <details>
+                  <summary>Public key</summary>
+                  <code>{row.author}</code>
+                </details>
+                {row.intro && <p>{row.intro}</p>}
+                {confirm === row.id && (
+                  <small>
+                    {" "}
+                    {pending.includes(row.author)
+                      ? "Reuses the existing invitation."
+                      : "Uses an invitation slot."}{" "}
+                    {row.to
+                      ? "Publishes a key-specific invitation and its supporting membership proof to your Bluesky repository."
+                      : "You’ll receive signed Markdown to send back privately."}
+                  </small>
+                )}
+                <Button
+                  disabled={
+                    busy ||
+                    (!available &&
+                      !pending.includes(row.author) &&
+                      confirm !== row.id)
+                  }
+                  variant="primary"
+                  onClick={() => {
+                    if (confirm !== row.id) {
+                      setConfirm(row.id);
+                      return;
+                    }
+                    void run(async () => {
+                      const result = await request<{ grant?: string }>(
+                        "review",
+                        { link: row.link, approve: true },
+                      );
+                      setAnswer(result.grant || "");
+                      hide(row.id);
+                      setConfirm("");
+                      change();
+                      return result.grant
+                        ? "Send the complete invitation to your friend."
+                        : "Approved. They can now check their requests.";
+                    });
+                  }}
+                >
+                  {confirm === row.id
+                    ? "Confirm invitation"
+                    : pending.includes(row.author)
+                      ? "Resend invitation"
+                      : available
+                        ? "Invite"
+                        : "No invites available"}
+                </Button>
+                <Button
+                  disabled={busy}
+                  variant="ghost"
+                  onClick={() => hide(row.id)}
+                >
+                  Dismiss
+                </Button>
+              </article>
+            ))}
+          </div>
+        );
+      })}
+      {answer && (
+        <>
+          <textarea
+            aria-label="Signed reply"
+            readOnly
+            value={answer}
+            rows={3}
+            onFocus={(e) => e.target.select()}
+          />
+          <Button onClick={() => run(() => copy(answer))}>
+            Copy invitation
+          </Button>
+        </>
+      )}
+      {status}
+    </div>
+  );
+  return embedded ? (
+    <>
+      <h3>{title}</h3>
+      {inbox}
+    </>
+  ) : (
+    <details>
+      <summary>{title}</summary>
+      {inbox}
     </details>
   );
 }

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Avatar, Button, Field, FieldLabel, Input } from "./components/ui";
-import { TrackerCommunities } from "./TrackerCommunities";
+import { Check, CircleAlert, Pause, Radar, ShieldCheck } from "lucide-react";
+import { Button, Field, FieldLabel, Input } from "./components/ui";
+
 type Config = {
   url: string;
   enabled: boolean;
@@ -9,7 +10,7 @@ type Config = {
   sync_connections: boolean;
   bluesky_fallback: boolean;
 };
-type Match = {
+export type Match = {
   binding: {
     author: string;
     handle: string;
@@ -30,248 +31,282 @@ type Snapshot = {
     matched: number;
     received: number;
     cached: number;
-    source?: string;
+    media_received?: number;
     primary_error?: string;
-    bluesky?: { status: string; detail: string; expires_at?: number };
+    bluesky?: { status: string; detail: string };
   };
   matches: Match[];
   busy: boolean;
 };
+
 const request = <T,>(request: Record<string, unknown>) =>
   invoke<T>("network_request", { request });
 
-export function Discovery({
-  onChanged,
-  onError,
-  onNotice,
-}: {
-  onChanged: () => Promise<void>;
-  onError: (message: string) => void;
-  onNotice: (message: string) => void;
-}) {
+export function useDiscovery(
+  onChanged: () => Promise<void>,
+  notice: (message: string) => void,
+) {
   const [state, setState] = useState<Snapshot>();
-  const [url, setUrl] = useState("");
-  const [cache, setCache] = useState(true);
-  const [sync, setSync] = useState(true);
-  const [backup, setBackup] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [initialized, setInitialized] = useState(false);
-  const load = useCallback(
-    async () => setState(await request<Snapshot>({ method: "network_status" })),
-    [],
-  );
-  useEffect(() => {
-    let active = true;
-    const update = () => {
-      void request<Snapshot>({ method: "network_status" })
-        .then((value) => {
-          if (active) setState(value);
-        })
-        .catch((error) => {
-          if (active) onError(String(error));
-        });
-    };
-    update();
-    const timer = setInterval(update, 5000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [onError]);
-  useEffect(() => {
-    if (state && !initialized) {
-      setUrl(state.config.url);
-      setCache(state.config.cache_posts);
-      setSync(state.config.sync_connections);
-      setBackup(state.config.bluesky_fallback ?? true);
-      setInitialized(true);
-    }
-  }, [state, initialized]);
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
+  const [unavailable, setUnavailable] = useState(false);
+  const [operation, setOperation] = useState<
+    "configure" | "discover" | "seen"
+  >();
+  const [error, setError] = useState("");
+  const running = useRef(false);
+  const sequence = useRef(0);
+  const lastCheck = useRef<number | undefined>(undefined);
+  const load = useCallback(async () => {
+    const id = ++sequence.current;
     try {
-      await action();
-      await Promise.all([load(), onChanged()]);
-    } catch (error) {
-      onError(String(error));
+      const next = await request<Snapshot>({ method: "network_status" });
+      if (id === sequence.current) {
+        setState(next);
+        setUnavailable(false);
+        // A background discovery run can add follows while Network is open.
+        if (!next.busy) {
+          const previous = lastCheck.current;
+          lastCheck.current = next.progress.checked_at;
+          if (
+            !running.current &&
+            previous !== undefined &&
+            previous !== lastCheck.current
+          ) {
+            setError("");
+            void onChanged().catch((e) => setError(String(e)));
+          }
+        }
+      }
+    } catch {
+      if (id === sequence.current) setUnavailable(true);
+    }
+  }, [onChanged]);
+  useEffect(() => {
+    let pending = false;
+    async function update() {
+      if (running.current || pending || document.hidden) return;
+      pending = true;
+      await load();
+      pending = false;
+    }
+    void update();
+    const timer = setInterval(update, 5000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      sequence.current++;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [load]);
+
+  async function run(action: NonNullable<typeof operation>, config?: Config) {
+    if (running.current || state?.busy) return false;
+    running.current = true;
+    sequence.current++;
+    setOperation(action);
+    setError("");
+    try {
+      let warning: string | undefined;
+      if (config) {
+        const configured = await request<{ cleanup_warning?: string }>({
+          method: "tracker_configure",
+          ...config,
+        });
+        warning = configured.cleanup_warning;
+        window.dispatchEvent(new Event("mdt-community"));
+      }
+      if (action === "seen") {
+        await request({ method: "network_seen" });
+      } else if (action === "discover" || config?.enabled) {
+        const result = await request<Snapshot["progress"]>({
+          method: "discover",
+        });
+        if (result.status !== "needs_attention" && !warning) {
+          notice(
+            `${result.matched} new ${result.matched === 1 ? "match" : "matches"} · ${result.received} ${result.received === 1 ? "post" : "posts"} downloaded · ${result.cached} cached`,
+          );
+        }
+        window.dispatchEvent(new Event("mdt-community"));
+        await onChanged();
+      }
+      if (warning) notice(warning);
+      return true;
+    } catch (e) {
+      setError(String(e));
+      return false;
     } finally {
-      setBusy(false);
+      await load();
+      running.current = false;
+      setOperation(undefined);
     }
   }
-  async function discover() {
-    const progress = await request<Snapshot["progress"]>({
-      method: "discover",
-    });
-    if (progress.status === "needs_attention") onError(progress.detail);
-    else
-      onNotice(
-        `${progress.matched} new matches · ${progress.received} posts downloaded · ${progress.cached} posts cached.`,
-      );
+  return {
+    state,
+    error,
+    unavailable,
+    load,
+    run,
+    operation,
+    busy: !!operation || !!state?.busy,
+  };
+}
+
+export type DiscoveryState = ReturnType<typeof useDiscovery>;
+
+export function discoveryLabel({
+  state,
+  unavailable,
+  operation,
+}: DiscoveryState) {
+  if (unavailable) return "Status unavailable";
+  if (operation === "configure" || operation === "discover" || state?.busy)
+    return "Checking";
+  if (!state) return "Loading";
+  if (!state.config.enabled) return "Discovery paused";
+  switch (state.progress.status) {
+    case "connected":
+      return "Connected";
+    case "fallback":
+      return "Bluesky backup";
+    case "needs_attention":
+      return "Needs attention";
+    case "interrupted":
+      return "Interrupted";
+    default:
+      return "Connecting";
+  }
+}
+
+export function DiscoverySettings({
+  discovery,
+  initial,
+  close,
+}: {
+  discovery: DiscoveryState;
+  initial: Config;
+  close: () => void;
+}) {
+  const [draft, edit] = useState(initial);
+  const { state, busy, run, error } = discovery;
+  const url = draft.url.trim().replace(/\/$/, "");
+  const changed =
+    url !== initial.url ||
+    draft.sync_connections !== initial.sync_connections ||
+    draft.cache_posts !== initial.cache_posts ||
+    draft.bluesky_fallback !== initial.bluesky_fallback;
+  const options = [
+    [
+      "cache_posts",
+      "Keep public copies online",
+      "Let the tracker serve your public posts and media while you’re offline.",
+    ],
+    [
+      "sync_connections",
+      "Automatically follow and sync",
+      "Follow people you already follow on connected platforms and download their posts.",
+    ],
+    [
+      "bluesky_fallback",
+      "Use Bluesky as backup",
+      "When this device can share, publish a signed connection record on Bluesky. It expires within 15 minutes and stays out of your feed.",
+    ],
+  ] as const;
+  const progress = state?.progress;
+  async function save(next: Config) {
+    if (await run("configure", next)) close();
   }
   return (
-    <section className="discovery">
-      <TrackerCommunities configuredUrl={state?.config.url} />
-      <h3>Find your people</h3>
+    <form
+      className="net-form net-discovery-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (url && !busy) void save({ ...draft, url, enabled: true });
+      }}
+    >
       <p>
-        Match your imported followers, following, and contacts’ public social
-        profiles to verified MDT accounts.
+        Find verified MDT accounts among your imported contacts, followers and
+        people you follow.
       </p>
-      <details className="discovery-settings">
-        <summary>
-          Discovery settings{" "}
-          <span>
-            {cache ? "Public copies on" : "Public copies off"} ·{" "}
-            {sync ? "Auto-follow on" : "Auto-follow off"}
-          </span>
-        </summary>
-        <Field>
-          <FieldLabel>Tracker</FieldLabel>
-          <Input
-            value={url}
-            onValueChange={setUrl}
-            placeholder="https://tracker.mdt.sh"
-            disabled={busy || state?.busy}
-          />
-        </Field>
-        <label>
-          <input
-            type="checkbox"
-            checked={cache}
-            disabled={busy || state?.busy}
-            onChange={(event) => setCache(event.target.checked)}
-          />{" "}
-          Keep my public posts and media available while I’m offline
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={sync}
-            disabled={busy || state?.busy}
-            onChange={(event) => setSync(event.target.checked)}
-          />{" "}
-          Follow and download people I already follow
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={backup}
-            disabled={busy || state?.busy}
-            onChange={(event) => setBackup(event.target.checked)}
-          />
-          Use Bluesky as backup discovery
-        </label>
-        <p className="small muted">
-          Publishes a signed connection record on your Bluesky account while
-          this device can seed. No feed post is created. Records expire within
-          15 minutes.
+      <Field>
+        <FieldLabel>Tracker</FieldLabel>
+        <Input
+          required
+          disabled={busy}
+          value={draft.url}
+          onValueChange={(url) => edit({ ...draft, url })}
+          placeholder="https://tracker.mdt.sh"
+        />
+      </Field>
+      {url && url !== initial.url && (
+        <p className="net-warning">
+          <CircleAlert /> Changing trackers clears previous matches and the
+          tracker’s cache records on this device.
         </p>
-      </details>
-      <p className="small muted">
-        Your public profile and peer location are indexed. Email addresses and
-        phone numbers stay on this device.
+      )}
+      <div className="net-preferences">
+        {options.map(([key, title, info]) => (
+          <label key={key}>
+            <span>
+              <strong>{title}</strong>
+              <small>{info}</small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label={title}
+              disabled={busy}
+              checked={draft[key]}
+              onChange={(e) => edit({ ...draft, [key]: e.target.checked })}
+            />
+          </label>
+        ))}
+      </div>
+      <p className="net-privacy">
+        <ShieldCheck /> Discovery indexes your public profile and peer location.
+        Phone numbers and email addresses stay on this device.
       </p>
-      <div className="provider-actions">
-        <Button
-          variant="primary"
-          disabled={busy || state?.busy || !url.trim()}
-          onClick={() =>
-            run(async () => {
-              const configured = await request<{ cleanup_warning?: string }>({
-                method: "tracker_configure",
-                url: url.trim().replace(/\/$/, ""),
-                enabled: true,
-                cache_posts: cache,
-                sync_connections: sync,
-                bluesky_fallback: backup,
-              });
-              await discover();
-              if (configured.cleanup_warning)
-                onNotice(configured.cleanup_warning);
-            })
-          }
-        >
-          {state?.config.enabled
-            ? state.config.url !== url.trim().replace(/\/$/, "") ||
-              state.config.cache_posts !== cache ||
-              state.config.sync_connections !== sync ||
-              state.config.bluesky_fallback !== backup
-              ? "Save and find people"
-              : "Find people"
-            : "Enable discovery"}
-        </Button>
-        {state?.config.enabled && (
+      {initial.enabled && progress && (
+        <details className="net-check">
+          <summary>Last discovery check</summary>
+          <p>{progress.detail || "Waiting for the first check."}</p>
+          {!!progress.checked_at && (
+            <small>
+              {new Date(progress.checked_at * 1000).toLocaleString()} ·{" "}
+              {progress.matched} new{" "}
+              {progress.matched === 1 ? "match" : "matches"} ·{" "}
+              {progress.received} posts · {progress.media_received ?? 0} files ·{" "}
+              {progress.cached} cached
+            </small>
+          )}
+          {progress.primary_error && <p>{progress.primary_error}</p>}
+          {initial.bluesky_fallback && progress.bluesky?.detail && (
+            <p>{progress.bluesky.detail}</p>
+          )}
+        </details>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <footer>
+        {initial.enabled && (
           <Button
-            disabled={busy || state.busy}
-            onClick={() =>
-              run(async () => {
-                const result = await request<{ cleanup_warning?: string }>({
-                  method: "tracker_configure",
-                  ...state.config,
-                  enabled: false,
-                });
-                if (result.cleanup_warning) onNotice(result.cleanup_warning);
-              })
-            }
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => void save({ ...initial, enabled: false })}
           >
+            <Pause />
             Pause discovery
           </Button>
         )}
-      </div>
-      {state?.config.enabled && state.progress.detail && (
-        <p className="small" role="status">
-          {state.progress.detail}
-        </p>
-      )}
-      {state && !state.config.enabled && (
-        <p className="small" role="status">
-          Discovery is paused.
-        </p>
-      )}
-      {state?.config.enabled &&
-        state.config.bluesky_fallback &&
-        state.progress.bluesky?.detail && (
-          <p className="small muted" role="status">
-            {state.progress.bluesky.detail}
-          </p>
-        )}
-      {!!state?.matches.length && (
-        <>
-          <h3>People on MDT</h3>
-          {state.matches.some((match) => match.new) && (
-            <Button
-              variant="ghost"
-              onClick={() =>
-                run(async () => {
-                  await request({ method: "network_seen" });
-                })
-              }
-            >
-              Mark notifications read
-            </Button>
-          )}
-          <ul className="discovery-matches">
-            {state.matches.map((match) => (
-              <li key={match.binding.author}>
-                <Avatar name={match.binding.handle} />
-                <div>
-                  <strong>@{match.binding.handle}</strong>
-                  <p className="small muted">
-                    {match.binding.expires_at < Date.now() / 1000
-                      ? "Verification needs refresh"
-                      : "Verified account"}{" "}
-                    ·{" "}
-                    {match.last_sync
-                      ? "Posts downloaded"
-                      : "Waiting for a peer"}
-                  </p>
-                  <code>{match.binding.author.slice(0, 14)}…</code>
-                </div>
-                {match.new && <span className="pill">Joined MDT</span>}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </section>
+        <Button type="submit" variant="primary" disabled={!url || busy}>
+          {changed && initial.enabled ? <Check /> : <Radar />}
+          {busy
+            ? "Working…"
+            : !initial.enabled
+              ? "Enable discovery"
+              : changed
+                ? "Save and find people"
+                : "Find people"}
+        </Button>
+      </footer>
+    </form>
   );
 }

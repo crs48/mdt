@@ -100,6 +100,7 @@ export function SendBluesky({
     <div className="sky-invite">
       {available > 0 && (
         <form
+          className="sky-lookup"
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
@@ -134,6 +135,9 @@ export function SendBluesky({
               }}
             />
           </label>
+          {!target && (
+            <small>Check the account before you spend an invitation.</small>
+          )}
           {target && (
             <>
               <strong>@{target.handle}</strong>

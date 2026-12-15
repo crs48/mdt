@@ -1,0 +1,117 @@
+.sheet:has(.peer-connection) {
+  width: min(560px, 94vw);
+}
+
+.peer-connection {
+  padding-inline: clamp(14px, 4vw, 22px);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.peer-connection section {
+  padding-block: 20px;
+}
+
+.peer-connection section + section {
+  border-top: 1px solid var(--border);
+}
+
+.peer-connection :is(label, h3) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 5px;
+  font-size: 14px;
+  font-weight: 560;
+  letter-spacing: -0.2px;
+}
+
+.peer-connection svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.peer-connection :is(label, h3) svg {
+  color: var(--ring);
+  width: 17px;
+  height: 17px;
+}
+
+.peer-connection p {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.peer-connection textarea:is(.ticket-input, .ticket-output) {
+  display: block;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  width: 100%;
+  min-height: 64px;
+  height: 78px;
+  max-height: 26dvh;
+  resize: vertical;
+  background: var(--background);
+  border: 1px solid var(--input);
+  border-radius: 7px;
+  color: var(--ink);
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.peer-connection textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.peer-connection textarea::placeholder {
+  color: var(--muted-foreground);
+}
+
+.peer-actions {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.peer-actions span[role="status"] {
+  margin-right: auto;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.peer-connection .peer-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 10px;
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.peer-feedback svg {
+  margin-top: 1px;
+  color: #65d6b0;
+}
+
+.peer-connection .peer-feedback[role="alert"],
+.peer-feedback[role="alert"] svg {
+  color: var(--destructive);
+}
+
+@media (max-width: 480px) {
+  .peer-connection section {
+    padding-block: 15px;
+  }
+  .peer-connection .ui-button {
+    min-height: 38px;
+  }
+}

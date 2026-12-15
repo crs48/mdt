@@ -1,5 +1,6 @@
 //! Compact an ordinary sync page without changing the order of its public log.
 //! Standalone fetches still carry the entire portable proof.
+use super::activity::{Direction, Kind, Subject};
 use super::{MAX_RESPONSE, Node, Request, TIMEOUT};
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -31,14 +32,19 @@ struct Group {
     proof: String,
 }
 
-pub(super) fn author_page(store: &Store, author: &str, after: u64) -> Result<(Vec<u8>, bool)> {
+pub(super) fn author_page(
+    store: &Store,
+    author: &str,
+    after: u64,
+) -> Result<(Vec<u8>, bool, Option<Subject>)> {
     // Sample before collecting posts. A concurrent replacement must still be
     // discoverable even if we already read that member of the page.
     let head = (after == 0).then(|| store.proof_head()).transpose()?;
     pack(store.public_author_page(author, after)?, head)
 }
 
-pub(super) fn pack(page: SyncPage, head: Option<u64>) -> Result<(Vec<u8>, bool)> {
+pub(super) fn pack(page: SyncPage, head: Option<u64>) -> Result<(Vec<u8>, bool, Option<Subject>)> {
+    let subject = Subject::posts(&page.posts);
     let SyncPage {
         mut posts,
         next,
@@ -81,6 +87,7 @@ pub(super) fn pack(page: SyncPage, head: Option<u64>) -> Result<(Vec<u8>, bool)>
             groups,
         })?,
         payload,
+        subject,
     ))
 }
 
@@ -165,12 +172,20 @@ impl Node {
             };
             timeout(TIMEOUT, send.write_all(&serde_json::to_vec(&request)?)).await??;
             send.finish()?;
+            let transfer = self.activity.begin(
+                connection.remote_id(),
+                Direction::Download,
+                Kind::Proofs,
+                None,
+            );
             let bytes = timeout(TIMEOUT, recv.read_to_end(MAX_RESPONSE)).await??;
             let updates: Vec<ProofUpdate> = serde_json::from_slice(&bytes)?;
             if updates.is_empty() {
+                transfer.empty();
                 return Ok(true);
             }
             ensure!(updates.len() <= MAX_UPDATES, "Too many proof updates");
+            transfer.progress(bytes.len() as u64);
             for update in &updates {
                 ensure!(
                     update.seq > after && (1..=128).contains(&update.ids.len()),
@@ -184,6 +199,7 @@ impl Node {
             spawn_blocking(move || store.ingest_proof_updates(&key, Some(&expected), &updates))
                 .await??;
             self.accounting.download(bytes.len() as u64);
+            transfer.complete();
         }
         Ok(false)
     }
@@ -206,7 +222,7 @@ mod tests {
         let mut page = store.public_page(0)?;
         page.posts.remove(2);
         page.posts.reverse();
-        let (raw, _) = pack(page.clone(), Some(42))?;
+        let (raw, _, _) = pack(page.clone(), Some(42))?;
         assert!(raw.len() < serde_json::to_vec(&page)?.len() * 2 / 3);
         let (unpacked, head) = unpack(&raw, &author, 0)?;
         assert_eq!(head, Some(42));

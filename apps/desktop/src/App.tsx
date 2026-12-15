@@ -1,4 +1,4 @@
-import { CommunityPanel } from "./Community";
+import { Network } from "./Network";
 import { Questions, type Destination } from "./Questions";
 import { QuestionFormats, questionCommands, useQuestionPosts } from "./QuestionPost";
 import { WebsiteSettings } from "./Website";
@@ -45,6 +45,7 @@ import {
   Bookmark,
   House,
   UsersRound,
+  ArrowDownUp,
   LibraryBig,
   Clapperboard,
   UserRound,
@@ -70,7 +71,8 @@ import {
   shortcuts,
   timeLabel,
 } from "./FeedTools";
-import { Seeding } from "./Seeding";
+import { Transfers } from "./Transfers";
+import { useBackgroundPreferences, useReleasedPreviews } from "./Background";
 import {
   lazy,
   Suspense,
@@ -101,7 +103,6 @@ import { Notifications, useNotifications } from "./components/notifications";
 import { ConnectedPlatforms } from "./ConnectedPlatforms";
 import { Contacts } from "./Contacts";
 import { CrosspostOptions, SocialDeliveries } from "./Crossposting";
-import { Discovery } from "./Discovery";
 import { PostContent, TextBudget } from "./PostContent";
 import { PostActions } from "./PostActions";
 import { QuickActions } from "./QuickActions";
@@ -129,7 +130,7 @@ type ThreadPart = {
   text: string;
   files: Attachment[];
 };
-type View = "clips" | "feed" | "network" | "library" | "profile";
+type View = "clips" | "feed" | "network" | "transfers" | "library" | "profile";
 type IconName =
   | "clips"
   | "search"
@@ -139,6 +140,7 @@ type IconName =
   | "edit"
   | "feed"
   | "network"
+  | "transfers"
   | "library"
   | "profile"
   | "plus"
@@ -150,6 +152,7 @@ const icons = {
   clips: Clapperboard,
   feed: House,
   network: UsersRound,
+  transfers: ArrowDownUp,
   library: LibraryBig,
   profile: UserRound,
   plus: Plus,
@@ -282,6 +285,10 @@ export function App({
   const scrollPositions = useRef<Partial<Record<View, number>>>({});
   const publishRequest = useRef({ content: "", key: "" });
   const { toaster, setNotice, setError } = useNotifications();
+  const preferences = useBackgroundPreferences(setError);
+  const released = useReleasedPreviews(
+    view === "feed" && !!preferences.saved?.release_previews,
+  );
   const [ticket, setTicket] = useState("");
   const [peer, setPeer] = useState("");
   const [name, setName] = useState("");
@@ -1596,6 +1603,7 @@ export function App({
   const tabs: { view: View; label: string; icon: IconName }[] = [
     { view: "feed", label: "Home", icon: "feed" },
     { view: "network", label: "Network", icon: "network" },
+    { view: "transfers", label: "Transfers", icon: "transfers" },
     { view: "library", label: "Library", icon: "library" },
     {
       view: "clips",
@@ -2280,15 +2288,9 @@ export function App({
           <div>
             <h1>
               <Icon name={view} />
-              {view === "feed"
-                ? "Home"
-                : view === "network"
-                  ? "Network"
-                  : view === "library"
-                    ? "Library"
-                    : view === "clips"
-                      ? "Clips"
-                      : "Profile"}
+              {view === "clips"
+                ? "Clips"
+                : tabs.find((tab) => tab.view === view)?.label}
             </h1>
           </div>
           <div className="page-actions">
@@ -2426,6 +2428,31 @@ export function App({
                 ...tabs.map((tab) => ({
                   id: tab.view,
                   label: tab.label,
+                  keywords:
+                    tab.view === "transfers"
+                      ? [
+                          "uploads",
+                          "downloads",
+                          "peers",
+                          "seeding",
+                          "ratio",
+                          "telemetry",
+                          "bandwidth",
+                          "background",
+                          "memory",
+                          "resources",
+                          "stats",
+                        ]
+                      : tab.view === "network"
+                        ? [
+                            "discovery",
+                            "tracker",
+                            "connect",
+                            "peer ticket",
+                            "invitations",
+                            "find people",
+                          ]
+                        : undefined,
                   detail: "Go to",
                   run: () =>
                     tab.view === "feed" ? home() : navigate(tab.view),
@@ -2861,6 +2888,11 @@ export function App({
                     key={post.id}
                     tabIndex={post === target ? 0 : -1}
                     data-post={post.id}
+                    style={
+                      released?.has(post.id)
+                        ? { height: released.get(post.id) }
+                        : undefined
+                    }
                     data-current={
                       post.id === (searching || split ? target?.id : selected)
                     }
@@ -2944,7 +2976,7 @@ export function App({
                         }
                         term={criteria.phrase}
                       />
-                    ) : (
+                    ) : released?.has(post.id) ? null : (
                       <RichPost post={post} tools={tools} />
                     )}
                     {movements.get(post.id) && (
@@ -3092,14 +3124,36 @@ export function App({
             </Suspense>
           </div>
         )}
-        {view === "network" ? (
-          <section className="panel">
-            {community && <CommunityPanel community={community} />}
-            <Discovery
-              onChanged={refresh}
-              onError={setError}
-              onNotice={setNotice}
-            />
+        {view === "transfers" && (
+          <Transfers
+            preferences={preferences}
+            openNetwork={() => navigate("network")}
+          />
+        )}
+        {view === "network" && (
+          <Network
+            community={community}
+            pendingCircles={data?.circles?.some((circle) => circle.pending)}
+            contacts={data?.contacts ?? []}
+            known={directory.people}
+            peer={peer}
+            setPeer={setPeer}
+            ticket={ticket}
+            setTicket={setTicket}
+            preferences={preferences}
+            refresh={refresh}
+            notice={setNotice}
+            transfers={() => navigate("transfers")}
+            profile={() => navigate("profile")}
+            posts={(id) => {
+              setSavedOnly(false);
+              setFollowing(false);
+              setMorning(false);
+              setExplore(false);
+              filter(id);
+              scrollPositions.current.feed = 0;
+            }}
+          >
             {data?.circles && (
               <Circles
                 author={data.author}
@@ -3110,91 +3164,8 @@ export function App({
                 refresh={refresh}
               />
             )}
-            <Seeding />
-            <details className="advanced-connection">
-              <summary>
-                Connect directly with a peer{" "}
-                <span>Exchange a ticket without a tracker</span>
-              </summary>
-              <div className="advanced-connection-body">
-                <h2>A direct line to your people.</h2>
-                <p>
-                  Exchange a peer ticket to sync public posts and their
-                  attachments. Sharing follows your device’s seeding policy.
-                </p>
-                <Field>
-                  <FieldLabel>A friend’s peer ticket</FieldLabel>
-                  <Textarea
-                    id="peer"
-                    className="ticket-input"
-                    placeholder="mdt1:…"
-                    value={peer}
-                    onValueChange={setPeer}
-                  />
-                </Field>
-                <Button
-                  variant="primary"
-                  disabled={busy || !peer.trim()}
-                  onClick={() =>
-                    action(async () => {
-                      const result = await invoke<{
-                        received: number;
-                        media_received: number;
-                        media_pending: number;
-                        caught_up: boolean;
-                      }>("sync_peer", { ticket: peer });
-                      await refresh();
-                      setNotice(
-                        `Received ${result.received} posts and ${result.media_received} files. ${result.media_pending ? `${result.media_pending} files still need a peer with a copy.` : "Media is up to date."} ${result.caught_up ? "" : "Sync again to continue older history."}`,
-                      );
-                    })
-                  }
-                >
-                  Sync with peer <Icon name="arrow" />
-                </Button>
-                <Separator />
-                <h3>Your peer ticket</h3>
-                <p>
-                  When seeding is active, anyone with your ticket can request
-                  the public posts and media you hold.
-                </p>
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() =>
-                    action(async () =>
-                      setTicket(await invoke<string>("peer_ticket")),
-                    )
-                  }
-                >
-                  {ticket ? "Refresh ticket" : "Start peer sharing"}
-                </Button>
-                {ticket ? (
-                  <>
-                    <Textarea
-                      className="ticket-output"
-                      aria-label="Your peer ticket"
-                      value={ticket}
-                      readOnly
-                      onFocus={(e) => e.target.select()}
-                    />
-                    <Button
-                      variant="ghost"
-                      onClick={() =>
-                        action(async () => {
-                          await navigator.clipboard.writeText(ticket);
-                          setNotice("Peer ticket copied.");
-                        })
-                      }
-                    >
-                      Copy ticket
-                    </Button>
-                  </>
-                ) : null}
-              </div>
-            </details>
-          </section>
-        ) : null}
+          </Network>
+        )}
 
         {view === "library" ? (
           <section className="panel">
