@@ -97,6 +97,10 @@ impl Server {
             !self.config.data.join("recovering").exists(),
             "Interrupted recovery; run mdt-tracker replay before serving"
         );
+        ensure!(
+            !self.database(Backend::pending_publications).await?,
+            "Unfinished publication; run mdt-tracker replay before serving"
+        );
         if self.config.content
             && self.database(|db| db.document_count()).await? == 0
             && self.archive.has_receipts().await?
@@ -130,21 +134,18 @@ impl Server {
                 .context("Unexpected archive receipt key")?;
             let receipt = self.archive.receipt(id).await?;
             let state = self.clone();
-            tokio::task::spawn_blocking(move || match &state.registry {
-                Backend::Postgres(db) => db.restore_document(&receipt.publication.post),
-                Backend::Sqlite(db) => db.cache_document(&receipt.publication.post),
+            tokio::task::spawn_blocking(move || {
+                state
+                    .registry
+                    .project_document(&receipt.publication.post, true, || Ok(()))
             })
             .await??;
             count += 1;
         }
         let state = self.clone();
-        tokio::task::spawn_blocking(move || {
-            if let Backend::Postgres(db) = &state.registry {
-                db.set_ready(true)?;
-            }
-            Ok::<_, anyhow::Error>(())
-        })
-        .await??;
+        // Receipt listing order is arbitrary. Check the final net usage only
+        // after matching every withdrawal to any retained author/root pair.
+        tokio::task::spawn_blocking(move || state.registry.finish_replay()).await??;
         std::fs::remove_file(marker)?;
         std::fs::File::open(&self.config.data)?.sync_all()?;
         Ok(count)
@@ -339,10 +340,14 @@ async fn cache_post(
         .spawn(async move {
             let _permit = permit;
             let post = value.post.clone();
-            storage.archive.accept(value).await?;
+            let archive = storage.archive.clone();
+            let runtime = tokio::runtime::Handle::current();
             storage
                 .database(move |db| {
-                    db.cache_document(&post)?;
+                    // Run on the bounded blocking worker. Reserve capacity first,
+                    // then persist the receipt under the writer lock before SQL
+                    // commit so recovery cannot race an in-flight acceptance.
+                    db.project_document(&post, false, || runtime.block_on(archive.accept(value)))?;
                     Ok(post.id)
                 })
                 .await
