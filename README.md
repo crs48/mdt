@@ -12,7 +12,7 @@ peers as verified, content-addressed files.
 
 ## Tracker communities
 
-In **Your network**, open **Tracker communities** to explore
+In **Your network**, open **Community trackers** to explore
 [tracker.mdt.sh](https://tracker.mdt.sh/v1/communities) or another operator's
 directory. Check the full witness key through a trusted channel before
 subscribing. You choose which public posts to send to each community.

@@ -31,6 +31,22 @@ A subscription saves a key locally. It never enables contact matching,
 follows authors, sends posts, or changes your timestamp policy. The same
 controls are available as [CLI commands](CLI.md#community-trackers).
 
+### Verify the project community
+
+The project operates one community called `mdt` on
+[tracker.mdt.sh](https://tracker.mdt.sh/v1/communities). Its initial public
+witness key, recorded at the December 15, 2026 launch, is
+
+```text
+75b8507aed9af8e5b2e4cc872918c953012e38f50079853f8e8fcef4170d50cd
+```
+
+Compare all 64 characters before subscribing. The
+[release smoke check](../scripts/check-tracker-smoke.py) also pins this key.
+If it changes, pause and check for a rotation announcement from the operator.
+The alias `mdtweet.com` reaches the same service and supplies no additional
+vote in a timestamp quorum.
+
 ### Browse and subscribe
 
 1. Select **Browse trackers**. Keep the configured tracker, choose **Use
