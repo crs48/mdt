@@ -28,7 +28,7 @@ pub struct Server {
     _directory_lock: std::fs::File,
     pub registry: Backend,
     pub archive: Archive,
-    classic: Option<Archive>,
+    classic: Vec<Archive>,
     pub config: Config,
     pub draining: std::sync::atomic::AtomicBool,
     requests: std::sync::atomic::AtomicU64,
@@ -71,7 +71,8 @@ impl Server {
         directory_lock
             .try_lock()
             .context("Tracker data directory is already in use")?;
-        let classic = if config.preserve_classic {
+        let mut classic = Vec::new();
+        if config.preserve_classic {
             ensure!(
                 database_url.is_none() && !archive.is_remote(),
                 "Classic links require local storage"
@@ -80,10 +81,14 @@ impl Server {
                 config.data.join("tracker.sqlite").is_file(),
                 "Classic tracker index is missing. Verify the persistent mount."
             );
-            Some(Archive::local(&config.data.join("archive"))?)
-        } else {
-            None
-        };
+            for name in ["archive-v4", "archive"] {
+                let root = config.data.join(name);
+                if root.try_exists()? {
+                    ensure!(root.symlink_metadata()?.is_dir(), "Invalid classic archive");
+                    classic.push(Archive::existing_local(&root)?);
+                }
+            }
+        }
         let witness = config
             .witness
             .as_ref()
@@ -556,7 +561,7 @@ async fn read_post(State(state): State<Arc<Server>>, Path(id): Path<String>) -> 
         .content
         .then_some(())
         .context("Content custody is disabled")?;
-    let classic = state.classic.is_some();
+    let classic = state.config.preserve_classic;
     Ok(Json(
         state
             .database(move |db| {
@@ -650,20 +655,20 @@ async fn read_media(
     let bound = state.database(move |db| db.media(&media_hash)).await?;
     // Local files follow the same digest and suppression checks as S3. Hold
     // the permit through body delivery so slow clients cannot pin extra buffers.
-    // Only a missing v4 object can fall back to the read-only archive.
-    // Both paths verify the digest and recheck the exact live claim below.
-    let bytes = match (state.archive.media(&bound).await, &state.classic) {
-        (Ok(bytes), _) => bytes,
-        (Err(error), Some(classic))
-            if matches!(
-                error.downcast_ref::<object_store::Error>(),
-                Some(object_store::Error::NotFound { .. })
-            ) =>
-        {
-            classic.media(&bound).await?
+    // Fall back only on a missing object. Never hide corruption or a read
+    // error behind an older copy. Every path checks the exact live claim below.
+    let mut media = state.archive.media(&bound).await;
+    for archive in &state.classic {
+        let Err(error) = &media else { break };
+        if !matches!(
+            error.downcast_ref::<object_store::Error>(),
+            Some(object_store::Error::NotFound { .. })
+        ) {
+            break;
         }
-        (Err(error), _) => return Err(error.into()),
-    };
+        media = archive.media(&bound).await;
+    }
+    let bytes = media?;
     let size = bytes.len() as u64;
     let detected = mdt_core::preview_mime(&bytes);
     let claim = state
