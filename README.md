@@ -77,15 +77,19 @@ For automatic updates, choose scheduled GitHub Pages builds or a live server on 
 - A public Markdown viewer at [tracker.mdt.sh](https://tracker.mdt.sh) and [mdtweet.com](https://mdtweet.com) that verifies author signatures in the browser.
 
 A signature means **this key signed this content**. It is not proof of factual
-truth or a human/social account identity. The prototype stores its private key in
-an OS-permission-restricted profile file; recovery, keychain storage, multi-device
-identity, and revocation are still open work. See [SECURITY.md](SECURITY.md).
+truth or a human/social account identity. The desktop app and CLI keep author
+signing seeds in the OS credential store. Paired devices currently share an
+author key. Read the [recovery guide](docs/SIGNING_KEYS.md) before changing
+devices and [SECURITY.md](SECURITY.md) before reporting a security concern.
 
 ## Media is part of the post
 
 Each signed attachment descriptor includes its SHA-256 hash, filename, MIME type,
 and byte length. Recipients download the original bytes, check them, and retain
-verified copies for other peers. An unavailable file stays visibly pending.
+verified copies for other peers. The public viewer checks the signed hash and
+length before offering a download. Choose a file to load a preview on demand.
+Unsupported formats remain download-only. A signature cannot establish that a
+file is safe to open.
 
 ```mermaid
 flowchart LR

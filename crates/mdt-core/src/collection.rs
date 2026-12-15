@@ -156,7 +156,7 @@ impl Store {
                         false,
                     )?;
                 }
-                library::materialize_media(self.root(), &post, &target)?;
+                library::materialize_media(self.root(), &tx, &post, &target)?;
                 tx.execute(
                     "UPDATE post_files SET path=? WHERE post_id=?",
                     params![relative.to_string_lossy(), id],

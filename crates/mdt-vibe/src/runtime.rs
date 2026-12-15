@@ -293,6 +293,10 @@ impl Vibe {
                 .build()?,
         })
     }
+    pub fn includes_private(&self) -> Result<bool> {
+        Ok(self.config()?.include_private)
+    }
+
     fn config(&self) -> Result<Config> {
         Ok(self
             .config
@@ -512,12 +516,13 @@ impl Vibe {
             "Select a CLI provider"
         );
         ensure!(
-            messages.len() <= 40
+            messages.len() <= 30
                 && messages
                     .iter()
                     .all(|m| matches!(m.role.as_str(), "user" | "assistant")
                         && !m.local
                         && m.preview.is_none()
+                        && m.attribution.is_none()
                         && m.content.len() <= 64 * 1024),
             "Chat history is too large"
         );

@@ -369,7 +369,7 @@ impl Store {
                 |r| r.get::<_, bool>(0),
             )?;
         }
-        Self::insert(&tx, &post, public)?;
+        Self::insert(&tx, &post)?;
         if let Some((key, fingerprint)) = request {
             tx.execute(
                 "INSERT INTO publish_requests VALUES(?,?,?)",
@@ -377,10 +377,7 @@ impl Store {
             )?;
         }
         if public {
-            tx.execute(
-                "INSERT INTO outbox VALUES(?,'mdt','available',NULL)",
-                [&post.id],
-            )?;
+            self.publish_local(&tx, &post)?;
         }
         self.finish(tx)?;
         Ok(post)

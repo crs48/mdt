@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { blocksToYDoc, yDocToBlocks } from "@blocknote/core/yjs";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { makeEditor, importText } from "./BlockEditor";
+import { makeEditor, importText, exportText } from "./BlockEditor";
 import type { Credits } from "./display";
 
 const bytes = (n: number) => crypto.getRandomValues(new Uint8Array(n));
@@ -189,7 +189,7 @@ export class LiveRoom {
       Y.applyUpdate(this.log, update);
       Y.applyUpdate(this.doc, update, remote);
       const blocks = yDocToBlocks(this.writer, this.log);
-      const next = this.writer.blocksToMarkdownLossy(blocks).trimEnd();
+      const next = exportText(this.writer, blocks);
       if (next === text) continue;
       let index = this.ids.indexOf(change.id);
       if (index < 0) {

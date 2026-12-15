@@ -1,3 +1,4 @@
+import { canPreview } from "./verified-media.ts";
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { canonical, verify, verifyBytes } from "./signature.ts";
@@ -132,16 +133,17 @@ const types = new Map([
   ["image/jpeg", "jpg"],
   ["image/png", "png"],
   ["image/webp", "webp"],
-  ["image/gif", "gif"],
   ["audio/mpeg", "mp3"],
   ["audio/ogg", "ogg"],
-  ["audio/mp4", "m4a"],
-  ["audio/wav", "wav"],
   ["video/mp4", "mp4"],
   ["video/webm", "webm"],
 ]);
 
+// Keep the signed manifest untouched when a static build needs to produce
+// a generic download instead of an inline preview.
+const downloads = new WeakSet();
 export function mediaPath(attachment) {
+  if (downloads.has(attachment)) return "media/" + attachment.hash + ".bin";
   return (
     "media/" + attachment.hash + "." + (types.get(attachment.mime) || "bin")
   );
@@ -158,6 +160,7 @@ export async function readMedia(profile, item) {
     createHash("sha256").update(bytes).digest("hex") !== item.hash
   )
     throw Error("Attachment failed verification");
+  if (!canPreview(bytes, item.mime)) downloads.add(item);
   return bytes;
 }
 

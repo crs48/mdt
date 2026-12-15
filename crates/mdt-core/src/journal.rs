@@ -43,6 +43,12 @@ const TABLES: &[Table] = &[
         post_column: Some(1),
     },
     Table {
+        name: "public_media",
+        columns: &["hash", "size"],
+        keys: 1,
+        post_column: None,
+    },
+    Table {
         name: "circles",
         columns: &["owner", "id", "label", "sequence", "active"],
         keys: 2,
@@ -301,7 +307,7 @@ fn retain_change(
                 [id],
                 |r| r.get(0),
             )?;
-            let path = library::install(root, &post, public)?;
+            let path = library::install(root, db, &post, public)?;
             retained.insert(id.into(), path.clone());
             path
         };
@@ -405,7 +411,7 @@ fn replay_change(
                     || Path::new(relative) == library::legacy_path(&post, false),
                 "Noncanonical journal post path"
             );
-            Store::insert(db, &post, false)?;
+            Store::insert(db, &post)?;
             let source = documents.and_then(|paths| paths.get(id)).unwrap_or(&path);
             db.execute("INSERT INTO post_files VALUES(?,?) ON CONFLICT(post_id) DO UPDATE SET path=excluded.path",params![id,source.strip_prefix(root)?.to_string_lossy()])?;
         }
@@ -625,13 +631,18 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
     let tx = rebuilt.transaction()?;
     for path in documents.values() {
         let post = library::read_post(path)?;
-        Store::insert(&tx, &post, false)?;
+        Store::insert(&tx, &post)?;
         tx.execute("INSERT INTO post_files VALUES(?,?) ON CONFLICT(post_id) DO UPDATE SET path=excluded.path",params![post.id,path.strip_prefix(root)?.to_string_lossy()])?;
         for attachment in &post.metadata.attachments {
             let media = library::checked_path(
                 path.parent().unwrap(),
                 &Path::new("media").join(&attachment.hash),
             )?;
+            if !crate::media::allowed_for(&tx, &post.id, attachment)? {
+                report.missing_media += 1;
+                report.issue(&media, "Public media missing");
+                continue;
+            }
             let result = if media.exists() {
                 crate::portable::retain_media(blobs, &media, attachment)
             } else if blobs.available(attachment) {
@@ -648,7 +659,7 @@ pub(crate) fn rebuild(root: &Path, db: &mut Connection, blobs: &BlobStore) -> Re
                 }
             }
         }
-        if let Err(error) = library::materialize_media(root, &post, path) {
+        if let Err(error) = library::materialize_media(root, &tx, &post, path) {
             report.issue(path, error);
         }
     }
@@ -742,7 +753,8 @@ mod tests {
         {
             let mut db = store.connection().unwrap();
             let tx = db.transaction().unwrap();
-            Store::insert(&tx, &post, true).unwrap();
+            Store::insert(&tx, &post).unwrap();
+            store.publish_local(&tx, &post).unwrap();
             tx.execute(
                 "INSERT INTO publish_requests VALUES('request',?,?)",
                 params!["b".repeat(64), post.id],

@@ -1,17 +1,21 @@
 use anyhow::{Context, Result, ensure};
 use ed25519_dalek::{Signer, SigningKey};
 use rand::RngCore;
-use std::{fs::OpenOptions, io::Write, path::Path};
+use std::path::Path;
+use zeroize::Zeroizing;
+
+mod keys;
+pub(crate) use keys::ProfileKeys;
+pub use keys::SigningKeyStore;
 
 /// Signing authority is deliberately separate from the transport endpoint key.
-/// The prototype stores a restricted local key file; OS-keystore integration is pending.
 pub struct Identity(SigningKey);
 
 impl Identity {
     pub fn generate() -> Self {
-        let mut bytes = [0; 32];
-        rand::rngs::OsRng.fill_bytes(&mut bytes);
-        Self::from_seed(bytes)
+        let mut bytes = Zeroizing::new([0; 32]);
+        rand::rngs::OsRng.fill_bytes(bytes.as_mut());
+        Self(SigningKey::from_bytes(&bytes))
     }
 
     pub fn from_seed(bytes: [u8; 32]) -> Self {
@@ -44,23 +48,24 @@ impl Identity {
     /// Only the trusted native pairing UI exposes this operation.
     pub fn pair_capsule(&self, device: &str) -> Result<String> {
         ensure!(device != self.public_key(), "Choose the new device's key");
-        let mut payload = b"MDT trusted device pairing\0".to_vec();
+        let mut payload = Zeroizing::new(b"MDT trusted device pairing\0".to_vec());
         payload.extend_from_slice(self.0.as_bytes());
         Ok(hex::encode(Self::seal_for(device, &payload)?))
     }
-    pub(crate) fn paired_identity(&self, capsule: &str, expected: &str) -> Result<[u8; 32]> {
+    pub(crate) fn paired_identity(&self, capsule: &str, expected: &str) -> Result<Self> {
         ensure!(capsule.len() < 512, "Invalid pairing capsule");
-        let payload = self.unseal(&hex::decode(capsule)?)?;
-        let seed: [u8; 32] = payload
+        let payload = Zeroizing::new(self.unseal(&hex::decode(capsule)?)?);
+        let seed: &[u8; 32] = payload
             .strip_prefix(b"MDT trusted device pairing\0")
             .context("Invalid pairing purpose")?
             .try_into()
             .context("Invalid account key")?;
+        let identity = Self(SigningKey::from_bytes(seed));
         ensure!(
-            Self::from_seed(seed).public_key() == expected,
+            identity.public_key() == expected,
             "Pairing capsule belongs to a different account"
         );
-        Ok(seed)
+        Ok(identity)
     }
 
     pub fn verify(public_key: &str, bytes: &[u8], signature: &str) -> Result<()> {
@@ -70,33 +75,6 @@ impl Identity {
         let signature = ed25519_dalek::Signature::from_slice(&hex::decode(signature)?)?;
         ed25519_dalek::VerifyingKey::from_bytes(&key)?.verify_strict(bytes, &signature)?;
         Ok(())
-    }
-
-    pub fn load_or_create(path: &Path) -> Result<Self> {
-        match std::fs::read(path) {
-            Ok(bytes) => {
-                ensure!(
-                    bytes.len() == 32,
-                    "Invalid signing key; refusing to replace it"
-                );
-                Ok(Self::from_seed(bytes.try_into().unwrap()))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let identity = Self::generate();
-                let mut options = OpenOptions::new();
-                options.write(true).create_new(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt;
-                    options.mode(0o600);
-                }
-                let mut file = options.open(path).context("Create signing key")?;
-                file.write_all(&identity.0.to_bytes())?;
-                file.sync_all()?;
-                Ok(identity)
-            }
-            Err(error) => Err(error).context("Read signing key"),
-        }
     }
 }
 

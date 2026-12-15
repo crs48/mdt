@@ -19,6 +19,8 @@ pub mod media;
 pub mod morning;
 pub mod outbox;
 pub mod portable;
+mod preview;
+pub use preview::preview_mime;
 pub mod queue;
 pub mod revisions;
 pub mod settings;

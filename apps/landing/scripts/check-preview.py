@@ -30,7 +30,7 @@ def check_endpoint(endpoint, method):
 
 def smoke_test(binary, profile):
     endpoint = profile / "agent-endpoint.json"
-    process = subprocess.Popen([binary], env={**os.environ, "MDT_PROFILE": str(profile)})
+    process = subprocess.Popen([binary], env={**os.environ, "MDT_PROFILE": str(profile), "MDT_EPHEMERAL_PROFILE": str(profile)})
     try:
         for _ in range(300):
             if process.poll() is not None:

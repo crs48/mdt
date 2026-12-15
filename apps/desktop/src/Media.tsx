@@ -1,4 +1,5 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Download, FileText, Maximize2, X, CloudOff } from "lucide-react";
 import type { Attachment } from "./types";
 import { hasInlineMedia } from "./PostContent";
@@ -16,6 +17,16 @@ export function MediaPlayer({
   const [failed, fail] = useState(false);
   const viewer = useRef<HTMLDialogElement>(null);
   const name = alt || file.name;
+  if (url === "download-only") return null;
+  if (url.startsWith("post:"))
+    return (
+      <NativePreview
+        key={url + "/" + file.hash}
+        id={url.slice(5)}
+        file={file}
+        alt={alt}
+      />
+    );
   if (failed)
     return (
       <span className="media-error">
@@ -52,10 +63,56 @@ export function MediaPlayer({
       </>
     );
   if (file.mime.startsWith("video/"))
-    return <video {...props} playsInline controls preload="metadata" />;
+    return <video {...props} playsInline controls preload="none" />;
   if (file.mime.startsWith("audio/"))
-    return <audio {...props} controls preload="metadata" />;
+    return <audio {...props} controls preload="none" />;
   return null;
+}
+
+// A post reference never becomes a URL. On demand, Rust checks the post,
+// publication state, digest and format and returns the very bytes it verified.
+function NativePreview({
+  id,
+  file,
+  alt,
+}: {
+  id: string;
+  file: Attachment;
+  alt?: string;
+}) {
+  const [requested, request] = useState(false);
+  const [source, setSource] = useState<string>();
+  const [failed, fail] = useState(false);
+  const { hash, name, mime, size } = file;
+  useEffect(() => {
+    if (!requested) return;
+    let disposed = false;
+    let url: string | undefined;
+    void invoke<ArrayBuffer>("preview_media", {
+      id,
+      attachment: { hash, name, mime, size },
+    })
+      .then((bytes) => {
+        if (disposed) return;
+        url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        setSource(url);
+      })
+      .catch(() => {
+        if (!disposed) fail(true);
+      });
+    return () => {
+      disposed = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [requested, id, hash, name, mime, size]);
+  if (!/^(image|video|audio)\//.test(mime)) return null;
+  if (failed) return <span className="media-error">Preview unavailable</span>;
+  if (source) return <MediaPlayer file={file} url={source} alt={alt} />;
+  return (
+    <button type="button" disabled={requested} onClick={() => request(true)}>
+      {requested ? "Checking…" : "Preview " + (alt || name)}
+    </button>
+  );
 }
 
 // The signer appends standalone media links to Markdown. Show those as a gallery,

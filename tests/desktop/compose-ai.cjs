@@ -74,6 +74,7 @@ workspace(async (_, p) => {
       .evaluate((el) => getComputedStyle(el).animationName),
     "vd-glint",
   );
+  await p.emulateMedia({ reducedMotion: "reduce" });
   await p.evaluate(() => window.finishTurn());
   await status.waitFor({ state: "detached" });
   await button("Use in reply").waitFor();
@@ -129,7 +130,23 @@ workspace(async (_, p) => {
   const previewBadge = p.locator(
     ".composer .preview .preview-byline .ai-badge",
   );
-  await previewBadge.hover();
+  // The asynchronous Markdown preview can change the byline's position.
+  await p.locator(".composer .preview .markdown").first().waitFor();
+  await previewBadge.evaluate((el) =>
+    el.scrollIntoView({ block: "center", behavior: "instant" }),
+  );
+  // A pending scroll event dismisses tooltips, even after the badge is visible.
+  await p.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      ),
+  );
+  // Playwright's locator.hover() may scroll the sheet again after entering
+  // the badge. A scroll event dismisses control tips, so move the pointer
+  // directly to the already visible badge instead.
+  const box = await previewBadge.boundingBox();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await p.getByRole("tooltip").filter({ hasText: "claude-test-2" }).waitFor();
   assert.doesNotMatch(
     await p.locator(".composer .preview").innerText(),

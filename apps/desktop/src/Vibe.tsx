@@ -122,7 +122,8 @@ type Turn = Message & {
   ai?: Attribution[];
   elements?: Elements;
 };
-const regular = (messages: Turn[]) => messages.filter((m) => !m.local);
+const regular = (messages: Turn[]) =>
+  messages.filter((m) => !m.local && m.preview === undefined);
 type Session = Omit<Conversation, "messages"> & {
   messages: Turn[];
   report?: Report;
@@ -228,7 +229,6 @@ type Props = {
   visit?: Visit;
   clearSearch?: { id: string };
   appliedDraft?: Proposal;
-  available: Post[];
   reviewing: boolean;
   mobile: boolean;
   writing: Writing;
@@ -249,7 +249,6 @@ export default function Vibe({
   onDockChange,
   visit,
   appliedDraft,
-  available,
   reviewing,
   clearSearch,
   mobile,
@@ -298,10 +297,6 @@ export default function Vibe({
   const allowed = (post: Post) =>
     !post.metadata.source || config?.include_private;
 
-  const excerpt = (p: Post, n: number) => ({
-    author: p.metadata.name.slice(0, 80),
-    text: p.body.slice(0, n),
-  });
   function context(rules = morning): Crumb[] {
     const pick = selected && allowed(selected) ? selected : undefined;
     const sample = posts
@@ -621,23 +616,19 @@ export default function Vibe({
     titleJobs.current.delete(id);
     patch(id, { naming: false });
   }
-  async function title(t: Session, first?: string) {
+  async function title(t: Session) {
     if (!snapshot) return;
     stopTitle(t.id);
     const job = new AbortController();
     titleJobs.current.set(t.id, job);
     patch(t.id, { naming: true });
-    const source =
-      first ??
-      JSON.stringify({
-        conversation: regular(t.messages)
-          .slice(-6)
-          .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) })),
-        context: t.context.map((c) => c.label),
-      });
+    const source = JSON.stringify({
+      conversation: regular(t.messages)
+        .slice(-6)
+        .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) })),
+    });
     try {
-      if (first === undefined)
-        await invoke("vibe_configure", { config: snapshot.config });
+      await invoke("vibe_configure", { config: snapshot.config });
       if (job.signal.aborted) return;
       const answer = await chat(
         snapshot,
@@ -1168,36 +1159,50 @@ export default function Vibe({
     try {
       await invoke("vibe_configure", { config: snapshot.config });
       if (job.signal.aborted) return;
-      if (naming) void title(t, q);
       if (canEdit) activity("Loading feed rules…");
       const base = canEdit ? await invoke<Recipe>("morning_recipe") : undefined;
       if (job.signal.aborted) return;
-      const data = t.context.flatMap((c) => {
-        if (c.kind === "thread")
-          return [
-            JSON.stringify({
-              thread: c.thread?.filter(allowed).map((p) => excerpt(p, 2000)),
-            }),
-          ];
-        const matches = (c.ids ?? []).flatMap((id) => {
-          const post =
-            selected?.id === id
-              ? selected
-              : (available.find((p) => p.id === id) ??
-                posts.find((p) => p.id === id));
-          return post && allowed(post) ? [post] : [];
+      const selections = t.context.map((c) => ({
+        kind: c.kind,
+        ids:
+          c.kind === "thread"
+            ? (c.thread ?? [])
+                .filter(allowed)
+                .slice(-8)
+                .map((p) => p.id)
+            : c.kind === "page"
+              ? (c.ids ?? []).slice(0, 5)
+              : c.kind === "post"
+                ? (c.ids ?? []).slice(0, 1)
+                : [],
+      }));
+      const ids = [...new Set(selections.flatMap((c) => c.ids))];
+      const excerpts = ids.length
+        ? await invoke<Record<string, { author: string; text: string }>>(
+            "vibe_excerpts",
+            { ids },
+          )
+        : {};
+      if (job.signal.aborted) return;
+      const data = selections.flatMap(({ kind, ids }) => {
+        const limit = kind === "thread" ? 2000 : kind === "page" ? 500 : 3500;
+        const matches = ids.flatMap((id) => {
+          const entry = excerpts[id];
+          return entry
+            ? [
+                {
+                  author: entry.author.slice(0, 80),
+                  text: entry.text.slice(0, limit),
+                },
+              ]
+            : [];
         });
-        if (c.kind === "page")
+        if (kind === "thread") return [JSON.stringify({ thread: matches })];
+        if (kind === "page") return [JSON.stringify({ posts: matches })];
+        if (kind === "post")
           return [
-            JSON.stringify({
-              page: c.label,
-              posts: matches.map((p) => excerpt(p, 500)),
-            }),
-          ];
-        if (c.kind === "post")
-          return [
-            matches[0]
-              ? JSON.stringify(excerpt(matches[0], 3500))
+            matches.length
+              ? JSON.stringify(matches[0])
               : "The attached post is unavailable.",
           ];
         return [];
@@ -1215,7 +1220,7 @@ export default function Vibe({
                 : "post") +
             ". Follow the writer’s direction. Return only the draft unless asked to discuss. Do not include unrelated private details or attribution."
           : "",
-        canFind ? searchInstruction(original.search) : "",
+        canFind ? searchInstruction() : "",
         base
           ? feedPrompt({
               ...base,
@@ -1594,7 +1599,10 @@ export default function Vibe({
                 Rename chat
               </button>
               <button
-                disabled={disabled || !t.messages.length || t.busy || t.naming}
+                title="Send up to six recent chat messages to generate a name"
+                disabled={
+                  disabled || !regular(t.messages).length || t.busy || t.naming
+                }
                 onClick={() => {
                   setMenu(false);
                   void title(t);

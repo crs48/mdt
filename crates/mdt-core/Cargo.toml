@@ -16,14 +16,17 @@ toml.workspace = true
 hex.workspace = true
 rand.workspace = true
 sha2.workspace = true
-ed25519-dalek = "2.2"
+ed25519-dalek = "3"
+zeroize = "1"
 serde_jcs = "0.1"
-rusqlite = { version = "0.38", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 fs2 = "0.4"
 tempfile = "3"
 mime_guess = "2"
+imagesize = { version = "0.15", default-features = false, features = ["jpeg", "png", "webp"] }
+infer = { version = "0.22", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-zip = { version = "6", default-features = false, features = ["deflate"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 pulldown-cmark = "0.13"
 url = "2"
 crypto_box = { version = "0.9.1", features = ["seal"] }

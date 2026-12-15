@@ -889,12 +889,16 @@ impl Host {
         let mut source = "local";
         let mut post = Catalog::open(self.store.root())?.document(id, false)?;
         let mut peer_selection = None;
-        if post.as_ref().is_none_or(|post| {
-            post.metadata
-                .attachments
-                .iter()
-                .any(|item| !self.store.blobs().available(item))
-        }) {
+        let mut needs_peer = post.is_none();
+        if let Some(local) = &post {
+            for attachment in &local.metadata.attachments {
+                if !self.store.public_media_available(attachment)? {
+                    needs_peer = true;
+                    break;
+                }
+            }
+        }
+        if needs_peer {
             let node = self.node().await?;
             let tickets: Vec<_> = client
                 .providers(id)
@@ -934,11 +938,11 @@ impl Host {
             "Post is withdrawn; use an explicit local archival read"
         );
         let mut pending = Vec::new();
-        for attachment in &post.metadata.attachments {
-            if !self.store.blobs().available(attachment)
-                && let Err(error) = client.download_media(self.store.blobs(), attachment).await
-            {
-                pending.push(json!({"hash":attachment.hash,"detail":error.to_string()}));
+        if needs_peer {
+            for attachment in &post.metadata.attachments {
+                if let Err(error) = client.download_media(&self.store, attachment).await {
+                    pending.push(json!({"hash":attachment.hash,"detail":error.to_string()}));
+                }
             }
         }
         Ok(

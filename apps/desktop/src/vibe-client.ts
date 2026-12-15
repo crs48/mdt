@@ -143,6 +143,11 @@ export async function chat(
   onElements?: (elements: Elements) => void,
 ) {
   const { config } = snapshot;
+  if (
+    messages.length > 30 ||
+    messages.some((m) => m.local || m.preview !== undefined)
+  )
+    throw Error("Only regular conversation messages can go to a model.");
   messages = messages.map(({ role, content }) => ({ role, content }));
   const requested = {
     provider: config.provider,

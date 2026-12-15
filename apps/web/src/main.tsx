@@ -14,7 +14,8 @@ import "../../desktop/src/theme.css";
 import { Mark } from "../../desktop/src/Mark";
 import "./web.css";
 
-import { PostContent, hasInlineMedia } from "../../desktop/src/PostContent";
+import { Attachments } from "./Attachments";
+import { boundedBody } from "./verified-media";
 import { fileBytes, verify } from "./signature";
 
 function PublicPost({ id }: { id: string }) {
@@ -31,13 +32,21 @@ function PublicPost({ id }: { id: string }) {
   }, [post]);
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(`/v1/posts/${id}`, { signal: controller.signal })
+    void fetch(`/v1/posts/${id}`, {
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+      redirect: "error",
+      credentials: "omit",
+    })
       .then(async (response) => {
         if (!response.ok)
           throw new Error(
             "This post is unavailable here. It may be withdrawn or not cached.",
           );
-        const post = (await response.json()) as Post;
+        const post = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(
+            await boundedBody(response, 300 * 1024),
+          ),
+        ) as Post;
         if (post.id !== id)
           throw new Error("The server returned a different post");
         await verify(post);
@@ -74,39 +83,7 @@ function PublicPost({ id }: { id: string }) {
           public discovery and serving; copies may still be retained.
         </p>
       ) : null}
-      <PostContent
-        key={post.id}
-        body={post.body}
-        attachments={post.metadata.attachments}
-        full
-        media={Object.fromEntries(
-          post.metadata.attachments.map((a) => [a.hash, `/v1/media/${a.hash}`]),
-        )}
-      />
-      {post.metadata.attachments.map((attachment) => (
-        <figure key={attachment.hash}>
-          {!hasInlineMedia(post.body, attachment.hash) &&
-          /^image\/(png|jpeg|gif|webp|avif)$/.test(attachment.mime) ? (
-            <img
-              src={`/v1/media/${attachment.hash}`}
-              alt={attachment.name}
-              loading="lazy"
-            />
-          ) : !hasInlineMedia(post.body, attachment.hash) &&
-            attachment.mime === "video/mp4" ? (
-            <video
-              controls
-              preload="metadata"
-              src={`/v1/media/${attachment.hash}`}
-            />
-          ) : null}
-          <figcaption>
-            <a href={`/v1/media/${attachment.hash}`} download={attachment.name}>
-              {attachment.name} · {(attachment.size / 1024).toFixed(1)} KB
-            </a>
-          </figcaption>
-        </figure>
-      ))}
+      <Attachments key={post.id} post={post} />
       <p className="small">Author signature verified in your browser.</p>
       {post.metadata.revision ? (
         <p className="small">

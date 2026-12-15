@@ -21,7 +21,7 @@ export function scrub(text: string, names: string[]) {
       "[key]",
     )
     .replace(
-      /\b(?:bearer|password|passcode|secret|token|api[ _-]?key|authorization)\s*[:= ]\s*.*$/gim,
+      /\b(?:bearer|password|passcode|(?:client[ _-]?)?secret|(?:(?:access|refresh|id)[ _-]?)?token|api[ _-]?key|(?:proxy-)?authorization|(?:set-)?cookie|session[ _-]?id|recovery[ _-]?(?:phrase|code)|seed[ _-]?phrase)["']?[ \t]*[:= ].*$/gim,
       "[credential]",
     )
     .replace(

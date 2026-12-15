@@ -73,16 +73,13 @@ impl Store {
                         if i == 0 { ai.clone() } else { vec![] },
                         None,
                     )?;
-                    Self::insert(db, &post, true)?;
+                    Self::insert(db, &post)?;
                     inserted = true;
                     db.execute(
                         "INSERT INTO publish_requests VALUES(?,?,?)",
                         params![request, fingerprint, post.id],
                     )?;
-                    db.execute(
-                        "INSERT INTO outbox VALUES(?,'mdt','available',NULL)",
-                        [&post.id],
-                    )?;
+                    self.publish_local(db, &post)?;
                     post
                 };
                 reply = Some(post.id.clone());
@@ -243,11 +240,8 @@ impl Store {
                 }
             }
             for post in &changes {
-                Self::insert(db, post, true)?;
-                db.execute(
-                    "INSERT INTO outbox VALUES(?,'mdt','available',NULL)",
-                    [&post.id],
-                )?;
+                Self::insert(db, post)?;
+                self.publish_local(db, post)?;
             }
             Ok(changes)
         })

@@ -8,6 +8,278 @@ use mdt_tracker::{
     server::{Server, router},
 };
 
+async fn serve(state: &std::sync::Arc<Server>) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let app = router(state.clone(), state.config.data.join("web"));
+    (
+        origin,
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }),
+    )
+}
+
+async fn publish(origin: &str, key: &Identity, post: &Document) -> reqwest::StatusCode {
+    reqwest::Client::new()
+        .post(format!("{origin}/v1/posts"))
+        .json(&PublicPost::create(key, post.clone()).unwrap())
+        .send()
+        .await
+        .unwrap()
+        .status()
+}
+
+async fn race_last_slot(origins: [&str; 2], archive: &Archive) -> (Identity, Document) {
+    let key = Identity::generate();
+    let [a, b] =
+        ["First", "Other"].map(|s| Document::create(&key, "Test", s.into(), None, None).unwrap());
+    let (left, right) = tokio::join!(publish(origins[0], &key, &a), publish(origins[1], &key, &b));
+    let (winner, loser) = match (left.as_u16(), right.as_u16()) {
+        (200, 429) => (a, b),
+        (429, 200) => (b, a),
+        statuses => panic!("Expected one successful admission, got {statuses:?}"),
+    };
+    assert!(archive.receipt(&loser.id).await.is_err());
+    assert_eq!(
+        archive.receipt(&winner.id).await.unwrap().publication.post,
+        winner
+    );
+    assert_eq!(publish(origins[1], &key, &winner).await, 200);
+    (key, loser)
+}
+
+async fn conflicting_manifests(origins: [&str; 2]) -> String {
+    use sha2::{Digest, Sha256};
+    let http = reqwest::Client::new();
+    let video = b"\0\0\0\x18ftypisom\0\0\0\0isommp42\0\0\0\x08free";
+    let text = b"<!doctype html><html><body>Download only</body></html>";
+    let claim = |bytes: &[u8], mime: &str| mdt_core::Attachment {
+        hash: hex::encode(Sha256::digest(bytes)),
+        size: bytes.len() as u64,
+        name: "fixture".into(),
+        mime: mime.into(),
+    };
+    let correct = claim(video, "video/mp4");
+    let wrong_type = claim(video, "image/png");
+    let mut wrong_size = correct.clone();
+    wrong_size.size += 1;
+    let disguised = claim(text, "image/jpeg");
+    let make = |key: &Identity, attachments| {
+        Document::create_with_attachments(key, "Fixture", "Media".into(), None, None, attachments)
+            .unwrap()
+    };
+    let early = Identity::generate();
+    let author = Identity::generate();
+    let early_post = make(&early, vec![wrong_size, disguised.clone()]);
+    let mislabeled = make(&early, vec![wrong_type]);
+    let valid = make(&author, vec![correct.clone()]);
+    let video_url = format!("{}/v1/media/{}", origins[0], correct.hash);
+    let read_url = format!("{}/v1/media/{}", origins[1], correct.hash);
+    let text_url = format!("{}/v1/media/{}", origins[1], disguised.hash);
+    assert_eq!(publish(origins[0], &early, &early_post).await, 200);
+    // A larger size claim alone cannot authorize the actual bytes.
+    assert!(
+        !http
+            .put(&video_url)
+            .body(video.as_slice())
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    assert_eq!(
+        http.put(&text_url)
+            .body(text.as_slice())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let response = http.get(&text_url).send().await.unwrap();
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/octet-stream"
+    );
+    assert_eq!(response.headers()["content-disposition"], "attachment");
+    assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(publish(origins[1], &early, &mislabeled).await, 200);
+    assert_eq!(publish(origins[1], &author, &valid).await, 200);
+    assert_eq!(
+        http.put(&video_url)
+            .body(video.as_slice())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let response = http.get(&read_url).send().await.unwrap();
+    assert_eq!(response.headers()["content-type"], "video/mp4");
+    assert_eq!(response.headers()["content-disposition"], "inline");
+    assert_eq!(response.bytes().await.unwrap().as_ref(), video);
+    // Removing the matching MIME claim must also remove inline permission.
+    let withdraw = |key: &Identity, id: &str| {
+        Document::create_withdrawal(key, "Fixture", id, String::new()).unwrap()
+    };
+    assert_eq!(
+        publish(origins[0], &author, &withdraw(&author, &valid.id)).await,
+        200
+    );
+    let response = http.get(&read_url).send().await.unwrap();
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/octet-stream"
+    );
+    assert_eq!(response.headers()["content-disposition"], "attachment");
+    assert_eq!(
+        publish(origins[1], &early, &withdraw(&early, &mislabeled.id)).await,
+        200
+    );
+    assert_eq!(http.get(&read_url).send().await.unwrap().status(), 404);
+    disguised.hash
+}
+
+#[tokio::test]
+async fn media_reads_require_matching_live_claims_and_verified_archive_bytes() {
+    let root = tempfile::tempdir().unwrap();
+    let state = Server::open(root.path()).unwrap();
+    let (origin, task) = serve(&state).await;
+    let hash = conflicting_manifests([&origin, &origin]).await;
+    let path = root.path().join("archive/media").join(&hash);
+    let len = std::fs::metadata(&path).unwrap().len() as usize;
+    std::fs::write(path, vec![0; len]).unwrap();
+    let response = reqwest::get(format!("{origin}/v1/media/{hash}"))
+        .await
+        .unwrap();
+    assert!(!response.status().is_success());
+    task.abort();
+}
+
+#[tokio::test]
+async fn full_cache_reserves_one_withdrawal_per_author_root_and_replays() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = Archive::local(&root.path().join("archive")).unwrap();
+    let mut config = Config::at(&root.path().join("tracker"));
+    config.limits.documents = 1;
+    let state = Server::configured(config.clone(), None, archive.clone()).unwrap();
+    let (origin, task) = serve(&state).await;
+    let (key, loser) = race_last_slot([&origin, &origin], &archive).await;
+    assert!(
+        !root
+            .path()
+            .join("archive")
+            .join(Archive::document_key(&loser))
+            .exists()
+    );
+    let winner = state
+        .registry
+        .search(Default::default())
+        .unwrap()
+        .posts
+        .pop()
+        .unwrap();
+    let stranger = Identity::generate();
+    let fake = Document::create_withdrawal(&stranger, "Other", &winner.id, String::new()).unwrap();
+    let unknown = Document::create_withdrawal(&key, "Test", &loser.id, String::new()).unwrap();
+    let withdrawal =
+        Document::create_withdrawal(&key, "Test", &winner.id, "Withdraw".into()).unwrap();
+    let extra = Document::create_withdrawal(&key, "Test", &winner.id, "Again".into()).unwrap();
+    assert_eq!(publish(&origin, &stranger, &fake).await, 429);
+    assert_eq!(publish(&origin, &key, &unknown).await, 429);
+    assert_eq!(publish(&origin, &key, &withdrawal).await, 200);
+    assert_eq!(publish(&origin, &key, &withdrawal).await, 200);
+    assert_eq!(publish(&origin, &key, &extra).await, 429);
+    assert!(state.registry.document(&winner.id).is_err());
+    task.abort();
+    config.data = root.path().join("restored");
+    let restored = Server::configured(config, None, archive).unwrap();
+    assert_eq!(restored.replay().await.unwrap(), 2);
+    assert!(restored.registry.document(&winner.id).is_err());
+    assert!(restored.registry.document(&withdrawal.id).is_ok());
+    assert!(restored.registry.cache_document(&loser).is_err());
+}
+
+#[tokio::test]
+async fn archive_failure_leaves_an_invisible_reservation_until_retry_or_replay() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = Archive::local(&root.path().join("archive")).unwrap();
+    let key = Identity::generate();
+    let [post, other] =
+        ["First", "Other"].map(|s| Document::create(&key, "Test", s.into(), None, None).unwrap());
+    let mut config = Config::at(&root.path().join("tracker"));
+    config.limits.documents = 1;
+    let state = Server::configured(config, None, archive.clone()).unwrap();
+    let (origin, task) = serve(&state).await;
+    let blocker = root.path().join("archive/receipts");
+    std::fs::write(&blocker, "unavailable").unwrap();
+    let response = reqwest::Client::new()
+        .post(format!("{origin}/v1/posts"))
+        .json(&PublicPost::create(&key, post.clone()).unwrap())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"error":{"message":"Service Unavailable"}})
+    );
+    assert!(state.registry.document(&post.id).is_err());
+    assert_eq!(publish(&origin, &key, &other).await, 429);
+    assert!(
+        state
+            .startup()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("replay")
+    );
+    std::fs::remove_file(blocker).unwrap();
+    assert_eq!(state.replay().await.unwrap(), 0);
+    state.startup().await.unwrap();
+    assert_eq!(publish(&origin, &key, &other).await, 200);
+    assert!(archive.receipt(&post.id).await.is_err());
+    task.abort();
+}
+
+#[tokio::test]
+async fn byte_limit_precedes_durable_acceptance_and_survives_replay() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = Archive::local(&root.path().join("archive")).unwrap();
+    let key = Identity::generate();
+    let post = Document::create(&key, "Test", "At quota".into(), None, None).unwrap();
+    let large = Document::create(&key, "Test", "Over quota".repeat(100), None, None).unwrap();
+    let withdrawal =
+        Document::create_withdrawal(&key, "Test", &post.id, "Withdraw".into()).unwrap();
+    let mut config = Config::at(&root.path().join("tracker"));
+    config.limits.document_bytes = serde_json::to_vec(&post).unwrap().len() as i64;
+    let state = Server::configured(config.clone(), None, archive.clone()).unwrap();
+    let (origin, task) = serve(&state).await;
+    assert_eq!(publish(&origin, &key, &large).await, 429);
+    assert!(!archive.has_receipts().await.unwrap());
+    assert!(!root.path().join("archive/records").exists());
+    assert_eq!(publish(&origin, &key, &post).await, 200);
+    assert_eq!(publish(&origin, &key, &withdrawal).await, 200);
+    task.abort();
+    config.data = root.path().join("restored");
+    let restored = Server::configured(config.clone(), None, archive.clone()).unwrap();
+    assert_eq!(restored.replay().await.unwrap(), 2);
+    config.limits.document_bytes -= 1;
+    config.data = root.path().join("small");
+    let too_small = Server::configured(config, None, archive).unwrap();
+    assert!(too_small.replay().await.is_err());
+    assert!(
+        too_small
+            .registry
+            .search(Default::default())
+            .unwrap()
+            .posts
+            .is_empty()
+    );
+    assert!(too_small.registry.document_count().unwrap() <= 1);
+    assert!(too_small.startup().await.is_err());
+}
+
 #[tokio::test]
 async fn archive_rebuild_verifies_publication_and_keeps_withdrawals_suppressed() {
     let root = tempfile::tempdir().unwrap();
@@ -141,7 +413,8 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     .expect("Test archive did not become ready within 30 seconds");
     let mut servers = Vec::new();
     for name in ["a", "b"] {
-        let config = Config::at(&root.path().join(name));
+        let mut config = Config::at(&root.path().join(name));
+        config.limits.documents = 7;
         let url = url.clone();
         let archive = archive.clone();
         servers.push(
@@ -255,6 +528,8 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
             .status(),
         200
     );
+    conflicting_manifests([&urls[0], &urls[1]]).await;
+    race_last_slot([&urls[0], &urls[1]], &archive).await;
     let (withdrawal, _) = store.withdraw(&post.id, String::new()).unwrap();
     assert_eq!(
         http.post(format!("{}/v1/posts", urls[1]))
@@ -388,14 +663,15 @@ async fn shared_replicas_use_the_same_archive_index_and_withdrawal_gate() {
     })
     .await
     .unwrap();
-    let config = Config::at(&root.path().join("restored"));
+    let mut config = Config::at(&root.path().join("restored"));
+    config.limits.documents = 7;
     let restored = tokio::task::spawn_blocking(move || {
         Server::configured(config, Some(&url), archive).unwrap()
     })
     .await
     .unwrap();
     assert!(restored.startup().await.is_err());
-    assert!(restored.replay().await.unwrap() >= 3);
+    assert_eq!(restored.replay().await.unwrap(), 10);
     restored.startup().await.unwrap();
     let post_id = post.id;
     let revision_id = revision.id;

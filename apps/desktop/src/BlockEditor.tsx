@@ -41,7 +41,11 @@ function makeSchema(current: () => Pick<Props, "files" | "media">) {
         dom.className = "draft-file";
         const { files, media } = current();
         const file = files.find((f) => f.hash === props.hash);
-        if (file?.mime.startsWith("image/") && media[file.hash]) {
+        if (
+          file?.mime.startsWith("image/") &&
+          media[file.hash] &&
+          media[file.hash] !== "download-only"
+        ) {
           const img = document.createElement("img");
           img.src = media[file.hash];
           img.alt = file.name;
@@ -103,6 +107,38 @@ export function makeEditor(
   });
 }
 export type Editor = ReturnType<typeof makeEditor>;
+// BlockNote escapes Markdown punctuation in custom inline content. Use
+// collision-resistant placeholders only for actual asset nodes, as on import.
+export function exportText(editor: Editor, blocks = editor.document) {
+  const refs: string[] = [];
+  const token = "MDT" + crypto.randomUUID().replaceAll("-", "");
+  function encode(list: typeof blocks): typeof blocks {
+    return list.map((block) => {
+      const copy = { ...block, children: encode(block.children) };
+      if (copy.content)
+        copy.content = copy.content.map((item) => {
+          if (item.type !== "asset") return item;
+          const { name, hash } = item.props;
+          if (!/^[0-9a-f]{64}$/.test(hash))
+            throw Error("Invalid media reference");
+          const label = name
+            .replace(/[\r\n]/g, " ")
+            .replace(/[\\[\]]/g, "\\$&");
+          const key = refs.push("![" + label + "](media/" + hash + ")");
+          return { type: "text" as const, styles: {}, text: token + key + "Z" };
+        });
+      return copy;
+    });
+  }
+  const text = editor.blocksToMarkdownLossy(encode(blocks)).trimEnd();
+  return refs.length
+    ? text.replace(
+        new RegExp(token + "(\\d+)Z", "g"),
+        (_, key) => refs[Number(key) - 1],
+      )
+    : text;
+}
+
 export function importText(editor: Editor, text: string) {
   // Markdown import strips trailing whitespace, including the delimiter after a prefilled tag.
   if (/^#[a-z0-9.-]+\/o\/[a-z0-9-]+ $/.test(text))
@@ -297,7 +333,7 @@ export default function BlockEditor(props: Props & { session?: Session }) {
           onSelectionChange={refreshControls}
           onChange={() => {
             refreshControls();
-            const text = editor.blocksToMarkdownLossy().trimEnd();
+            const text = exportText(editor);
             if (previous.current !== text) {
               previous.current = text;
               latest.current.onChange(text);

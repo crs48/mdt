@@ -42,6 +42,9 @@ impl Backend {
     pub fn document_count(&self) -> Result<i64> {
         delegate!(self, document_count)
     }
+    pub(crate) fn pending_publications(&self) -> Result<bool> {
+        delegate!(self, pending_publications)
+    }
     pub fn announce(&self, p: &crate::protocol::Announcement, now: u64) -> Result<()> {
         delegate!(self, announce, p, now)
     }
@@ -64,11 +67,30 @@ impl Backend {
     pub fn cache_document(&self, post: &mdt_core::Document) -> Result<()> {
         delegate!(self, cache_document, post)
     }
+    pub(crate) fn project_document(
+        &self,
+        post: &mdt_core::Document,
+        restoring: bool,
+        archive: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        delegate!(self, project_document, post, restoring, archive)
+    }
+    pub(crate) fn finish_replay(&self) -> Result<()> {
+        delegate!(self, finish_replay)
+    }
     pub fn document(&self, id: &str) -> Result<mdt_core::Document> {
         delegate!(self, document, id)
     }
     pub fn media(&self, hash: &str) -> Result<mdt_core::Attachment> {
         delegate!(self, media, hash)
+    }
+    pub(crate) fn media_exact(
+        &self,
+        hash: &str,
+        size: u64,
+        mime: &str,
+    ) -> Result<mdt_core::Attachment> {
+        delegate!(self, media_exact, hash, size, mime)
     }
     pub fn search(&self, query: mdt_core::catalog::Query) -> Result<crate::protocol::SearchPage> {
         delegate!(self, search, query)

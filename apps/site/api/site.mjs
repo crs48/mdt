@@ -65,10 +65,12 @@ export default async function site(req, res) {
       );
     if (media.has(route)) {
       const item = media.get(route);
-      const type = route.endsWith(".bin")
-        ? "application/octet-stream"
-        : item.mime;
-      return send(type, await readMedia(p, item));
+      const bytes = await readMedia(p, item);
+      if (mediaPath(item).endsWith(".bin")) {
+        res.setHeader("Content-Disposition", "attachment");
+        return send("application/octet-stream", bytes);
+      }
+      return send(item.mime, bytes);
     }
     if (!paths.has(route)) {
       if (paths.has(route + "/")) {

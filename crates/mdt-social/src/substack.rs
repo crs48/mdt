@@ -454,7 +454,7 @@ impl Export {
         for i in 0..zip.len() {
             let file = zip.by_index(i)?;
             ensure!(
-                file.enclosed_name().is_some() && !file.name().contains('\\'),
+                file.enclosed_name().is_some() && !file.name()?.contains('\\'),
                 "Unsafe archive path"
             );
             ensure!(
@@ -462,7 +462,7 @@ impl Export {
                 "Archive symlinks are unsupported"
             );
             ensure!(
-                names.insert(file.name().to_owned(), i).is_none(),
+                names.insert(file.name()?.into_owned(), i).is_none(),
                 "Duplicate archive path"
             );
         }

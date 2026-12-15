@@ -107,14 +107,6 @@ async fn fixture(
                 std::fs::write(&path, payload)?;
                 let media = stores[0].blobs().import(&path)?;
                 std::fs::remove_file(path)?;
-                for store in stores.iter().skip(1) {
-                    let mut tmp = store.blobs().temporary()?;
-                    std::io::copy(
-                        &mut File::open(stores[0].blobs().path(&media.hash)?)?,
-                        &mut tmp,
-                    )?;
-                    store.blobs().commit(tmp, &media)?;
-                }
                 vec![media]
             } else {
                 Vec::new()
@@ -129,6 +121,12 @@ async fn fixture(
             )?;
             for store in stores.iter().skip(1) {
                 store.receive_public(&post)?;
+                for media in &post.metadata.attachments {
+                    let (mut source, _) = stores[0].open_public_media(&media.hash)?;
+                    let mut tmp = store.blobs().temporary()?;
+                    std::io::copy(&mut source, &mut tmp)?;
+                    store.receive_public_media(tmp, media)?;
+                }
             }
             posts.push(post);
         }

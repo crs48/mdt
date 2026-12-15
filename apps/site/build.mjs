@@ -44,11 +44,6 @@ async function build() {
       "avatar.jpg",
       Buffer.from(profile.settings.avatar.split(",")[1], "base64"),
     );
-  for (const path of routes(profile, posts)) {
-    if (!path || path.endsWith("/"))
-      await put(path + "index.html", render(profile, posts, path, { version }));
-  }
-  await put("feed.xml", feed(profile, posts));
   const copied = new Set();
   let total = 0;
   for (const post of posts) {
@@ -58,10 +53,16 @@ async function build() {
       if (copied.has(name)) continue;
       total += item.size;
       if (total > 512 * 1024 * 1024) throw Error("Site media exceeds 512 MiB");
-      await put(name, await readMedia(profile, item));
-      copied.add(name);
+      const bytes = await readMedia(profile, item);
+      await put(mediaPath(item), bytes);
+      copied.add(mediaPath(item));
     }
   }
+  for (const path of routes(profile, posts)) {
+    if (!path || path.endsWith("/"))
+      await put(path + "index.html", render(profile, posts, path, { version }));
+  }
+  await put("feed.xml", feed(profile, posts));
   console.log("Built", posts.length, "signed posts at", siteURL(profile));
 }
 
