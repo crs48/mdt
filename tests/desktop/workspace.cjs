@@ -59,7 +59,7 @@ async function workspace(scenario, options = {}) {
         "-f",
         "image2pipe",
       ),
-      sample("audio/wav", "sine=duration=1", "-f", "wav"),
+      sample("audio/mpeg", "sine=duration=1", "-f", "mp3"),
       sample(
         "video/webm",
         "testsrc2=size=96x64:duration=1",
@@ -219,11 +219,11 @@ async function workspace(scenario, options = {}) {
       const stats = {};
       const media = {};
       let initialized = false;
-      const files = ["image/png", "audio/wav", "video/webm", "text/plain"].map(
+      const files = ["image/png", "audio/mpeg", "video/webm", "text/plain"].map(
         (mime, i) => ({
           mime,
           hash: String(i).repeat(64),
-          name: ["Image.png", "Tone.wav", "Movie.webm", "Hello.txt"][i],
+          name: ["Image.png", "Tone.mp3", "Movie.webm", "Hello.txt"][i],
           size: 112,
         }),
       );
@@ -706,7 +706,7 @@ async function workspace(scenario, options = {}) {
       0,
     );
     await click('.feed>.post:first-child :text-is("Show more")');
-    for (const name of ["Image.png", "Tone.wav", "Movie.webm"])
+    for (const name of ["Image.png", "Tone.mp3", "Movie.webm"])
       await first(".feed>.post")
         .getByRole("button", { name: "Preview " + name, exact: true })
         .click();
@@ -725,6 +725,9 @@ async function workspace(scenario, options = {}) {
     assert.ok(!(await first(".feed>.post").innerText()).includes("](media/"));
     await shot("postmedia");
     await click(".post [aria-label=Conversation]");
+    await first(".conversation .gallery")
+      .getByRole("button", { name: "Preview Tone.mp3" })
+      .click();
     await first(".conversation .gallery audio").waitFor();
     await p.setViewportSize({ width: 360, height: 730 });
     await p.waitForTimeout(300);
@@ -741,7 +744,7 @@ async function workspace(scenario, options = {}) {
     await click(".add-part");
     await click('[aria-label="Attach to post 2"]');
     await first(".thread-part .gallery").waitFor();
-    await click('.thread-part [aria-label="Remove Tone.wav"]');
+    await click('.thread-part [aria-label="Remove Tone.mp3"]');
     await click(".composer-footer .primary");
     await p.waitForSelector(".conversation .message:nth-child(2) .asset");
     assert.equal(
@@ -800,9 +803,11 @@ async function workspace(scenario, options = {}) {
     await click('.rich-tools :text-is("Image.png")');
     await p.keyboard.type("Closing", { delay: 45 });
     await click(".composer-footer .primary");
+    await top.getByRole("button", { name: "Preview Movie.webm" }).click();
     await top.locator(".markdown video").waitFor();
     assert.equal(await top.locator(".picture").count(), 0);
     await click('.feed>.post:first-child :text-is("Show more")');
+    await top.getByRole("button", { name: "Preview Image.png" }).click();
     await top.locator(".markdown .picture").waitFor();
     assert.match(
       await p.evaluate(() => window.requests.at(-1).body),
