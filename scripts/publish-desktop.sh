@@ -15,7 +15,16 @@ case "${MDT_RELEASE_MODE:?Missing release mode}" in
 esac
 tag="v$MDT_VERSION"
 header="Built from $GITHUB_SHA on main in $MDT_RELEASE_MODE mode."
-mapfile -t files < <(jq -r '.mac,.windows,.linux,.deb' apps/landing/src/data/downloads.json)
+marker="<!-- mdt-run:$GITHUB_RUN_ID -->"
+[[ -s release-notes.md ]] || { echo 'Missing release notes' >&2; exit 1; }
+title="MDT $MDT_VERSION · Desktop preview"
+if grep -Fqx '> [!WARNING]' release-notes.md; then
+  title="$title · Breaking changes"
+fi
+files=()
+while IFS= read -r file; do
+  files+=("$file")
+done < <(jq -r '.mac,.windows,.linux,.deb' apps/landing/src/data/downloads.json)
 cd release-assets
 [[ ${#files[@]} == 4 ]]
 for file in "${files[@]}"; do
@@ -35,9 +44,9 @@ fi
 if gh release view "$tag" --json isDraft,targetCommitish,body > existing.json; then
   # A rerun retains its version even after the signing setting changes.
   # Never publish a signed label over an earlier preview (or vice versa).
-  if ! jq -e --arg sha "$GITHUB_SHA" --arg header "$header" \
-    '.targetCommitish == $sha and (.body | split("\n")[0] | rtrimstr("\r")) == $header' existing.json >/dev/null; then
-    echo 'This tag belongs to another commit or release mode. Start a new release run.' >&2
+  if ! jq -e --arg sha "$GITHUB_SHA" --arg header "$header" --arg marker "$marker" \
+    '.targetCommitish == $sha and (.body | split("\n")[:2] | map(rtrimstr("\r"))) == [$header, $marker]' existing.json >/dev/null; then
+    echo 'Release tag belongs to a different build. Check its commit, run and signing mode.' >&2
     exit 1
   fi
   if jq -e '.isDraft' existing.json >/dev/null; then
@@ -48,8 +57,13 @@ if gh release view "$tag" --json isDraft,targetCommitish,body > existing.json; t
   fi
 else
   gh release create "$tag" --target "$GITHUB_SHA" --latest \
-    --title "MDT $MDT_VERSION · Desktop preview" \
+    --title "$title" \
     --notes "$header
+$marker
+
+$(cat ../release-notes.md)
+
+## Installation
 
 - macOS (Apple silicon and Intel) — unzip MDT.app. $mac_note
 - Windows x64 — run the EXE installer. $windows_note
