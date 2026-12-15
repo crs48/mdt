@@ -54,7 +54,7 @@ pub async fn forget(author: &str) -> Result<()> {
     .await?
 }
 
-pub async fn restore(http: &SafeHttp, author: &str, did: &str) -> Result<Session> {
+async fn account_grant(author: &str, did: &str) -> Result<Grant> {
     let grant = read(author.to_owned())
         .await?
         .context("Sign in to Bluesky to enable posting")?;
@@ -62,6 +62,16 @@ pub async fn restore(http: &SafeHttp, author: &str, did: &str) -> Result<Session
         grant.session.account_did.as_str() == did,
         "Bluesky account changed. Sign in again."
     );
+    Ok(grant)
+}
+
+/// Check the local OAuth grant without refreshing it or disclosing its credentials.
+pub async fn check_account(author: &str, did: &str) -> Result<()> {
+    account_grant(author, did).await.map(drop)
+}
+
+pub async fn restore(http: &SafeHttp, author: &str, did: &str) -> Result<Session> {
+    let grant = account_grant(author, did).await?;
     let client = OAuthClient::new(
         VaultStore::new(author, grant.config.clone()),
         ClientData::new_public(grant.config),

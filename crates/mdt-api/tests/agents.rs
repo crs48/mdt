@@ -132,36 +132,105 @@ async fn local_bridge_rejects_unauthenticated_requests() {
 }
 
 #[tokio::test]
-async fn circle_posts_keep_request_identity_through_renames() {
+async fn disconnected_circle_members_can_read_and_decline_but_cannot_participate() {
     let root = tempfile::tempdir().unwrap();
     let app = host(root.path());
-    let circle = app
-        .call(Request::SaveCircle {
-            id: None,
-            label: "oakland-friends".into(),
-        })
-        .await
+    let own = app.store.save_circle(None, "legacy").unwrap();
+    let body = app
+        .store
+        .owned_audience(&own.id)
+        .unwrap()
+        .attach("Existing post")
         .unwrap();
-    let id = circle["id"].as_str().unwrap().to_string();
-    let req = |target: Option<String>| {
-        let mut request = post("Walk?", "circle-job");
-        if let Request::Post { circle_id, .. } = &mut request {
-            *circle_id = target;
-        }
-        request
-    };
-    let first = app.call(req(Some(id.clone()))).await.unwrap();
-    assert!(first["post"]["body"].as_str().unwrap().contains(&id));
-    app.call(Request::SaveCircle {
-        id: Some(id.clone()),
-        label: "east-bay".into(),
+    let original = app.store.publish(body.clone(), None).unwrap();
+    let other_root = tempfile::tempdir().unwrap();
+    let other = host(other_root.path());
+    let circle = other
+        .store
+        .save_named_circle(None, "engineers", "host.example")
+        .unwrap();
+    let ticket = other
+        .store
+        .circle_invitation(&circle.id, &own.owner, true)
+        .unwrap();
+    let invitation = serde_json::from_str(&ticket).unwrap();
+    app.store
+        .receive_circle_mail(
+            &mdt_core::circle_mail::MailItem {
+                cursor: 1,
+                envelope: invitation,
+            },
+            "test-mail",
+        )
+        .unwrap();
+    let mut explicit = post("New post", "explicit");
+    if let Request::Post { circle_id, .. } = &mut explicit {
+        *circle_id = Some(own.id.clone());
+    }
+    let mut reply = post("Reply", "reply");
+    if let Request::Post { reply_to, .. } = &mut reply {
+        *reply_to = Some(original.id.clone());
+    }
+    for request in [
+        Request::SaveCircle {
+            id: None,
+            label: "no-login".into(),
+        },
+        Request::SaveCircle {
+            id: Some(own.id.clone()),
+            label: "renamed".into(),
+        },
+        Request::VerifyCircleIdentity { publish: false },
+        Request::CopyCircleMembers {
+            id: own.id.clone(),
+            source_owner: circle.owner.clone(),
+            source_id: circle.id.clone(),
+        },
+        Request::CircleInvitation {
+            id: own.id.clone(),
+            recipient: circle.owner.clone(),
+            active: true,
+            name: String::new(),
+        },
+        Request::ChooseCircle {
+            owner: circle.owner.clone(),
+            id: circle.id.clone(),
+            active: true,
+        },
+        Request::AcceptCircle { ticket },
+        Request::Revise {
+            parents: vec![original.id.clone()],
+            body: "Revised circle post".into(),
+            attachments: vec![],
+            keep_media: true,
+            idempotency_key: None,
+        },
+        explicit,
+        reply,
+        post(&body, "inline"),
+    ] {
+        let err = app.call(request).await.unwrap_err();
+        assert!(err.to_string().contains("Connect Bluesky"), "{err:#}");
+    }
+    assert_eq!(app.store.get(&original.id).unwrap().unwrap().body, body);
+    let stored = app.call(Request::Circles).await.unwrap();
+    assert_eq!(stored.as_array().unwrap().len(), 2);
+    assert!(
+        stored
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["pending"] == true && c["id"] == circle.id)
+    );
+    app.call(Request::ChooseCircle {
+        owner: circle.owner,
+        id: circle.id,
+        active: false,
     })
     .await
     .unwrap();
-    let retry = app.call(req(Some(id))).await.unwrap();
-    assert_eq!(retry["post"], first["post"]);
-    assert_eq!(retry["replayed"], true);
-    assert!(app.call(req(None)).await.is_err());
+    assert_eq!(app.store.circles().unwrap().len(), 1);
+    app.call(post("Still public", "public")).await.unwrap();
 }
 
 #[tokio::test]

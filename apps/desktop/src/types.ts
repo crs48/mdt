@@ -40,6 +40,7 @@ export type Circle = {
 export type Snapshot = {
   morning?: import("./Morning").Edition | null;
   circles: Circle[];
+  circle_identity: { handle: string; verified: boolean } | null;
   mobile: boolean;
   name: string;
   author: string;

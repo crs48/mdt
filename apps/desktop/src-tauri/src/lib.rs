@@ -71,6 +71,7 @@ struct Snapshot {
     morning: Option<mdt_core::morning::Details>,
     contacts: Vec<Contact>,
     circles: Vec<mdt_core::circles::Circle>,
+    circle_identity: Option<mdt_api::CircleIdentity>,
     deliveries: Vec<Delivery>,
     media: HashMap<String, String>,
 }
@@ -141,6 +142,14 @@ async fn publish_chain(
     idempotency_key: String,
 ) -> CommandResult<Vec<mdt_core::Document>> {
     let store = state.store.clone();
+    for (index, part) in parts.iter().enumerate() {
+        let reply = if index == 0 { parent.as_deref() } else { None };
+        state
+            .agent
+            .check_circle_post(part, reply)
+            .await
+            .map_err(|error| format!("{error:#}"))?;
+    }
     blocking(move || store.publish_chain(parts, parent, attachments, &idempotency_key)).await
 }
 
@@ -237,6 +246,7 @@ async fn snapshot(
     morning: Option<bool>,
 ) -> CommandResult<Snapshot> {
     let store = state.store.clone();
+    let circle_identity = state.agent.circle_identity().map_err(|e| e.to_string())?;
     blocking(move || {
         let (feed, morning) = if morning.unwrap_or(false) {
             let (page, details) = store.morning_page(cursor)?;
@@ -255,6 +265,7 @@ async fn snapshot(
             draft: store.setting("draft")?.unwrap_or_default(),
             contacts: store.follows()?,
             circles: store.circles()?,
+            circle_identity,
             deliveries: store.deliveries()?,
             feed,
             morning,

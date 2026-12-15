@@ -331,6 +331,29 @@ impl Store {
             id: ids.into_iter().next().unwrap(),
         })
     }
+    pub fn circle_handle(&self, owner: &str, id: &str) -> Result<String> {
+        Ok(self.connection()?.query_row(
+            "SELECT handle FROM circle_info WHERE owner=? AND id=?",
+            params![owner, id],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn joined_circle_host(&self, id: &str) -> Result<(String, String)> {
+        let db = self.connection()?;
+        let mut query = db.prepare(
+            "SELECT c.owner,i.handle FROM circles c
+            JOIN circle_info i ON i.owner=c.owner AND i.id=c.id
+            JOIN circle_people p ON p.owner=c.owner AND p.id=c.id
+            WHERE c.active=1 AND c.id=? AND p.author=? LIMIT 2",
+        )?;
+        let mut rows = query.query(params![id, self.identity().public_key()])?;
+        let row = rows.next()?.context("Join this circle before posting.")?;
+        let host = (row.get(0)?, row.get(1)?);
+        ensure!(rows.next()?.is_none(), "Ambiguous circle ID");
+        Ok(host)
+    }
+
     pub fn copy_circle_members(&self, id: &str, source_owner: &str, source_id: &str) -> Result<()> {
         let owner = self.identity().public_key();
         self.write(|db| {
@@ -446,13 +469,23 @@ impl Store {
         }
         Ok(update)
     }
-    pub fn accept_circle(&self, ticket: &str) -> Result<()> {
+    fn invitation_roster(&self, ticket: &str) -> Result<Roster> {
         ensure!(ticket.len() < 48 * 1024, "Invitation too large");
         let envelope = serde_json::from_str(ticket)?;
         let update = self.decode_circle_mail(&envelope)?;
         let Message::Roster(r) = update.message else {
             anyhow::bail!("Expected a roster invitation")
         };
+        Ok(r)
+    }
+    /// Inspect the signed, decrypted invitation before committing membership.
+    /// A removal must stay applicable even after the recipient disconnects.
+    pub fn invitation_host(&self, ticket: &str) -> Result<Option<(String, String)>> {
+        let roster = self.invitation_roster(ticket)?;
+        Ok(roster.active.then_some((roster.owner, roster.handle)))
+    }
+    pub fn accept_circle(&self, ticket: &str) -> Result<()> {
+        let r = self.invitation_roster(ticket)?;
         self.write(|db| {
             apply_roster(db, &r)?;
             let current: i64 = db.query_row(

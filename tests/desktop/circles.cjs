@@ -62,7 +62,60 @@ workspace(async (_, page) => {
   const tagged = await page.evaluate(() => window.requests.at(-1));
   assert.equal(tagged.body, tag);
   assert.equal(tagged.circleId, null);
-  console.log("Circle selection, cross-post exclusion, reset and tags passed");
+  await page.locator("dialog.sheet").waitFor({ state: "detached" });
+  await page.addInitScript(() => {
+    window.testVerificationPending = true;
+  });
+  await page.reload();
+  await page.locator(".feed>.post").first().waitFor();
+  await page.getByRole("button", { name: /Review circle invitations/ }).click();
+  await page.getByText(/Verifying here can publish/).waitFor();
+  assert.equal(await page.evaluate(() => window.circleVerification), undefined);
+  await page
+    .getByRole("button", { name: "Verify Bluesky for circles" })
+    .click();
+  await page.getByText(/Verified for circles as/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.circleVerification), {
+    method: "verify_circle_identity",
+    publish: true,
+  });
+  await page.addInitScript(() => {
+    window.testDisconnected = true;
+  });
+  await page.reload();
+  await page.locator(".feed>.post").first().waitFor();
+  await page.keyboard.press("c");
+  await page.locator(".composer textarea").first().fill("Draft to a circle");
+  await audience.selectOption(id);
+  await page
+    .getByText(/Connect Bluesky in Profile to post to this circle/)
+    .waitFor();
+  assert.equal(
+    await page.locator(".composer-footer .primary").isEnabled(),
+    false,
+  );
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /Review circle invitations/ }).click();
+  await page
+    .getByRole("button", { name: "Connect Bluesky in Profile" })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Join", exact: true }).isEnabled(),
+    false,
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Decline", exact: true })
+      .isEnabled(),
+    true,
+  );
+  await page
+    .getByRole("button", { name: "Connect Bluesky in Profile" })
+    .click();
+  await page.getByRole("heading", { name: "Connected platforms" }).waitFor();
+  console.log(
+    "Circle selection, cross-post exclusion, verification and disconnected account checks passed",
+  );
 }).catch((error) => {
   console.error(error);
   process.exitCode = 1;
