@@ -17,6 +17,14 @@ cargo fmt --all --check
 pnpm desktop
 ```
 
+To check the standalone website export with a temporary author and a simulated tracker, run the following from the repository root.
+
+```sh
+cargo build --locked -p mdt-cli
+npm ci --ignore-scripts --prefix apps/site
+node scripts/check-website.mjs
+```
+
 Changes to signed data, peer messages, or media handling need adversarial tests
 as well as successful round trips. Keep imports local unless explicitly shared.
 Keep all network and file processing bounded. Do not add executable MDX, raw HTML,

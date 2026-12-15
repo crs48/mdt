@@ -28,6 +28,7 @@ infer = { version = "0.22", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 pulldown-cmark = "0.13"
+url = "2"
 crypto_box = { version = "0.9.1", features = ["seal"] }
 
 [dev-dependencies]

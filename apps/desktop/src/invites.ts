@@ -44,3 +44,17 @@ export function watchInvites(open: (raw: string) => void, fail: () => void) {
     void listener.then((stop) => stop()).catch(() => {});
   };
 }
+
+// A website can propose a follow. The reader confirms it inside MDT.
+export function parseFollow(raw: string) {
+  const match = /^mdt:\/\/follow\/([a-f0-9]{64})\?name=([^&#]+)$/.exec(raw);
+  if (!match || raw.length > 512) return;
+  const name = new URL(raw).searchParams.get("name")?.trim();
+  if (
+    !name ||
+    /\p{C}/u.test(name) ||
+    new TextEncoder().encode(name).length > 80
+  )
+    return;
+  return { author: match[1], name };
+}

@@ -25,6 +25,7 @@ pub mod queue;
 pub mod revisions;
 pub mod settings;
 pub mod store;
+pub mod website;
 pub mod withdrawals;
 pub use media::{Attachment, BlobStore};
 

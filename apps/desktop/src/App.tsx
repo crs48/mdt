@@ -1,3 +1,4 @@
+import { WebsiteSettings } from "./Website";
 import { AiBadge } from "./AiBadge";
 import type { Place, Visit, Preview } from "./vibe-feed";
 import { MorningEditor, explain, type Recipe, type Proposal } from "./Morning";
@@ -102,7 +103,12 @@ import { PostContent, TextBudget } from "./PostContent";
 import { PostActions } from "./PostActions";
 import { QuickActions } from "./QuickActions";
 import { SetupProgress, type OnboardingState } from "./Onboarding";
-import { watchInvites, parseInvite, type Invitation } from "./invites";
+import {
+  watchInvites,
+  parseInvite,
+  parseFollow,
+  type Invitation,
+} from "./invites";
 const Join = lazy(() => import("./Join"));
 const Clips = lazy(() => import("./clips/Clips"));
 const Vibe = lazy(() => import("./Vibe"));
@@ -826,6 +832,8 @@ export function App({
       ]);
     else selections.current.delete(replyTo);
   }
+  const [introduction, setIntroduction] =
+    useState<ReturnType<typeof parseFollow>>();
   const [invitation, setInvitation] = useState<Invitation>();
   const openInvite = useRef<(next: Invitation) => void>(() => {});
   openInvite.current = (next) => {
@@ -846,6 +854,11 @@ export function App({
     const receive = async (raw: string) => {
       const id = ++sequence;
       try {
+        const follow = parseFollow(raw);
+        if (follow) {
+          setIntroduction(follow);
+          return;
+        }
         const invite = parseInvite(raw);
         if (!invite) throw Error();
         // An incoming link must never select an arbitrary network destination.
@@ -1945,6 +1958,38 @@ export function App({
       data-split={split}
       data-live-dock={chatDocked && !split}
     >
+      {introduction && data && (
+        <Sheet title="Follow in MDT" close={() => setIntroduction(undefined)}>
+          <div className="site-follow">
+            <h3>{introduction.name}</h3>
+            <p>
+              This website supplied the name. Check the MDT author key before
+              following.
+            </p>
+            <code>{introduction.author}</code>
+            {data.author === introduction.author ? (
+              <p>This is your profile.</p>
+            ) : data.contacts.some((c) => c.author === introduction.author) ? (
+              <p>Already following.</p>
+            ) : (
+              <Button
+                variant="primary"
+                disabled={busy}
+                onClick={() =>
+                  action(async () => {
+                    await invoke("follow", { ...introduction, enabled: true });
+                    await refresh();
+                    setIntroduction(undefined);
+                    setNotice("Following " + introduction.name);
+                  })
+                }
+              >
+                Follow {introduction.name}
+              </Button>
+            )}
+          </div>
+        </Sheet>
+      )}
       {proposal && (
         <MorningEditor
           proposal={proposal}
@@ -3105,6 +3150,12 @@ export function App({
               Save profile
             </Button>
             <Separator />
+            {desktop && data && (
+              <>
+                <WebsiteSettings data={data} />
+                <Separator />
+              </>
+            )}
             <h3>Your public key</h3>
             <p>
               Each post carries your signature. Anyone can verify it, even

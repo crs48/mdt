@@ -76,6 +76,12 @@ enum Command {
         #[arg(long = "to", value_enum)]
         destinations: Vec<Provider>,
     },
+    /// Export a standalone personal website project, using saved settings or a JSON file.
+    Site {
+        directory: PathBuf,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
     /// Locate a retained signed post by content ID.
     Path { id: String },
     /// Publish an immutable MDT revision. Other platforms are not edited.
@@ -923,6 +929,14 @@ async fn run(cli: Cli) -> Result<()> {
                 SubstackCommand::Disconnect => Request::SubstackDisconnect,
             };
             return request(&root, input, true, false).await;
+        }
+        Command::Site { directory, config } => {
+            let store = Store::open(&root)?;
+            let settings = match config {
+                Some(path) => serde_json::from_str(&read_input(&path, 1024 * 1024)?)?,
+                None => store.site_settings()?,
+            };
+            return data(mdt_api::website::export(&store, &settings, &directory)?);
         }
         Command::Ticket => return request(&root, Request::Ticket, false, true).await,
         Command::Sync {

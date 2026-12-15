@@ -27,6 +27,7 @@ mod circle_identity;
 pub use circle_identity::CircleIdentity;
 mod files;
 pub mod onboarding;
+pub mod website;
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
