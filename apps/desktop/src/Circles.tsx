@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button, Field, FieldLabel, Input, Textarea } from "./components/ui";
-import type { Circle } from "./types";
+import type { Circle, Snapshot } from "./types";
 
 const request = <T,>(value: object) =>
   invoke<T>("network_request", { request: value });
@@ -11,10 +11,14 @@ export const circleAddress = (c: Circle) =>
 
 export function Circles({
   circles,
+  identity,
+  onConnect,
   author,
   refresh,
 }: {
   circles: Circle[];
+  identity: Snapshot["circle_identity"];
+  onConnect: () => void;
   author: string;
   refresh: () => Promise<void>;
 }) {
@@ -32,6 +36,8 @@ export function Circles({
     [capsule, setCapsule] = useState(""),
     [verified, verify] = useState(false);
   const group = circles.find((c) => c.owner + c.id === id);
+  const canManage =
+    !!identity && group?.admin && group.handle === identity.handle;
   const copyFrom = circles.find(
     (c) => c.owner + c.id === source && !c.pending && c !== group,
   );
@@ -86,6 +92,44 @@ export function Circles({
       </summary>
       <div className="settings-stack">
         <fieldset disabled={busy}>
+          {!identity ? (
+            <div>
+              <p>Connect Bluesky to create, join, or post to circles.</p>
+              <Button variant="primary" onClick={onConnect}>
+                Connect Bluesky in Profile
+              </Button>
+            </div>
+          ) : identity.verified ? (
+            <p>
+              Verified for circles as <strong>@{identity.handle}</strong>
+            </p>
+          ) : (
+            <div>
+              <p>
+                Signed in as <strong>@{identity.handle}</strong>. MDT checks
+                your existing proof when you use a circle.
+              </p>
+              <p className="small muted">
+                Verifying here can publish or renew a public link between your
+                Bluesky account and MDT key. Circle names and members stay
+                private.
+              </p>
+              <Button
+                onClick={() =>
+                  act(
+                    () =>
+                      change({
+                        method: "verify_circle_identity",
+                        publish: true,
+                      }),
+                    "Your Bluesky account and MDT key match.",
+                  )
+                }
+              >
+                Verify Bluesky for circles
+              </Button>
+            </div>
+          )}
           <p>
             Members see the group name and roster. Anyone can read the public
             post and its group ID.
@@ -132,8 +176,8 @@ export function Circles({
                 <details>
                   <summary>Review invited people</summary>
                   <p>
-                    Check the creator’s key with the person who invited you. The
-                    creator supplies the group address and member names.
+                    MDT checks the host’s Bluesky handle and signing key when
+                    you join. The host supplies the member names.
                   </p>
                   <code>{c.owner}</code>
                   <ul>
@@ -147,6 +191,7 @@ export function Circles({
                 {[true, false].map((active) => (
                   <Button
                     key={String(active)}
+                    disabled={active && !identity}
                     onClick={() =>
                       act(
                         () =>
@@ -189,7 +234,7 @@ export function Circles({
                 ))}
             </select>
           </Field>
-          {(!group || group.admin) && (
+          {identity && (!group || group.admin) && (
             <>
               <Field>
                 <FieldLabel>Group name</FieldLabel>
@@ -200,6 +245,12 @@ export function Circles({
                 />
               </Field>
               <small>Use lowercase letters, numbers and single hyphens.</small>
+              {group && !canManage && (
+                <p>
+                  Save this circle as @{identity.handle} to update its address
+                  for members.
+                </p>
+              )}
               <Button
                 disabled={
                   slug.length > 63 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)
@@ -216,7 +267,11 @@ export function Circles({
                   }, "Circle saved.")
                 }
               >
-                {group ? "Rename circle" : "Create circle"}
+                {group
+                  ? canManage
+                    ? "Rename circle"
+                    : "Save verified address"
+                  : "Create circle"}
               </Button>
             </>
           )}
@@ -231,7 +286,7 @@ export function Circles({
                       {m.name ? m.name + " · " : ""}
                       {short(m.author)}
                     </span>{" "}
-                    {group.admin && m.author !== group.owner && (
+                    {canManage && m.author !== group.owner && (
                       <Button onClick={() => member(m.author, false)}>
                         Remove
                       </Button>
@@ -239,7 +294,7 @@ export function Circles({
                   </li>
                 ))}
               </ul>
-              {group.admin ? (
+              {canManage && (
                 <>
                   <Field>
                     <FieldLabel>Member’s MDT author key</FieldLabel>
@@ -299,24 +354,23 @@ export function Circles({
                     </details>
                   )}
                 </>
-              ) : (
-                group.owner !== author && (
-                  <Button
-                    onClick={() =>
-                      act(async () => {
-                        await change({
-                          method: "unsubscribe_circle",
-                          id: group.id,
-                          owner: group.owner,
-                        });
-                        select("");
-                        setSlug("");
-                      }, "Unsubscribed.")
-                    }
-                  >
-                    Unsubscribe
-                  </Button>
-                )
+              )}
+              {!group.admin && group.owner !== author && (
+                <Button
+                  onClick={() =>
+                    act(async () => {
+                      await change({
+                        method: "unsubscribe_circle",
+                        id: group.id,
+                        owner: group.owner,
+                      });
+                      select("");
+                      setSlug("");
+                    }, "Unsubscribed.")
+                  }
+                >
+                  Unsubscribe
+                </Button>
               )}
             </>
           )}

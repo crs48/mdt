@@ -89,14 +89,20 @@ pub async fn verify_pds(http: &SafeHttp, did: &str, author: &str) -> Result<(Pro
 impl Social {
     /// This is an account metadata record, never a feed post or notification.
     pub async fn publish_identity_proof(&self) -> Result<Proof> {
+        self.publish_identity_proof_for(None).await
+    }
+
+    /// If a user approved a specific account, check it under the provider job
+    /// guard so a concurrent sign-in cannot direct the write to another DID.
+    pub async fn publish_identity_proof_for(&self, expected_did: Option<&str>) -> Result<Proof> {
         let _guard = self.start()?;
         let account = self
-            .snapshot()?
-            .settings
-            .accounts
-            .get("bluesky")
-            .cloned()
-            .context("Connect Bluesky to enable verified discovery")?;
+            .bluesky_account()?
+            .context("Connect Bluesky in Profile to verify your identity.")?;
+        ensure!(
+            expected_did.is_none_or(|did| did == account.id),
+            "Your Bluesky account changed. Try again."
+        );
         let author = self.store.identity().public_key();
         if let Ok((proof, _)) = verify_pds(&self.http, &account.id, &author).await
             && proof.claim.expires_at > now() + 7 * 86400
