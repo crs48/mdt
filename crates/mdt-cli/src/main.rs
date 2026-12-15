@@ -1,11 +1,8 @@
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 use mdt_api::{Host, Request};
-use mdt_core::{
-    Store,
-    catalog::{Catalog, Query},
-};
-use mdt_social::Social;
+use mdt_core::catalog::{Catalog, Query};
+use mdt_social::{Social, credentials::open_profile};
 use serde_json::{Value, json};
 use std::{
     io::Read,
@@ -410,7 +407,7 @@ impl Provider {
     }
 }
 fn host(root: &Path, local_only: bool) -> Result<Arc<Host>> {
-    let store = Arc::new(Store::open(root)?);
+    let store = Arc::new(open_profile(root)?);
     let social = Arc::new(Social::open(
         store.clone(),
         Arc::new(|progress| {
@@ -501,7 +498,7 @@ async fn run(cli: Cli) -> Result<()> {
             command: Some(LibraryCommand::Init { path, name }),
         } => {
             let root = absolute(path.clone())?;
-            let store = Store::open(&root)?;
+            let store = open_profile(&root)?;
             if let Some(name) = name {
                 store.set_setting("name", name)?;
             }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the actual MDT binary without public network access or user data."""
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -9,8 +10,11 @@ import sys
 
 binary = str(Path(sys.argv[1] if len(sys.argv) > 1 else 'target/debug/mdt').resolve())
 
+def environment(profile):
+    return {**os.environ, 'MDT_EPHEMERAL_PROFILE': str(profile)}
+
 def call(profile, *args, stdin=None, expected=0):
-    result = subprocess.run([binary, '--profile', str(profile), *args], input=stdin, text=True, capture_output=True)
+    result = subprocess.run([binary, '--profile', str(profile), *args], env=environment(profile), input=stdin, text=True, capture_output=True)
     assert result.returncode == expected, (args, result.returncode, result.stdout, result.stderr)
     value = json.loads(result.stdout)
     assert value['schema_version'] == 1
@@ -22,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
     call(root, 'init', '--name', 'CLI integration fixture')
     schema = call(root, 'schema')['data']['request']
     assert schema['oneOf']
-    daemon = subprocess.Popen([binary, '--profile', str(root), 'serve', '--local-only'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    daemon = subprocess.Popen([binary, '--profile', str(root), 'serve', '--local-only'], env=environment(root), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         ready = json.loads(daemon.stdout.readline())
         assert ready['ok'] and ready['data']['ticket'].startswith('mdt1:')
@@ -58,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix='mdt-agent-check-') as directory:
             {'jsonrpc':'2.0','method':'notifications/initialized'},
             {'jsonrpc':'2.0','id':2,'method':'tools/call','params':{'name':'library_stats','arguments':{}}},
         ]) + '\n'
-        result = subprocess.run([binary,'--profile',str(root),'mcp'],input=mcp_input,text=True,capture_output=True,check=True)
+        result = subprocess.run([binary,'--profile',str(root),'mcp'],env=environment(root),input=mcp_input,text=True,capture_output=True,check=True)
         messages = [json.loads(line) for line in result.stdout.splitlines()]
         assert len(messages) == 2 and messages[0]['result']['protocolVersion'] == '2025-11-25'
         assert messages[1]['result']['structuredContent']['result']['posts'] == 2
