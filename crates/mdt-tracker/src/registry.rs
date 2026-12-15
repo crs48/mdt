@@ -54,7 +54,25 @@ impl Registry {
             CREATE TABLE IF NOT EXISTS media(hash TEXT PRIMARY KEY,manifest TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS documents_author_created ON documents(author,created DESC,id DESC);
             CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED,body,tokenize='unicode61');")?;
+        // Core indexes typed documents through "posts". Shadow the deployed
+        // view on this connection only, so an archived root stays unavailable
+        // to a hybrid revision, even when rebuilding from unordered receipts.
+        db.execute_batch(
+            "CREATE TEMP VIEW posts AS SELECT id,data FROM main.documents
+            WHERE json_extract(data,'$.metadata.format') IN ('mdt.post.v4','mdt.withdrawal.v3');",
+        )?;
         mdt_core::revisions::initialize(&db)?;
+        // Classic withdrawal state is authoritative for old links and media.
+        // The hybrid archive cannot rebuild a missing classic projection.
+        let incomplete: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM documents WHERE id NOT IN (SELECT id FROM revision_nodes))",
+            [],
+            |row| row.get(0),
+        )?;
+        ensure!(
+            !incomplete,
+            "Incomplete classic revision index. Restore the original tracker database."
+        );
         db.execute_batch("DELETE FROM search WHERE id IN (SELECT post_id FROM withdrawn_posts) OR id IN (SELECT id FROM revision_nodes WHERE status='withdrawal');
             INSERT INTO search(id,body) SELECT d.id,json_extract(d.data,'$.body') FROM documents d JOIN revision_nodes n ON n.id=d.id
                 WHERE n.status<>'withdrawal' AND d.id NOT IN (SELECT id FROM search) AND NOT EXISTS(SELECT 1 FROM withdrawn_posts w WHERE w.post_id=d.id);")?;
@@ -162,9 +180,11 @@ impl Registry {
         Ok(())
     }
     pub fn document_count(&self) -> Result<i64> {
+        // Startup checks the hybrid projection against its own archive.
+        // Admission quotas still account for both generations of documents.
         Ok(self
             .db()?
-            .query_row("SELECT documents FROM registry_usage", [], |r| r.get(0))?)
+            .query_row("SELECT count(*) FROM posts", [], |r| r.get(0))?)
     }
     fn db(&self) -> Result<MutexGuard<'_, Connection>> {
         self.connection

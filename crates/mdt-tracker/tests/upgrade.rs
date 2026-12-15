@@ -3,9 +3,11 @@
 use anyhow::Result;
 use axum::{body::Body, http::Request};
 use http_body_util::BodyExt;
+use mdt_core::{Document, Identity, proof};
 use mdt_tracker::{
     archive::Archive,
     config::Config,
+    protocol::PublicPost,
     registry::Registry,
     server::{Server, router},
 };
@@ -86,5 +88,105 @@ async fn deployed_links_stay_read_only_and_outside_hybrid_history() -> Result<()
     let fresh: Config = toml::from_str(include_str!("../../../deploy/railway/community.toml"))?;
     fresh.validate()?;
     assert!(!fresh.preserve_classic && fresh.content && !fresh.media);
+    Ok(())
+}
+
+#[tokio::test]
+async fn hybrid_replay_cannot_promote_classic_ancestry_or_bypass_a_withdrawal() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let config = Config {
+        preserve_classic: true,
+        ..Config::at(root.path())
+    };
+    let db = root.path().join("tracker.sqlite");
+    drop(Registry::open(&db)?);
+    let author = "cc".repeat(32);
+    let classic = "aa".repeat(32);
+    let withdrawal = "bb".repeat(32);
+    let seed = Connection::open(&db)?;
+    for (id, format, status) in [
+        (&classic, "mdt.post.v2", "verified"),
+        (&withdrawal, "mdt.withdrawal.v1", "withdrawal"),
+    ] {
+        let mut metadata = json!({
+            "format": format, "author": author, "name": "Classic", "created_at": 1,
+            "nonce": "11".repeat(16), "reply_to": null, "source": null, "attachments": []
+        });
+        if id == &withdrawal {
+            metadata["withdrawal"] = json!({"root": classic, "scope": "post"});
+        }
+        let raw = json!({"id":id,"metadata":metadata,"body":"Classic","signature":"00".repeat(64)})
+            .to_string();
+        seed.execute(
+            "INSERT INTO documents VALUES(?, ?, 1, ?, ?)",
+            params![id, author, raw, raw.len() as i64],
+        )?;
+        seed.execute(
+            "INSERT INTO revision_nodes VALUES(?, ?, ?, ?, '')",
+            params![id, classic, author, status],
+        )?;
+    }
+    let open = || {
+        Server::configured(
+            config.clone(),
+            None,
+            Archive::local(&config.archive_path())?,
+        )
+    };
+    let server = open()?;
+
+    // A validly signed v4 document can name any ID. An old root is outside
+    // the typed history, just like any other unavailable parent.
+    let key = Identity::generate();
+    let original = Document::create(&key, "Test", "Original".into(), None, None)?;
+    let revision = Document::create_revision(
+        &key,
+        "Test",
+        "Changed".into(),
+        &original,
+        vec![original.id.clone()],
+        vec![],
+    )?;
+    let file = revision
+        .canonical_markdown()?
+        .replace(&original.id, &classic);
+    let id = hex::encode(Sha256::digest(file.as_bytes()));
+    let revision = Document::from_parts(&file, proof::sign(&key, &[id])?.remove(0))?;
+    server
+        .archive
+        .accept(PublicPost::create(&key, revision.clone())?)
+        .await?;
+    assert!(
+        server
+            .startup()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("replay")
+    );
+    assert_eq!(server.replay().await?, 1);
+    server.startup().await?;
+    assert_eq!(server.registry.document(&revision.id)?, revision);
+    assert!(server.registry.search(Default::default())?.posts.is_empty());
+    let status: String = seed.query_row(
+        "SELECT status FROM revision_nodes WHERE id=?",
+        [&revision.id],
+        |row| row.get(0),
+    )?;
+    assert_eq!(status, "pending");
+
+    let response = router(server, root.path().join("web"))
+        .oneshot(Request::get(format!("/v1/posts/{classic}")).body(Body::empty())?)
+        .await?;
+    assert!(response.status().is_client_error());
+    seed.execute("DELETE FROM revision_nodes WHERE id=?", [&withdrawal])?;
+    let error = open()
+        .err()
+        .expect("An incomplete classic index must fail closed");
+    assert!(
+        error
+            .to_string()
+            .contains("Incomplete classic revision index")
+    );
     Ok(())
 }
