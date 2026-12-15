@@ -1,0 +1,111 @@
+<dialog id="tour" aria-label="MDT screenshot tour">
+  <div class="bar">
+    <span aria-live="polite" class="count"></span>
+    <button type="button" id="zoom" aria-pressed="false">Actual size</button>
+    <button type="button" id="close-tour" aria-label="Close tour" autofocus>
+      <svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.6" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg>
+    </button>
+  </div>
+  <div class="viewport" tabindex="0" aria-label="Screenshot">
+    <img alt="" />
+  </div>
+  <div class="controls">
+    <button type="button" aria-label="Previous screenshot" data-step="-1">
+      <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+    </button>
+    <p aria-live="polite"></p>
+    <button type="button" aria-label="Next screenshot" data-step="1">
+      <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+    </button>
+  </div>
+</dialog>
+<script>
+  const tour = document.querySelector<HTMLDialogElement>('#tour')!;
+  const slides = Array.from(document.querySelectorAll<HTMLAnchorElement>('[data-shot]'));
+  const view = tour.querySelector<HTMLElement>('.viewport')!;
+  const image = view.querySelector('img')!;
+  const zoom = tour.querySelector<HTMLButtonElement>('#zoom')!;
+  let current = 0;
+
+  function setZoom(active: boolean) {
+    view.classList.toggle('actual', active);
+    zoom.setAttribute('aria-pressed', String(active));
+    zoom.textContent = active ? 'Fit to window' : 'Actual size';
+    view.scrollTo(0,0);
+  }
+  function show(index: number) {
+    current = (index + slides.length) % slides.length;
+    const slide = slides[current];
+    const source = slide.querySelector('img')!;
+    const compact = slide.querySelector('source');
+    image.src = compact && matchMedia(compact.media).matches ? compact.srcset : source.src;
+    image.alt = source.alt;
+    tour.querySelector('p')!.textContent = slide.dataset.shot!;
+    tour.querySelector('.count')!.textContent = `MDT  /  ${current + 1} of ${slides.length}`;
+    setZoom(false);
+  }
+
+  function open(event: MouseEvent, index: number) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    show(index);
+    tour.showModal();
+  }
+  document.querySelectorAll<HTMLAnchorElement>('#start-tour,#expand').forEach(link => link.addEventListener('click', event => open(event, 0)));
+  slides.forEach((slide,index) => slide.addEventListener('click', event => open(event,index)));
+  tour.querySelectorAll<HTMLButtonElement>('[data-step]').forEach(button => {
+    button.addEventListener('click', () => show(current + Number(button.dataset.step)));
+  });
+  function toggleZoom() { setZoom(!view.classList.contains('actual')); }
+  zoom.addEventListener('click', toggleZoom);
+  image.addEventListener('click', toggleZoom);
+  tour.querySelector('#close-tour')!.addEventListener('click', () => tour.close());
+  tour.addEventListener('click', event => { if (event.target === view) tour.close(); });
+  let startX = 0;
+  let startY = 0;
+  view.addEventListener('touchstart', event => {
+    startX = event.touches[0].clientX;
+    startY = event.touches[0].clientY;
+  }, { passive:true });
+  view.addEventListener('touchend', event => {
+    if (event.touches.length || view.classList.contains('actual')) return;
+    const dx = event.changedTouches[0].clientX - startX;
+    const dy = event.changedTouches[0].clientY - startY;
+    if (Math.abs(dx) > Math.max(55, Math.abs(dy) * 1.5)) show(current - Math.sign(dx));
+  }, { passive:true });
+  tour.addEventListener('keydown', event => {
+    if (view.classList.contains('actual')) return;
+    if (event.key === 'ArrowRight') show(current + 1);
+    if (event.key === 'ArrowLeft') show(current - 1);
+  });
+</script>
+<style>
+  :global(body:has(#tour[open])) { overflow:hidden; }
+  dialog {
+    margin:auto;
+    width:100vw;
+    height:100dvh;
+    max-width:none;
+    max-height:none;
+    background:#08090cec;
+    color:var(--foreground);
+    backdrop-filter:blur(24px);
+    padding:0 clamp(10px,3vw,44px);
+    grid-template-rows:auto minmax(0,1fr) auto;
+  }
+  dialog[open] { display:grid; }
+  dialog::backdrop { background:#05060a9c; }
+  .bar,.controls { display:flex; gap:14px; align-items:center; padding:10px 4px; font-size:13px; }
+  .count { margin-right:auto; color:#d4d5de; white-space:pre; }
+  button { display:grid; place-items:center; min-width:42px; min-height:42px; border:1px solid var(--border); background:#ffffff0a; border-radius:50%; transition:background .16s; }
+  button:hover { background:#ffffff1f; }
+  #zoom { padding:0 14px; border-radius:24px; }
+  .viewport { min-height:0; min-width:0; display:flex; overflow:auto; }
+  .viewport img { display:block; width:auto; height:auto; max-height:100%; max-width:100%; margin:auto; cursor:zoom-in; border-radius:10px; }
+  .viewport.actual img { max-height:none; max-width:none; flex-shrink:0; cursor:zoom-out; }
+  .controls { justify-content:space-between; width:min(100%,850px); margin:auto; text-align:center; padding-block:22px; font-size:15px; text-wrap:balance; }
+  @media (max-width:640px) {
+    .controls { font-size:14px; gap:8px; padding-block:16px; }
+    .bar { gap:8px; }
+  }
+</style>

@@ -1,0 +1,88 @@
+---
+const examples = [
+  {
+    label: 'Catch up',
+    context: 'Thread · First Light',
+    prompt: 'Who offered a ride from Portland?',
+    answer: 'Rae has three spare seats. Noa is taking the train to Portland and asked for one of them.',
+    note: 'Vibe uses the thread you attach.',
+  },
+  {
+    label: 'Draft a reply',
+    context: 'Reply to Noa',
+    prompt: 'Tell Noa I can meet the train. Ask what time.',
+    answer: 'I’ll meet you at the station, Noa. What time does your train get in?',
+    note: 'You can edit the draft before publishing. It carries an AI badge.',
+  },
+  {
+    label: 'Tune the feed',
+    context: 'Morning rules',
+    prompt: 'I keep missing replies. Can you put them higher in my Morning feed?',
+    answer: 'I’d give replies a five-point boost. You’ll see more of the conversation as it unfolds.',
+    note: 'Compare the two feeds before saving the change.',
+  },
+];
+---
+<div class="vibe-demo">
+  <div class="vibe-header">
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M10 5c1 7 1 7 8 8-7 1-7 1-8 8-1-7-1-7-8-8 7-1 7-1 8-8Z"/>
+      <path d="M18 2v6m-3-3h6"/>
+    </svg>
+    <strong>Vibe</strong><span>Example chat</span>
+  </div>
+  <fieldset>
+    <legend class="sr-only">Choose an example Vibe conversation</legend>
+    <div class="choices">
+      {examples.map(({label}, i) =>
+        <label>
+          <input class="sr-only" type="radio" name="vibe-example" checked={i === 0} aria-controls={`vibe-answer-${i}`} />
+          <span>{label}</span>
+        </label>
+      )}
+    </div>
+    <div class="answers" aria-live="polite">
+      {examples.map(({context, prompt, answer, note}, i) =>
+        <div class="answer" id={`vibe-answer-${i}`}>
+          <p class="context">{context}</p>
+          <p class="prompt"><span class="sr-only">You asked </span>{prompt}</p>
+          <p><span class="sr-only">Vibe answered </span>{answer}</p>
+          <p class="note">{note}</p>
+        </div>
+      )}
+    </div>
+  </fieldset>
+</div>
+<style>
+  .vibe-demo {
+    padding:clamp(16px,2.2vw,28px);
+    background:radial-gradient(ellipse at top left,#2b2a43,transparent 66%),#191a21;
+    border:1px solid #39394b;
+    border-radius:18px;
+    box-shadow:0 18px 60px #0002;
+  }
+  .vibe-header,.choices { display:flex; align-items:center; }
+  .vibe-header { gap:10px; margin-bottom:22px; }
+  svg { padding:4px; background:linear-gradient(145deg,#aaa5ff,#544ab9); border-radius:50%; }
+  strong { font-weight:550; }
+  .vibe-header span { margin-left:auto; color:var(--muted-foreground); font-size:13px; }
+  fieldset { min-width:0; }
+  .choices { gap:3px; flex-wrap:wrap; }
+  label { display:flex; cursor:pointer; }
+  label span { padding:9px 12px; font-size:13px; font-weight:500; color:#c0c1cf; border-radius:7px; }
+  label:hover span { color:white; }
+  input:focus-visible + span { outline:2px solid var(--accent); outline-offset:2px; }
+  input:checked + span { color:#dedfff; background:#40405e; }
+  .answers { display:grid; margin-top:18px; font-size:15px; color:#e0e1ed; line-height:1.55; }
+  .answer { visibility:hidden; grid-area:1/1; display:flex; flex-direction:column; align-items:flex-start; gap:18px; }
+  fieldset:has(label:nth-child(1) input:checked) .answer:nth-child(1),
+  fieldset:has(label:nth-child(2) input:checked) .answer:nth-child(2),
+  fieldset:has(label:nth-child(3) input:checked) .answer:nth-child(3) { visibility:visible; }
+  .context { border:1px solid #ffffff26; padding:3px 9px; border-radius:6px; color:#c6c6d6; font-size:12px; }
+  .prompt { max-width:90%; align-self:flex-end; padding:10px 14px; background:#39394b; color:white; border-radius:14px 14px 3px 14px; }
+  .note { margin-top:auto; padding-top:14px; border-top:1px solid #ffffff1c; width:100%; font-size:13px; color:var(--muted-foreground); }
+  @media(max-width:520px) {
+    label span { padding:10px 7px; font-size:12px; }
+    .answers { font-size:14px; }
+  }
+</style>

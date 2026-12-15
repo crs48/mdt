@@ -1,3 +1,4 @@
+mod community;
 pub mod device;
 mod fetch;
 pub mod seeding;
@@ -88,6 +89,7 @@ pub fn decode_ticket(ticket: &str) -> Result<PeerInfo> {
 #[serde(deny_unknown_fields)]
 #[serde(tag = "request", rename_all = "snake_case")]
 enum Request {
+    Community { root: String, digest: String },
     Pull { after: u64 },
     PullAuthor { author: String, after: u64 },
     Get { id: String },
@@ -297,6 +299,11 @@ impl Node {
                                     policy.request()?;
                                     let store = store.clone();
                                     match request {
+                                        Request::Community {root,digest} => {
+                                            let reply=tokio::task::spawn_blocking(move || community::reply(&store,&root,&digest)).await??;
+                                            policy.reserve(reply.len().max(1) as u64, &mut session_bytes)?;
+                                            timeout(TIMEOUT, send.write_all(&reply)).await??;
+                                        }
                                         Request::Pull {after} => {
                                             let page = tokio::task::spawn_blocking(move || store.public_page(after)).await??;
                                             let payload = !page.posts.is_empty();
@@ -514,6 +521,20 @@ impl Node {
                     result.media_pending -= 1;
                 }
             }
+        }
+        // Optional final stream. An older server can close it without losing posts.
+        if let Ok(done) = &result {
+            let delivered = done.received > 0 || done.media_received > 0;
+            let _ = timeout(
+                Duration::from_secs(4),
+                community::pull(
+                    self.store.clone(),
+                    &connection,
+                    &done.peer.author,
+                    delivered,
+                ),
+            )
+            .await;
         }
         connection.close(0u32.into(), b"sync complete");
         result

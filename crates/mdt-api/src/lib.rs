@@ -26,6 +26,7 @@ use tokio::{
 mod circle_identity;
 pub use circle_identity::CircleIdentity;
 mod files;
+pub mod invite_requests;
 pub mod onboarding;
 pub mod website;
 
@@ -33,6 +34,34 @@ pub mod website;
 #[serde(tag = "method", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     Status,
+    BlueskyInvite {
+        handle: String,
+        did: Option<String>,
+    },
+    BlueskyInviteCompose {
+        id: String,
+    },
+    BlueskyInviteCheck {
+        id: String,
+    },
+    BlueskyInviteAccept {
+        link: String,
+        id: Option<String>,
+        #[serde(default)]
+        poll: bool,
+    },
+    InviteRequest {
+        operation: invite_requests::Action,
+    },
+    CommunityStatus,
+    CommunityFound,
+    CommunityInvite {
+        recipient: String,
+    },
+    CommunityAccept {
+        invitation: String,
+        root: String,
+    },
     OnboardingStatus,
     OnboardingComplete {
         provider: Option<onboarding::Provider>,
@@ -392,7 +421,51 @@ impl Host {
         Ok(started)
     }
     pub async fn call(&self, request: Request) -> Result<Value> {
+        // Keep the largest request future off callers' stacks, including workflows
+        // that perform several sequential operations on the same runtime thread.
+        Box::pin(self.dispatch(request)).await
+    }
+    async fn dispatch(&self, request: Request) -> Result<Value> {
         match request {
+            Request::InviteRequest { operation } => self.invite_request(operation).await,
+            Request::BlueskyInvite { handle, did } => {
+                self.social.bluesky_invite(&handle, did.as_deref()).await
+            }
+            Request::BlueskyInviteCompose { id } => {
+                self.social.compose_bluesky_invite(&id)?;
+                Ok(Value::Null)
+            }
+            Request::BlueskyInviteCheck { id } => {
+                Ok(json!({"delivered": self.social.check_bluesky_invite(&id).await?}))
+            }
+            Request::BlueskyInviteAccept { link, id, poll } => {
+                self.social
+                    .claim_bluesky_invite(&link, id.as_deref(), poll)
+                    .await
+            }
+            Request::CommunityStatus
+            | Request::CommunityFound
+            | Request::CommunityInvite { .. }
+            | Request::CommunityAccept { .. } => {
+                let store = self.store.clone();
+                tokio::task::spawn_blocking(move || -> Result<Value> {
+                    match request {
+                        Request::CommunityFound => store.community_found()?,
+                        Request::CommunityInvite { recipient } => {
+                            return Ok(
+                                json!({"invitation":store.community_invite(recipient.trim())?}),
+                            );
+                        }
+                        Request::CommunityAccept { invitation, root } => {
+                            store.community_accept(&invitation, &root)?
+                        }
+                        Request::CommunityStatus => (),
+                        _ => unreachable!(),
+                    }
+                    Ok(serde_json::to_value(store.community_status()?)?)
+                })
+                .await?
+            }
             Request::OnboardingStatus => self.onboarding_status().await,
             Request::OnboardingComplete {
                 provider,
