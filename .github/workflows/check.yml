@@ -51,3 +51,31 @@ jobs:
       - run: npm ci --ignore-scripts --prefix apps/site
       - run: node scripts/check-website.mjs
       - run: cargo check --locked -p mdt-app
+      - run: cargo test --locked -p mdt-app --lib media_privacy
+  recovery:
+    name: Recover signing key on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-x11 gnome-keyring libdbus-1-dev
+      - run: cargo test --locked -p mdt-social --lib --no-run
+      - if: runner.os == 'Linux'
+        run: |
+          dbus-run-session -- bash -eu -c '
+            printf "%s" "$(openssl rand -hex 24)" | gnome-keyring-daemon --unlock --components=secrets
+            cargo test --locked -p mdt-social --lib credentials::tests::native_signing_recovery -- --ignored --exact
+          '
+      - if: runner.os != 'Linux'
+        run: cargo test --locked -p mdt-social --lib credentials::tests::native_signing_recovery -- --ignored --exact
