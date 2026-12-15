@@ -488,18 +488,25 @@ mod tests {
             None,
             vec![attachment.clone()],
         )?;
-        store.import_document(&second.to_markdown()?)?;
+        let private = Document::create(other.identity(), "Private", "Import".into(), None, None)?;
+        store.import_document(&private.to_markdown()?)?;
         let monitor = Monitor::new();
         let peer = iroh::SecretKey::from_bytes(&[1; 32]).public();
-        let transfer = monitor.begin(peer, Download, Kind::Posts, None);
-        transfer.describe(Subject::posts(std::slice::from_ref(&second)));
-        transfer.complete();
+        let record = |doc: &Document| {
+            let transfer = monitor.begin(peer, Download, Kind::Posts, None);
+            transfer.describe(Subject::posts(std::slice::from_ref(doc)));
+            transfer.complete();
+        };
+        record(&private);
+        // Receiving the same signed document must not promote a local import.
+        assert!(!store.receive_public(&private)?);
         assert!(
             monitor.public_snapshot(&store).transfers[0]
                 .content
                 .is_none()
         );
-        store.receive_public(&second)?;
+        assert!(store.receive_public(&second)?);
+        record(&second);
         assert_eq!(
             monitor.public_snapshot(&store).transfers[0]
                 .content
