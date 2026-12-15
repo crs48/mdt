@@ -1107,3 +1107,19 @@ dialog:has(.morning-editor) .vd-host:not(:has(.vd-panel)) .vd-avatar {
   color: var(--muted-foreground);
   font-size: 12px;
 }
+
+/* Keep notification actions clear of the chat launcher and open panel. */
+body:has(.vd-host .vd-stack) .notifications {
+  margin-bottom: 92px;
+}
+@media (min-width: 860px) {
+  body:has(.vd-host .vd-panel) .notifications {
+    margin-right: calc(var(--vd-width, 402px) + 34px);
+    margin-bottom: 16px;
+  }
+}
+@media (max-width: 700px) {
+  body:has(.vd-host .vd-stack) .notifications {
+    margin-bottom: calc(132px + env(safe-area-inset-bottom));
+  }
+}
