@@ -457,15 +457,14 @@ impl Host {
                 break;
             }
         }
-        for _ in 0..8 {
-            let pending = self.store.pending_circle_mail()?;
-            if pending.is_empty() {
+        // Queued shares can expire, change or be cancelled during a previous
+        // upload. Never hold the rest of the queue across the network await.
+        for _ in 0..8 * PAGE {
+            let Some(mail) = self.store.next_circle_mail()? else {
                 break;
-            }
-            for mail in pending {
-                client.put_mail(&mail).await?;
-                self.store.sent_circle_mail(&mail)?;
-            }
+            };
+            client.put_mail(&mail).await?;
+            self.store.sent_circle_mail(&mail)?;
         }
         Ok(())
     }

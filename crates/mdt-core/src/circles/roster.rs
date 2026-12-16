@@ -508,13 +508,21 @@ impl Store {
         )
     }
     pub fn pending_circle_mail(&self) -> Result<Vec<Envelope>> {
+        self.queued_circle_mail(crate::circle_mail::PAGE)
+    }
+    pub fn next_circle_mail(&self) -> Result<Option<Envelope>> {
+        Ok(self.queued_circle_mail(1)?.pop())
+    }
+    fn queued_circle_mail(&self, limit: usize) -> Result<Vec<Envelope>> {
         let db = self.connection()?;
         let rows = db
             .prepare(
                 "SELECT o.data FROM circle_outgoing o LEFT JOIN connect_sent c ON c.slot=o.slot
-                WHERE c.slot IS NULL OR c.expires>? ORDER BY o.rowid LIMIT 16",
+                WHERE c.slot IS NULL OR c.expires>? ORDER BY o.rowid LIMIT ?",
             )?
-            .query_map([crate::now() as i64], |r| r.get::<_, String>(0))?
+            .query_map([crate::now() as i64, limit as i64], |r| {
+                r.get::<_, String>(0)
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.iter().map(|s| Ok(serde_json::from_str(s)?)).collect()
     }
