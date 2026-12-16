@@ -3482,6 +3482,11 @@ export function App({
                   setError("Profile saved. Peer networking unavailable. " + String(e)),
                 );
             }}
+            connect={
+              desktop
+                ? (author, name) => connections.show({ author, name })
+                : undefined
+            }
             website={desktop && <WebsiteSettings data={data} />}
           >
             <section className="panel">

@@ -55,14 +55,14 @@ export function PairedDevices({
       </p>
       <Button
         onClick={() =>
-          act(() => load(true), "Device requests and circle inbox synced.")
+          act(() => load(true), "Device requests, circles and private invitations synced.")
         }
       >
         Sync inbox once
       </Button>
       <p className="small muted">
-        Both devices must sync with the same tracker. This also syncs circle
-        updates.
+        Both devices must sync with the same tracker. This also sends and receives
+        circle updates and private invitations.
       </p>
       {links.map(({ account, device, pending, expires_at }) => {
         const primary = account === author;

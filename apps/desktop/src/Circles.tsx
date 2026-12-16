@@ -138,6 +138,10 @@ export function Circles({
             Members see the group name and roster. Anyone can read the public
             post and its group ID.
           </p>
+          <p className="small muted">
+            Syncing here also sends and receives private invitations and device
+            requests, and turns on background sync for all three.
+          </p>
           <Button
             onClick={() =>
               act(
@@ -153,7 +157,7 @@ export function Circles({
               act(
                 () =>
                   invoke("save_setting", { key: "circle-sync", value: "off" }),
-                "Automatic circle sync is paused on this device.",
+                "Background sync for circles, private invitations and device requests is paused.",
               )
             }
           >

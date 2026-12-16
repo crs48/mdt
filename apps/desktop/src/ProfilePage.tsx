@@ -10,6 +10,7 @@ import {
   Link2,
   LockKeyhole,
   MessageCircleQuestion,
+  MessagesSquare,
   Pencil,
   Search,
   Settings2,
@@ -75,6 +76,7 @@ type Props = {
   questionVersion: number;
   notice: (s: string) => void;
   report: (s: string) => void;
+  connect?: (author: string, name: string) => void;
   website: ReactNode;
   children: ReactNode;
 };
@@ -306,6 +308,7 @@ export function ProfilePage({
   questionVersion,
   notice,
   report,
+  connect,
   website,
   children,
 }: Props) {
@@ -498,13 +501,24 @@ export function ProfilePage({
               </Button>
             </>
           ) : (
-            <Follow
-              author={author}
-              name={name}
-              following={following}
-              refresh={refresh}
-              report={report}
-            />
+            <>
+              {connect && (
+                <Button
+                  data-tip="Connect privately"
+                  aria-label="Connect privately"
+                  onClick={() => connect(author, name)}
+                >
+                  <MessagesSquare />
+                </Button>
+              )}
+              <Follow
+                author={author}
+                name={name}
+                following={following}
+                refresh={refresh}
+                report={report}
+              />
+            </>
           )}
         </div>
         <div className="profile-name">

@@ -14,7 +14,7 @@ MDT rejects phone-number links, emails, unrecognized services, and links with ex
 ## Start a conversation
 
 - On another author's MDT post, choose **… → Want to talk about this?** Review the post and choose **Send invitation**. The optional checkbox includes your current link for this invitation only. The recipient's Activity shows an excerpt from their local post. Imported posts don't offer this shortcut.
-- Open **People → Connect** or **Network → People → Connect privately** to request a contact link, send your own, or prepare a call or shared draft. A signed post or earlier invitation from this author supplies the encryption address.
+- Choose **Connect privately** on a profile, **People → Connect**, or **Network → People → Connect privately** to request a contact link, send your own, or prepare a call or shared draft. A signed post or earlier invitation from this author supplies the encryption address.
 - **Call now** opens the host setup. Preview your camera and microphone, create the invite, check the recipient and choose **Send invite**. **Write together** opens the composer so you can review the text before sharing the draft. Only its host can publish. Anyone who obtains a room link can try to join. See [joining a call or shared draft](NATIVE-INVITES.md).
 - Use a post's share menu to copy its web link and open a saved contact's messenger. Paste it yourself. The post must be available through the configured tracker for the web link to work.
 
