@@ -1,0 +1,19 @@
+{
+  "framework": null,
+  "trailingSlash": false,
+  "buildCommand": "pnpm build:web",
+  "outputDirectory": "dist-web",
+  "rewrites": [
+    { "source": "/reader", "destination": "/index.html" },
+    { "source": "/p/:id", "destination": "/index.html" },
+    { "source": "/v1/info", "destination": "https://tracker.mdt.sh/v1/info" },
+    {
+      "source": "/v1/posts/:id",
+      "destination": "https://tracker.mdt.sh/v1/posts/:id"
+    },
+    {
+      "source": "/v1/media/:hash",
+      "destination": "https://tracker.mdt.sh/v1/media/:hash"
+    }
+  ]
+}

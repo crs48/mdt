@@ -1,2 +1,177 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="color-scheme" content="light dark"/><meta name="description" content="MDT — signed Markdown posts, shared peer to peer."/><title>MDT — Markdown Tweet</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f6f5ee" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta
+      name="description"
+      content="A community web client for MDT. Explore feed rules and play a round of Cohere."
+    />
+    <title>MDT web</title>
+    <link rel="icon" href="/art/mark.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <template id="community">
+      <a class="skip" href="#main">Skip to content</a>
+      <header>
+        <nav class="shell">
+          <a class="wordmark" href="#main"
+            ><img src="/art/mark.svg" alt="" /><span data-site-name></span
+          ></a>
+          <div class="navlinks">
+            <a href="#feed">Feed lab</a><a href="#week">This week</a
+            ><a class="navplay" href="#cohere">Play Cohere</a>
+          </div>
+        </nav>
+      </header>
+      <main id="main">
+        <section class="hero shell" aria-labelledby="title">
+          <div class="hero-copy">
+            <p class="byline"><span></span>Chris &amp; Nikki’s working brief</p>
+            <h1 id="title">Between<br /><em>calls.</em></h1>
+            <p class="lede">
+              We want a social network that gives friends more interesting ways
+              to connect. We’re starting with the two of us.
+            </p>
+            <a class="button dark" href="#feed">Try the feed lab</a>
+          </div>
+          <figure class="art">
+            <img
+              src="/art/overlap.svg"
+              alt="Two distinct sets of curved lines, orange and violet, crossing in the middle."
+            />
+            <figcaption>
+              <span><i class="dot orange"></i>One perspective</span
+              ><span><i class="dot purple"></i>Another perspective</span>
+            </figcaption>
+          </figure>
+        </section>
+        <section id="feed" class="section feed-section">
+          <div class="shell">
+            <p class="eyebrow">Feed lab</p>
+            <h2>What comes first?</h2>
+            <p class="feed-intro">
+              Three communities, the same example posts. Switch the rule to see
+              whose post moves up and why. Your changes here affect only this
+              demo session.
+            </p>
+            <div id="feed-lab"></div>
+          </div>
+        </section>
+        <section id="idea" class="idea section">
+          <div class="shell">
+            <div class="section-top">
+              <p class="eyebrow">The idea</p>
+              <h2>What could friends do here?</h2>
+            </div>
+            <div class="pillars">
+              <article>
+                <span class="symbol sense" aria-hidden="true"></span>
+                <div>
+                  <h3>Make sense of something together.</h3>
+                  <p>
+                    Nikki kept hearing the same arguments at AI salons. Imagine
+                    coming back to the next one with the common ground already
+                    visible and one question you’re both curious to explore.
+                  </p>
+                  <a class="textlink" href="#cohere">Try a round of Cohere</a>
+                </div>
+              </article>
+              <article>
+                <span class="symbol support" aria-hidden="true"></span>
+                <div>
+                  <h3>Help each other change a habit.</h3>
+                  <p>
+                    Suppose I want to cut back on caffeine. When I’m about to
+                    reach for another cup, what could a friend do that I’d
+                    actually welcome? We want to try small ways of asking for
+                    and offering that kind of support.
+                  </p>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+        <section id="week" class="week section">
+          <div class="shell week-layout">
+            <div class="week-meta">
+              <p class="eyebrow">This week’s experiment</p>
+              <p>Dec 2–9, 2026</p>
+            </div>
+            <div>
+              <h2>Keep the conversation going.</h2>
+              <p class="week-intro">
+                We usually make progress on calls. For one week, we’ll see what
+                happens when we make things together between them.
+              </p>
+              <ol class="steps">
+                <li>
+                  <b>Drop something in Telegram.</b
+                  ><span
+                    >One contribution each per day. A voice note, a link, a
+                    rough prototype, or something you noticed all count.</span
+                  >
+                </li>
+                <li>
+                  <b>Try what the other person sends.</b
+                  ><span
+                    >Tell them what you did with it and what you wished you
+                    could do next.</span
+                  >
+                </li>
+                <li>
+                  <b>Bring one exchange to Wednesday’s call.</b
+                  ><span
+                    >Which moment would you have wanted
+                    <span data-site-name></span> for? What would it have let
+                    your friend do?</span
+                  >
+                </li>
+              </ol>
+            </div>
+          </div>
+        </section>
+        <section id="cohere" class="cohere section">
+          <div class="shell cohere-layout">
+            <div class="game-intro">
+              <p class="eyebrow">Sensemaking exercise</p>
+              <h2>Cohere<span>.</span></h2>
+              <p>
+                Six statements about friendship and technology. Answer
+                separately, trade round links, and pick one difference you want
+                to understand.
+              </p>
+              <p class="practice">
+                “If I open an app because I feel disconnected, what should it do
+                next?”
+              </p>
+            </div>
+            <div class="game" id="game">
+              <noscript
+                >Enable JavaScript to play the six-card exercise.</noscript
+              >
+              <div id="board"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+      <footer>
+        <div class="shell">
+          <span class="wordmark"
+            ><img src="/art/mark.svg" alt="" /><span
+              data-site-name
+            ></span></span
+          ><a href="/reader">Open the MDT post reader</a>
+        </div>
+      </footer>
+    </template>
+    <noscript
+      >Enable JavaScript to explore the feed and read signed MDT
+      posts.</noscript
+    >
+    <script type="module" src="/src/entry.js"></script>
+  </body>
+</html>
