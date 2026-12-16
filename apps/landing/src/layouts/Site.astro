@@ -4,16 +4,17 @@ import { asset } from '../lib/utils';
 
 interface Props { title?: string; description?: string }
 const {
-  title = 'MDT — A social network of your own',
-  description = 'Write with friends, choose what comes first in your feed, and keep your posts as Markdown files. MDT is free, open source, and ad-free.',
+  title = 'MDT — Social media worth keeping',
+  description = 'Write with friends on a peer-to-peer social network. Keep the posts and replies you save as Markdown files on your computer. Free and open source.',
 } = Astro.props;
 const github = 'https://github.com/crs48/mdt';
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const links = [
-  ['Product', '#product'],
-  ['AI agents', '#agents'],
-  ['Our vision', '#vision'],
-  ['How it works', '#how-it-works'],
+  ['Benefits', '#benefits'],
+  ['Playground', '#playground'],
+  ['Compare', '#compare'],
+  ['Your files', '#files'],
+  ['Philosophy', '#vision'],
   ['FAQ', '#faq'],
 ];
 ---

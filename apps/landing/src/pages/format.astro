@@ -1,20 +1,112 @@
 ---
 import Site from '../layouts/Site.astro';
 import { asset } from '../lib/utils';
+import posts from '../data/thread.json';
+import '../styles/policy.css';
+
+const reply = posts[1];
+const excerpt = reply.raw.replace(/^(signature|author|reply_to) = "([A-Za-z0-9_-]{13,})"$/gm,
+  (_, key, value: string) => `${key} = "${value.slice(0, 12)}…"`);
 ---
-<Site title="The MDT file format — Markdown you can keep">
-  <main id="main" class="mx-auto max-w-2xl py-20">
-    <p class="eyebrow mb-5">THE FILE FORMAT</p><h1 class="section-heading text-5xl">A post you can open.</h1>
-    <div class="mt-9 space-y-6 text-[16px] leading-[1.85] text-muted-foreground">
-      <p>An <code class="text-foreground">.mdt</code> file is readable Markdown with a TOML metadata section between <code>+++</code> markers. The same content can use a <code>.md</code> extension for editor compatibility.</p>
-      <p>The header includes the author ID and the date the author supplied. The post ID is the SHA-256 hash of the exact Markdown and its metadata, excluding the portable proof line. The filename carries that ID. Replies carry a <code>reply_to</code> ID. A thread can span different people’s files without depending on where you put them.</p>
-      <pre class="overflow-auto rounded-md border bg-muted p-5 font-mono text-xs leading-7 text-foreground">{`library/\n  accounts/\n    <author-key>/\n      posts/\n        <original-id>/\n          <original-id>.mdt\n          <revision-id>.mdt\n          media/<file-hash>`}</pre>
-      <p>Folders make the library easy to browse. The signed metadata carries the structure, so an unordered collection of files can be organized again. SQLite indexes help the app search quickly and can be rebuilt from the files.</p>
-      <p>MDT verifies both Ed25519 and ML-DSA-44 signatures. Several posts can share a proof in the library, and every portable export includes its own proof. Changing the body, metadata, comments, or whitespace requires a new signature and creates a new ID. Keep sealed posts intact and use a draft to publish a revision. Future metadata upgrades follow the same rule.</p>
-      <p>A signature verifies a key and its content. It does not prove that a statement is true. Social identity is verified separately through Bluesky.</p>
-      <p>Public posts are portable, but your whole app folder can contain credentials, contacts and import history. Use the app’s export tools when sharing a library.</p>
-    </div>
-    <div class="mt-9 flex flex-wrap gap-3"><a class="button" href={asset('examples/mdt-example-thread.zip')} download>Download a real example ↓</a><a class="button secondary" href={asset('#files')}>Explore the conversation ↗</a></div>
-    <p class="mt-5 text-xs leading-relaxed text-muted-foreground">The example uses disposable identities and includes no private keys. Verify a file with <code>mdt verify /path/to/post.mdt</code> using the current CLI built from source.</p>
+<Site title="The MDT file format — Markdown you can keep"
+  description="Look inside a signed Markdown post, follow a reply by ID, and learn how to back up and verify your MDT files.">
+  <main id="main" class="guide-page format">
+    <header>
+      <p class="eyebrow">The file format</p>
+      <h1>A post you can <em>open.</em></h1>
+      <p class="lede">An <code>.mdt</code> file is readable Markdown with a TOML metadata section between <code>+++</code> markers. The same content can use a <code>.md</code> extension for editor compatibility.</p>
+    </header>
+
+    <section class="spread">
+      <div class="guide-copy">
+        <h2>How a reply finds its way back</h2>
+        <p>The header records the author ID and creation date. A reply points to its parent by <code>reply_to</code> ID. If you keep both posts, you can move the files without breaking the thread.</p>
+        <p>Here, {reply.name} is writing back to {posts[0].name}. The last line is the part you see in the feed.</p>
+        <p><a href={asset(`examples/thread/${reply.filename}`)} download>Download the original reply ↓</a></p>
+      </div>
+      <figure>
+        <figcaption>{reply.id.slice(0,12)}….mdt · Long values shortened</figcaption>
+        <pre>{excerpt}</pre>
+      </figure>
+    </section>
+    <section class="spread">
+      <div class="guide-copy">
+        <h2>Where the files live</h2>
+        <p>MDT uses SHA-256 to hash the exact Markdown file in your library, including the header, delimiters, comments and whitespace. That hash becomes the post ID and filename.</p>
+        <p>Editing the text creates a new ID. Publish changes as a revision and keep the original intact. Each revision lives alongside the original and its media.</p>
+      </div>
+      <figure>
+        <figcaption>Library layout · One post and a revision</figcaption>
+        <pre>{`library/
+  accounts/
+    <author-id>/
+      posts/
+        <original-id>/
+          <original-id>.mdt
+          <revision-id>.mdt
+          media/<file-hash>
+  proofs/
+    <post-id>.proof`}</pre>
+      </figure>
+    </section>
+    <section class="spread">
+      <div class="guide-copy">
+        <h2>What a signature proves</h2>
+        <p>When you publish, MDT signs a record of the post ID with Ed25519 and the post-quantum algorithm ML-DSA-44. Both signatures must verify against the keys linked to the author ID. A valid proof ties the post to those keys. It cannot tell you whether the post is true.</p>
+        <p>MDT stores the proof separately in <code>library/proofs/</code>. To save space, the author can later sign one Merkle root covering up to 128 posts. Each post can then share the batch proof without changing its ID or any replies.</p>
+      </div>
+      <div class="guide-copy">
+        <h2>What to take with you</h2>
+        <p>To share a single post, export it. The exported file includes a <code>signature</code> line with everything needed to verify the post offline. MDT skips only that line when calculating the ID. Keep the proofs with the Markdown when backing up your library.</p>
+        <aside><strong>Keep your profile private.</strong> Public posts are portable, but your whole app folder also contains private keys, contacts and import history. Use the app’s export tools when sharing a library.</aside>
+      </div>
+    </section>
+
+    <section class="verify">
+      <h2>Try it on a real thread</h2>
+      <p class="lede">The example uses disposable identities and includes no private keys. Verify an extracted file with <code>mdt verify /path/to/post.mdt</code>.</p>
+      <div class="guide-actions">
+        <a class="button" href={asset('examples/mdt-example-thread.zip')} download>Download three signed posts ↓</a>
+        <a class="button secondary" href={asset('#files')}>Explore the conversation ↗</a>
+      </div>
+    </section>
   </main>
 </Site>
+<style>
+  .format header { max-width: 780px; }
+  .format .lede { max-width: 36em; }
+  .spread, .verify {
+    border-top: 1px solid var(--border);
+    margin-top: clamp(40px, 5vw, 68px);
+    padding-top: clamp(34px, 5vw, 64px);
+  }
+  .spread {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: clamp(32px, 6vw, 88px);
+  }
+  figure {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  figcaption {
+    padding: 15px 20px;
+    color: var(--muted-foreground);
+    font: 12px/1.5 var(--font-mono);
+    border-bottom: 1px solid var(--border);
+  }
+  .format figure pre {
+    padding: 18px 20px;
+    white-space: pre-wrap;
+    font-size: clamp(12px, 1.1vw, 14px);
+    line-height: 1.65;
+  }
+  .verify .lede { margin-top: 16px; overflow-wrap: anywhere; }
+  @media (max-width: 760px) {
+    .spread { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+    .format figure pre, figcaption { padding-inline: 14px; }
+  }
+</style>

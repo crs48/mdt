@@ -1,46 +1,62 @@
 ---
 import Site from '../layouts/Site.astro';
 import { asset } from '../lib/utils';
+import '../styles/policy.css';
 ---
 <Site title="Request an invitation — MDT" description="Ask a friend to welcome you into their MDT community.">
-  <main id="main" class="request">
-    <p class="eyebrow">MDT · Community</p>
+  <main id="main" class="guide-page community-page" data-scene="twilight">
     <section id="start">
-      <h1>Request an invitation.</h1>
-      <p>Invitations come from people in the community. Start in the MDT app so your invitation belongs to your device.</p>
-      <a href={asset('#download')} class="button">Get MDT</a>
-      <h2>On the welcome screen, choose <strong>Request an invitation</strong>.</h2>
-      <dl>
-        <dt>Ask a friend</dt>
-        <dd>Copy a signed link and send it privately. No Bluesky account needed.</dd>
-        <dt>Find people</dt>
-        <dd>Look for Bluesky connections who have opened their MDT inbox, or search for a handle.</dd>
-        <dt>Ask on Bluesky</dt>
-        <dd>Write a short introduction and share your public request in a post.</dd>
-      </dl>
+      <header class="guide-banner">
+        <img src={asset('images/twilight.webp')} width="1983" height="793" fetchpriority="high" alt="" />
+        <div>
+          <p class="eyebrow">MDT · Community</p>
+          <h1>Request an <em>invitation.</em></h1>
+          <p class="lede">Invitations come from people in the community. Start in the MDT app so your invitation belongs to your device.</p>
+          <div class="guide-actions">
+            <a href={asset('#download')} class="button">Get MDT</a>
+          </div>
+        </div>
+      </header>
+      <div class="instructions guide-copy">
+        <h2>On the welcome screen, choose <strong>Request an invitation</strong>.</h2>
+        <dl>
+          <div>
+            <dt>Ask a friend</dt>
+            <dd>Copy a signed link and send it privately. No Bluesky account needed.</dd>
+          </div>
+          <div>
+            <dt>Find people</dt>
+            <dd>Look for Bluesky connections who have opened their MDT inbox, or search for a handle.</dd>
+          </div>
+          <div>
+            <dt>Ask on Bluesky</dt>
+            <dd>Write a short introduction and share your public request in a post.</dd>
+          </div>
+        </dl>
+      </div>
     </section>
     <section hidden id="review">
-      <h1>Someone wants to join you.</h1>
-      <p>Review their request in MDT. Only invite someone you recognize. Copying this link won’t spend an invitation.</p>
-      <button class="button" id="copy" type="button">Copy request link</button>
-      <p id="status" role="status"></p>
-      <input hidden readonly aria-label="Request link" id="link" />
-      <h2>In MDT, open <strong>Network → Invitation requests</strong>.</h2>
-      <p>Paste the link and choose <strong>Review request</strong>. Check the requester’s identity and introduction before you approve. Send the signed invitation back if prompted.</p>
+      <header class="guide-banner">
+        <img src={asset('images/twilight.webp')} width="1983" height="793" fetchpriority="high" alt="" />
+        <div>
+          <p class="eyebrow">MDT · Invitation request</p>
+          <h1>Someone wants to <em>join you.</em></h1>
+          <p class="lede">Review their request in MDT. Only invite someone you recognize. Copying this link won’t spend an invitation.</p>
+          <div class="guide-actions">
+            <button class="button" id="copy" type="button">Copy request link</button>
+          </div>
+          <p id="status" role="status"></p>
+          <input hidden readonly aria-label="Request link" id="link" />
+        </div>
+      </header>
+      <div class="instructions guide-copy">
+        <h2>In MDT, open <strong>Network → Invitation requests</strong>.</h2>
+        <p>Paste the link and choose <strong>Review request</strong>. Check the requester’s identity and introduction before you approve. Send the signed invitation back if prompted.</p>
+      </div>
     </section>
-    <p class="note">Request links last 30 days. Keep using the same MDT profile until you join.</p>
+    <p class="guide-note">Request links last 30 days. Keep using the same MDT profile until you join.</p>
   </main>
 </Site>
-<style>
-  .request{max-width:38rem;margin:0 auto;padding:clamp(3rem,9vw,7rem) 1.25rem}
-  h1{font-size:clamp(2.7rem,6vw,4.3rem);font-weight:740;line-height:1.08;letter-spacing:-.05em;margin:1rem 0}
-  h2{font-size:1.2rem;line-height:1.5;margin:2rem 0 1rem}
-  p,dd{line-height:1.6;margin:0 0 1rem}
-  dt{font-weight:650}
-  .button{margin:.5rem 0;cursor:pointer}
-  .note{padding-top:1rem;border-top:1px solid currentColor;font-size:.9rem}
-  input{width:100%;padding:.65rem;border:1px solid currentColor}
-</style>
 <script>
   const input=document.querySelector<HTMLInputElement>('#link')!;
   const status=document.querySelector<HTMLElement>('#status')!;
@@ -49,6 +65,7 @@ import { asset } from '../lib/utils';
     const review=hash.length<=6401&&/^#(?:[a-zA-Z0-9_-]{40,}\.[a-zA-Z0-9_-]{5104}|did:(?:plc|web):[a-zA-Z0-9._%:-]+\/[a-f0-9]{64})$/.test(hash);
     document.getElementById('start')!.hidden=review;
     document.getElementById('review')!.hidden=!review;
+    input.hidden=true;
     input.value=review?'https://mdt.sh/request/'+hash:'';
     status.textContent='';
   }

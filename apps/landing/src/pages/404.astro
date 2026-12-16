@@ -1,8 +1,24 @@
 ---
 import Site from '../layouts/Site.astro';
 import { asset } from '../lib/utils';
+import '../styles/policy.css';
 ---
-<Site title="Page not found — MDT"><main id="main" class="py-24"><p class="eyebrow mb-4">404</p><h1 class="section-heading">This page isn’t here.</h1><p class="mt-5 text-muted-foreground">Public post links now live on the tracker.</p><div class="mt-8 flex gap-3"><a class="button" href={asset('')}>Back to MDT</a><a class="button secondary" href="https://tracker.mdt.sh">Open the tracker ↗</a></div></main></Site>
+<Site title="Page not found — MDT">
+  <main id="main" class="guide-page" data-scene="twilight">
+    <div class="guide-banner">
+      <img src={asset('images/twilight.webp')} width="1983" height="793" fetchpriority="high" alt="" />
+      <div>
+        <p class="eyebrow">404 · Page not found</p>
+        <h1>This page <em>isn’t here.</em></h1>
+        <p class="lede">Looking for a public post? Those links now live on the MDT tracker.</p>
+        <div class="guide-actions">
+          <a class="button" href={asset('')}>Back to MDT</a>
+          <a class="button secondary" href="https://tracker.mdt.sh">Open the tracker ↗</a>
+        </div>
+      </div>
+    </div>
+  </main>
+</Site>
 <script>
   // Preserve old public post links when the apex moves from the tracker to Pages.
   if (/^\/p\/[a-f0-9]{64}\/?$/.test(location.pathname)) {

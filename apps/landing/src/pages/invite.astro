@@ -1,39 +1,39 @@
 ---
 import Site from '../layouts/Site.astro';
 import { asset } from '../lib/utils';
+import '../styles/policy.css';
 ---
 <Site title="You're invited to MDT" description="Open a personal invitation to join a community on Markdown Tweet.">
-  <main id="main" class="invite">
-    <p class="eyebrow">MDT · Community invitation</p>
-    <h1>You're invited.</h1>
-    <p>Only the Bluesky account your friend invited can use this link. You can safely copy it from a public post.</p>
-    <div id="invite-actions" hidden>
-      <button type="button" class="button" id="copy-invite">Copy invite link</button>
-      <a class="button secondary" href={asset('#download')}>Get MDT</a>
-      <p role="status" id="result"></p>
-      <input aria-label="Invitation link" readonly hidden id="invite-link" />
-    </div>
-    <p id="missing">Open the complete invitation link from your friend, or paste their Bluesky post URL directly into MDT.</p>
-    <section>
+  <main id="main" class="guide-page community-page" data-scene="manzanita">
+    <header class="guide-banner">
+      <img src={asset('images/manzanita.webp')} width="1983" height="793" fetchpriority="high" alt="" />
+      <div>
+        <p class="eyebrow">MDT · Community invitation</p>
+        <h1>You’re <em>invited.</em></h1>
+        <p class="lede">Only the Bluesky account your friend invited can use this link. You can safely copy it from a public post.</p>
+        <div id="invite-actions" hidden>
+          <div class="guide-actions">
+            <button type="button" class="button" id="copy-invite">Copy invite link</button>
+            <a class="button secondary" href={asset('#download')}>Get MDT</a>
+          </div>
+          <p role="status" id="result"></p>
+          <input aria-label="Invitation link" readonly hidden id="invite-link" />
+        </div>
+        <div class="guide-copy">
+          <aside id="missing">Open the complete invitation link from your friend, or paste their Bluesky post URL directly into MDT.</aside>
+        </div>
+      </div>
+    </header>
+    <section class="instructions guide-copy">
       <h2>Join in MDT</h2>
       <ol>
         <li>Paste the link on the welcome screen or in <strong>Network</strong>.</li>
         <li>Check who invited you, then sign in with the invited Bluesky account.</li>
-        <li>Accept the invitation. Your friend's app will confirm it the next time it’s online.</li>
+        <li>Accept the invitation. Your friend’s app will confirm it the next time it’s online.</li>
       </ol>
     </section>
   </main>
 </Site>
-<style>
-  .invite { max-width: 37rem; margin: 0 auto; padding: clamp(3rem,9vw,7rem) 1.25rem; }
-  h1 { font-size: clamp(2.7rem,7vw,4.6rem); font-weight: 740; line-height: 1.1; letter-spacing: -.055em; margin: 1rem 0; }
-  h2 { font-size: 1.2rem; font-weight: 650; margin-bottom: 1rem; }
-  section { margin-top: 2rem; border-top: 1px solid currentColor; padding-top: 1.75rem; }
-  ol { list-style: decimal; padding-left: 1.25rem; }
-  li,p { line-height: 1.65; margin-bottom: .7rem; }
-  .button { margin: 1rem .5rem .5rem 0; cursor: pointer; }
-  input { width:100%; font:inherit; padding:.5rem; border:1px solid currentColor; }
-</style>
 <script>
   const copy=document.querySelector<HTMLButtonElement>('#copy-invite')!;
   const result=document.querySelector<HTMLElement>('#result')!;
@@ -42,6 +42,7 @@ import { asset } from '../lib/utils';
     const valid=/^#did:(plc:[a-z2-7]{24}|web:[a-zA-Z0-9._%:-]{1,248})\/[a-f0-9]{64}$/.test(location.hash);
     document.querySelector<HTMLElement>('#invite-actions')!.hidden=!valid;
     document.querySelector<HTMLElement>('#missing')!.hidden=valid;
+    field.hidden=true;
     field.value=valid?'https://mdt.sh/invite/'+location.hash:'';
     result.textContent='';
   }

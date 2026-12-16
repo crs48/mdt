@@ -1,89 +1,188 @@
-.policy {
-  --paper: #ffe1cc;
-  max-width: 1024px;
-  margin: 0 auto;
+/* Shared typesetting for the reference, community and policy pages. */
+.guide-page {
+  max-width: 1040px;
+  margin-inline: auto;
+  padding-block: clamp(48px, 6vw, 88px) clamp(68px, 9vw, 136px);
 }
-.policy-hero {
+.guide-page h1 {
+  margin-block: 18px 22px;
+  font-size: clamp(42px, 5.8vw, 80px);
+  font-weight: 540;
+  line-height: 1.06;
+  letter-spacing: -.06em;
+  text-wrap: balance;
+}
+.guide-page h1 em {
+  font: italic 1.055em/.96 var(--serif);
+  letter-spacing: -.05em;
+  color: var(--accent);
+}
+.guide-page h2 {
+  color: var(--foreground);
+  font-size: clamp(26px, 2.6vw, 35px);
+  line-height: 1.2;
+  font-weight: 535;
+  letter-spacing: -.045em;
+  text-wrap: pretty;
+}
+.guide-page .lede {
+  max-width: 32em;
+  color: var(--muted-foreground);
+  font-size: clamp(17px, 1.45vw, 20px);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.guide-page .guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 28px;
+}
+.guide-page .guide-actions .button { text-align: center; }
+/* Let the landscape reach behind the masthead, keeping text on the dark side. */
+.guide-page[data-scene] { padding-top: 0; }
+.guide-banner {
   position: relative;
   isolation: isolate;
-  padding-block: clamp(44px, 5vw, 76px) clamp(62px, 7vw, 110px);
+  padding-block: clamp(48px, 5.5vw, 84px) clamp(52px, 6.5vw, 100px);
 }
-.policy-hero img, .policy-hero::before {
+.guide-banner > img, .guide-banner::before {
   position: absolute;
-  left: 50%;
   top: calc(-1 * var(--header-height));
+  left: 50%;
   transform: translateX(-50%);
   width: 100vw;
-  height: calc(100% + var(--header-height) + 52px);
   max-width: none;
+  height: calc(100% + var(--header-height) + 56px);
+  mask-image: linear-gradient(#000 72%, transparent);
   pointer-events: none;
-  mask-image: linear-gradient(black 75%, transparent 100%);
 }
-.policy-hero img {
+.guide-banner > img {
   z-index: -2;
   object-fit: cover;
   object-position: 68% 66%;
 }
-.policy-hero::before {
+.guide-banner::before {
   content: '';
   z-index: -1;
-  background: linear-gradient(90deg, #0b1021de, #0b10218c 39%, transparent 72%);
+  background: linear-gradient(90deg, #0b1021f2, #0b1021b8 42%, transparent 86%), linear-gradient(#0b102180, transparent 44%);
 }
-.policy[data-page=terms] .policy-hero::before {
-  background: linear-gradient(90deg, #0b1021f5, #0b1021bc 40%, #0b10210a 76%), linear-gradient(#0b102166, transparent 60%);
+.guide-page[data-scene="manzanita"] .guide-banner::before {
+  background: linear-gradient(90deg, #0b1021fa, #0b1021d9 46%, #0b102133 86%), linear-gradient(#0b10218c, transparent 46%);
 }
-.policy-date {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  font-size: 13px;
-  font-weight: 475;
-  color: #cbcedc;
+.guide-banner > div { max-width: 690px; }
+.guide-banner .lede { color: #e5e6ef; text-shadow: 0 1px 12px #0c0d18; max-width: 27em; }
+.guide-banner h1 em, .guide-banner .eyebrow { color: #ffe1cc; }
+.guide-banner .guide-copy { max-width: 530px; }
+.guide-banner .guide-copy aside { background: #0b0c1073; border-color: #e3b599; }
+.guide-page .guide-note {
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+  margin-top: 40px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.65;
 }
-.policy-date span {
-  font: 12px var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: .1em;
-  color: var(--paper);
+.guide-page :is(code, pre) {
+  font-family: var(--font-mono);
+  color: var(--accent);
+  font-size: .9em;
 }
-.policy-date span::after { content: ''; display: inline-block; width: 24px; margin-left: 13px; border-top: 1px solid #fff5; vertical-align: middle; }
-.policy-hero h1 { margin: 19px 0 18px; font-size: clamp(58px, 6.5vw, 92px); font-weight: 535; line-height: 1; letter-spacing: -.065em; }
-.policy-hero em {
-  font: italic 1.05em/.94 "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
-  letter-spacing: -.055em;
-  color: var(--paper);
-}
-.policy-summary {
-  font-size: clamp(18px, 1.5vw, 22px);
-  line-height: 1.5;
-  letter-spacing: -.025em;
-  color: #e5e6ef;
-  max-width: 26em;
+.guide-page .guide-copy {
+  color: #c6c8d2;
+  line-height: 1.73;
+  font-size: clamp(16px, 1.3vw, 18px);
   text-wrap: pretty;
-  text-shadow: 0 1px 12px #0c0d18;
+  overflow-wrap: anywhere;
+}
+.guide-page .guide-copy strong { font-weight: 565; color: var(--foreground); }
+.guide-page .guide-copy p + p, .guide-page .guide-copy h2 + p { margin-top: 16px; }
+.guide-page .guide-copy a:not(.button) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: .22em;
+}
+.guide-page .guide-copy a:not(.button):hover { color: var(--foreground); }
+.guide-page .guide-copy aside {
+  margin-top: 24px;
+  border-left: 2px solid var(--accent);
+  padding: 14px 20px;
+  background: var(--muted);
+  font-size: .93em;
+  line-height: 1.65;
+}
+
+/* Request and accept an invitation. */
+.community-page .instructions {
+  position: relative;
+  margin-top: 18px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
+}
+.community-page .instructions h2 strong { font-weight: inherit; color: var(--accent); }
+.community-page .instructions p { max-width: 42em; }
+.community-page .instructions :is(dl, ol) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 36px;
+  margin-top: 28px;
+}
+.community-page dt { font-weight: 630; margin-bottom: 6px; }
+.community-page :is(dd, li) { line-height: 1.65; }
+.community-page dd { color: var(--muted-foreground); }
+.community-page ol { list-style: decimal-leading-zero; list-style-position: inside; }
+.community-page li::marker { color: var(--accent); font: 13px var(--font-mono); }
+.community-page [role=status]:not(:empty) {
+  color: #ffe1cc;
+  font-size: 15px;
+  line-height: 1.5;
+  margin-top: 18px;
+}
+.community-page input {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 12px;
+  font: 16px var(--font-mono);
+  background: var(--muted);
+  border: 1px solid var(--muted-foreground);
+  border-radius: 5px;
+  outline-color: var(--accent);
+}
+
+/* Privacy and terms. */
+.policy-date { display: flex; align-items: center; gap: 14px; font-size: 13px; color: #cbcedc; }
+.policy-date span::after {
+  content: '';
+  display: inline-block;
+  width: 28px;
+  margin-left: 14px;
+  border-top: 1px solid #fff5;
+  vertical-align: middle;
 }
 .policy svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.policy-tabs { position: relative; display: flex; gap: 34px; border-bottom: 1px solid var(--border); }
+.policy-tabs { position: relative; display: flex; gap: 34px; margin-top: 0; border-bottom: 1px solid var(--border); }
 .policy-tabs a {
   display: flex;
   gap: 9px;
   align-items: center;
-  color: #b4b7c6;
+  color: var(--muted-foreground);
   padding: 17px 2px;
   margin-bottom: -1px;
   border-bottom: 2px solid transparent;
   font-weight: 530;
   font-size: 15px;
 }
-.policy-tabs a:hover { color: white; }
-.policy-tabs [aria-current] { color: var(--paper); border-color: currentColor; }
-
+.policy-tabs a:hover { color: var(--foreground); }
+.policy-tabs [aria-current] { color: var(--accent); border-color: currentColor; }
 .policy-body {
   display: grid;
   grid-template-columns: 228px minmax(0, 660px);
-  gap: clamp(48px, 8vw, 108px);
-  margin: clamp(48px, 5vw, 74px) 0 clamp(60px, 8vw, 114px);
+  gap: clamp(42px, 8vw, 108px);
+  margin-top: clamp(48px, 5vw, 74px);
 }
+.policy h1 { font-size: clamp(46px, 6.5vw, 92px); }
 .policy-index { align-self: start; position: sticky; top: 44px; }
 .policy-index summary {
   list-style: none;
@@ -91,7 +190,7 @@
   align-items: center;
   justify-content: space-between;
   color: var(--muted-foreground);
-  font: 11px/1.5 var(--font-mono);
+  font: 12px/1.5 var(--font-mono);
   text-transform: uppercase;
   letter-spacing: .1em;
   padding: 8px 0;
@@ -99,62 +198,48 @@
 .policy-index [open] svg { transform: rotate(180deg); }
 .policy-index ol { padding-top: 12px; }
 .policy-index a { display: flex; align-items: baseline; gap: 14px; font-size: 14px; color: var(--muted-foreground); padding: 9px 0; line-height: 1.45; }
-.policy-index a span { font: 12px var(--font-mono); color: #848795; }
-.policy-index a:hover { color: white; }
-.policy-index a[aria-current] { color: var(--paper); font-weight: 550; }
-.policy-index a[aria-current] span { color: inherit; }
-.policy-copy { font-size: clamp(17px, 1.3vw, 18px); line-height: 1.72; color: #c1c3ce; letter-spacing: -.015em; text-wrap: pretty; overflow-wrap: anywhere; }
-.policy-copy section + section { margin-top: 44px; padding-top: 44px; border-top: 1px solid var(--border); scroll-margin-top: -28px; }
-.policy-copy h2 { color: var(--foreground); font-size: clamp(28px, 2.45vw, 36px); line-height: 1.2; font-weight: 535; letter-spacing: -.046em; margin: 0 0 18px; }
-.policy-copy strong { font-weight: 565; color: var(--foreground); }
-.policy-copy p + p, .policy-copy ul, .policy-copy ul + p { margin-top: 15px; }
+.policy-index a span { font: 12px var(--font-mono); }
+.policy-index a:hover { color: var(--foreground); }
+.policy-index a[aria-current] { color: var(--accent); font-weight: 630; }
+.policy-index a[aria-current] span { color: var(--accent); }
+.policy-copy section + section { margin-top: 44px; padding-top: 44px; border-top: 1px solid var(--border); }
+.policy-copy ul, .policy-copy ul + p { margin-top: 15px; }
 .policy-copy ul { list-style: disc; padding-left: 1.2em; }
 .policy-copy li::marker { color: var(--accent); }
 .policy-copy li { padding-left: .2em; }
 .policy-copy li + li { margin-top: 10px; }
-.policy-copy a { color: var(--accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .22em; text-decoration-color: #b6b7ff73; }
-.policy-copy a:hover { color: white; text-decoration-color: currentColor; }
-.policy-copy aside {
-  margin-top: 24px;
-  border-left: 2px solid #e3b599;
-  padding-left: 20px;
-  color: #d8d8e1;
-  font-size: .93em;
-  line-height: 1.65;
-}
-.policy-copy aside strong { color: var(--paper); }
 .policy-end { margin-top: 64px; padding-top: 26px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; }
-.policy-end a { color: var(--paper); font-size: 15px; font-weight: 525; text-decoration: none; }
-.policy-end a:last-child { color: var(--muted-foreground); }
+.policy-end a { font-size: 15px; font-weight: 525; }
 .policy-end span { margin-left: 5px; }
 
 @media (max-height: 560px) { .policy-index { position: static; } }
 @media (max-width: 800px) {
-  .policy-hero { padding-block: 36px 96px; }
-  .policy-hero img { object-position: 92% 60%; }
-  .policy[data-page=terms] .policy-hero img { object-position: 73% 60%; }
-  .policy .policy-hero::before, .policy[data-page=terms] .policy-hero::before {
-    background: linear-gradient(#0b102144, #0b1021b8 53%, transparent 83%);
+  .guide-banner { padding-block: 42px 78px; }
+  .guide-banner > img { object-position: 88% 60%; }
+  .guide-page[data-scene="manzanita"] .guide-banner > img { object-position: 73% 60%; }
+  .guide-page[data-scene] .guide-banner::before {
+    background: linear-gradient(#0b10218c, #0b1021d9 55%, #0b10218c 73%, transparent 92%);
   }
-  .policy-hero h1 { font-size: clamp(42px, 12vw, 72px); margin-block: 17px 14px; }
-  .policy-summary { font-size: 17px; }
+  .guide-page h1 { font-size: clamp(40px, 9vw, 60px); }
+  .policy h1 { font-size: clamp(42px, 11vw, 68px); }
   .policy-body { display: block; margin-top: 0; }
   .policy-index { position: static; border-bottom: 1px solid var(--border); margin-bottom: 36px; }
   .policy-index summary { padding: 17px 0; }
   .policy-index ol { padding: 0 0 14px; }
   .policy-index a { padding-block: 12px; }
-  .policy-copy { font-size: 16.5px; }
-  .policy-copy section + section { margin-top: 32px; padding-top: 32px; scroll-margin-top: -16px; }
+  .policy-copy section + section { margin-top: 32px; padding-top: 32px; }
+}
+@media (max-width: 700px) {
+  .community-page .instructions :is(dl, ol) { grid-template-columns: 1fr; gap: 20px; }
 }
 @media print {
-  :root { color-scheme: light; }
-  .masthead, footer, .policy-hero img, .policy-hero::before, .policy-index, .policy-tabs, .policy-end { display: none; }
-  .wrap, .policy-hero { padding: 0; }
-  body, .policy * { color: #171717 !important; background: white; text-shadow: none; }
-  .policy-hero h1 { font-size: 32pt; }
+  .masthead, .site-footer, .guide-banner > img, .guide-banner::before, .policy-index, .policy-tabs, .policy-end { display: none; }
+  .wrap, .guide-page, .guide-banner { padding: 0; }
+  body, .policy * { color: #171717 !important; background: white; text-shadow: none !important; }
+  .policy h1 { font-size: 32pt; }
   .policy-body { display: block; margin: 24pt 0 0; }
-  .policy-copy, .policy-summary { font-size: 11pt; line-height: 1.45; max-width: none; }
-  .policy-copy h2 { font-size: 16pt; break-after: avoid; margin-bottom: 8pt; }
+  .policy .guide-copy, .policy .lede { font-size: 11pt; line-height: 1.45; max-width: none; }
+  .policy h2 { font-size: 16pt; break-after: avoid; margin-bottom: 8pt; }
   .policy-copy section + section { margin-top: 16pt; padding-top: 16pt; border-color: #ccc; }
   .policy-copy p, .policy-copy li { orphans: 3; widows: 3; }
 }

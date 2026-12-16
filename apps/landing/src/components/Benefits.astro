@@ -1,0 +1,74 @@
+---
+import { asset } from '../lib/utils';
+
+const benefits = [
+  {
+    title: 'Keep your conversations',
+    description: 'Save posts and replies as signed Markdown files. Back them up, open them in Obsidian or read them in a text editor.',
+    icon: 'M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z M3 10h18',
+    link: 'Inspect a thread', href: '#files',
+  },
+  {
+    title: 'Choose who you hear from',
+    description: 'Switch between your community, people you follow and a wider network. Blocks apply across all three feeds.',
+    icon: 'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+    link: 'Browse channels', href: '#channels', id: 'feeds',
+  },
+  {
+    title: 'Write together',
+    description: 'Invite a friend into a draft by link. They can write from a browser, and you can see who wrote each line.',
+    icon: 'm14 6 4 4M4 20l4.5-1L21 6.5a2.8 2.8 0 0 0-4-4L4.5 15 4 20Zm10 0h7',
+    link: 'See a shared draft', href: 'collaborate.webp', scene: 'collaborate',
+  },
+  {
+    title: 'Search your history offline',
+    description: 'Bring in posts from X, Bluesky and Substack. Search your local library by phrase, person or tag.',
+    icon: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
+    link: 'See search results', href: 'find.webp', scene: 'find',
+  },
+  {
+    title: 'Get to know someone',
+    description: 'Ask a question, compare public answers or start a poll. When text runs out, invite a friend to a call.',
+    icon: 'M21 15a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9ZM8 12v-2m4 2V8m4 4v-1',
+    link: 'Answer a question', href: '#questions', id: 'play',
+  },
+  {
+    title: 'Pick your own AI',
+    description: 'Catch up on a thread with a local model, Codex or Claude Code. Review what you send, or skip AI entirely.',
+    icon: 'm3 8 5 4-5 4m8 1h9m-2-14v6m-3-3h6',
+    link: 'Try Vibe AI', href: '#vibe', id: 'agents',
+  },
+];
+---
+<section class="home-section" id="benefits" aria-labelledby="benefits-title">
+  <h2 id="benefits-title" class="section-heading">What you can do with MDT</h2>
+  <ul>
+    {benefits.map(({title, description, icon, link, href, scene, id}) => (
+      <li id={id}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d={icon}/></svg>
+        <h3>{title}</h3>
+        <p>{description}</p>
+        <a href={scene ? asset('images/' + href) : href} data-tour-start={scene} aria-haspopup={scene ? 'dialog' : undefined}>
+          {link} <span aria-hidden="true">{scene ? '↗' : '↓'}</span>
+        </a>
+      </li>
+    ))}
+  </ul>
+</section>
+<style>
+  ul { display:grid; grid-template-columns:repeat(3, 1fr); gap:40px 5%; margin-top:42px; }
+  li { display:flex; flex-direction:column; align-items:start; border-top:1px solid var(--border); padding-top:28px; }
+  svg { color:var(--accent); margin-bottom:17px; }
+  h3 { font-size:clamp(19px,1.6vw,22px); line-height:1.25; font-weight:555; letter-spacing:-.04em; }
+  p { color:var(--muted-foreground); font-size:16px; line-height:1.56; margin:10px 0 14px; }
+  a { margin-top:auto; color:var(--accent); font-size:14px; font-weight:500; padding-block:5px; }
+  a span { display:inline-block; margin-left:3px; }
+  a:hover { color:white; }
+  @media(max-width:900px) { ul { grid-template-columns:repeat(2,1fr); gap:26px 6%; } }
+  @media(max-width:600px) {
+    ul { grid-template-columns:1fr; gap:16px; margin-top:24px; }
+    li { position:relative; padding:20px 0 0 36px; }
+    svg { position:absolute; left:0; width:21px; top:19px; }
+    p { margin:6px 0; font-size:15px; }
+  }
+</style>

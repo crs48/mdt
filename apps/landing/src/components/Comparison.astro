@@ -1,0 +1,99 @@
+---
+const features = ['Where posts live', 'What you see', 'What you can take with you'];
+const platforms = [
+  {
+    name: 'MDT',
+    answers: [
+      'Signed Markdown files on your computer, shared peer to peer.',
+      'Community, Following or Explore. No paid placement.',
+      'Keep saved threads, media and signatures. Read posts offline in any text editor.',
+    ],
+  },
+  {
+    name: 'Bluesky',
+    answers: [
+      'A personal data server on the AT Protocol.',
+      'Following, Discover and custom feeds made by the community.',
+      'Move your account to another host. Download your public data and media separately.',
+    ],
+  },
+  {
+    name: 'Mastodon',
+    answers: [
+      'A server you choose or run yourself.',
+      'A chronological, ad-free home feed across servers.',
+      'Move followers to another server. Export older posts and media as a separate archive.',
+    ],
+  },
+  {
+    name: 'X',
+    answers: [
+      'On X’s servers.',
+      'For You or Following. Promoted posts can appear.',
+      'Request a ZIP archive with a snapshot of your account.',
+    ],
+  },
+];
+---
+<section id="compare" class="home-section" aria-labelledby="comparison-title">
+  <h2 id="comparison-title" class="section-heading">How MDT compares</h2>
+  <table aria-labelledby="comparison-title">
+    <thead><tr><th scope="col">Platform</th>{features.map(feature => <th scope="col">{feature}</th>)}</tr></thead>
+    <tbody>
+      {platforms.map(({name, answers}) => (
+        <tr>
+          <th scope="row">{name}</th>
+          {answers.map((answer, i) => <td><span aria-hidden="true">{features[i]}</span>{answer}</td>)}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <div class="foot">
+    <p>MDT can import your posts from X, Bluesky and Substack. Available history varies. Your followers stay on the original platform.</p>
+    <details>
+      <summary>Sources</summary>
+      <ul>
+        <li>MDT <a href="#files">Files</a> <a href="https://github.com/crs48/mdt/blob/main/docs/COMMUNITY.md">Community</a></li>
+        <li>Bluesky <a href="https://atproto.com/guides/overview">Hosting</a> <a href="https://bsky.social/about/blog/5-19-2023-user-faq">Feeds</a> <a href="https://atproto.com/guides/account-migration">Migration</a></li>
+        <li>Mastodon <a href="https://joinmastodon.org/">Home feed</a> <a href="https://docs.joinmastodon.org/user/moving/">Moving accounts</a></li>
+        <li>X <a href="https://help.x.com/en/using-x/x-timeline">Timeline</a> <a href="https://help.x.com/en/managing-your-account/how-to-download-your-x-archive">Archive</a></li>
+      </ul>
+    </details>
+  </div>
+</section>
+<style>
+  table { width:100%; margin-top:34px; border-spacing:0; border-collapse:separate; text-align:left; color:#c4c6d1; font-size:15px; line-height:1.55; }
+  th,td { padding:22px 20px; vertical-align:top; border-bottom:1px solid var(--border); }
+  th { width:16%; font-size:17px; font-weight:565; letter-spacing:-.025em; color:var(--foreground); }
+  td:nth-child(2) { width:24%; }
+  td:nth-child(3) { width:27%; }
+  thead th { font-size:13px; color:var(--muted-foreground); font-weight:510; letter-spacing:-.01em; width:auto; border:0; padding-block:10px 15px; }
+  tbody tr:first-child > * { background:#1d1f33; color:#e3e4f9; border-block:1px solid #424569; }
+  tbody tr:first-child th { border-left:1px solid #424569; color:#bec2ff; border-radius:12px 0 0 12px; }
+  tbody tr:first-child td:last-child { border-right:1px solid #424569; border-radius:0 12px 12px 0; }
+  td span { display:none; }
+  .foot { display:flex; align-items:start; justify-content:space-between; gap:14px; margin:19px 0 0; font-size:14px; color:var(--muted-foreground); line-height:1.6; }
+  .foot p { max-width:650px; }
+  summary { color:var(--accent); list-style:none; text-align:right; padding:8px 0; margin-top:-8px; }
+  summary:after { content:' +'; }
+  [open] summary:after { content:' −'; }
+  li { display:flex; flex-wrap:wrap; column-gap:12px; padding-block:4px; color:var(--foreground); }
+  li a { color:var(--accent); text-decoration:underline; text-underline-offset:3px; text-decoration-color:#535979; }
+  li a:hover,summary:hover { color:white; }
+  @media(max-width:850px){
+    th,td { padding:16px 10px; }
+    table { font-size:14px; }
+    .foot { display:block; }
+    summary { text-align:left; margin-top:4px; }
+  }
+  @media(max-width:700px){
+    table,tbody,tr,th { display:block; width:100%; }
+    table { margin-top:26px; }
+    thead { position:absolute; clip-path:inset(50%); height:1px; width:1px; overflow:hidden; }
+    tbody tr { padding:19px 15px; border-bottom:1px solid var(--border); }
+    tbody tr:first-child { border:1px solid #424569; background:#1d1f33; border-radius:12px; }
+    tbody th,tbody td,tbody tr:first-child > *,tbody tr:first-child th,tbody tr:first-child td:last-child { padding:0; border:0; background:none; }
+    tbody td,td:nth-child(2),td:nth-child(3) { display:grid; grid-template-columns:30% 1fr; gap:12px; width:auto; margin-top:10px; }
+    td span { display:block; font-size:12px; color:var(--muted-foreground); line-height:1.45; padding-top:2px; }
+  }
+</style>

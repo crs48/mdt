@@ -1,65 +1,37 @@
 ---
 import Site from '../layouts/Site.astro';
-import FeedExample from '../components/FeedExample.astro';
-import VibeExample from '../components/VibeExample.astro';
+import Playground from '../components/Playground';
+import Benefits from '../components/Benefits.astro';
+import Comparison from '../components/Comparison.astro';
 import DownloadLink from '../components/DownloadLink.astro';
 import Downloads from '../components/Downloads.astro';
+import Scene from '../components/Scene.astro';
 import Tour from '../components/Tour.astro';
-import ThreadDemo from '../components/ThreadDemo';
+import OwnershipDemo from '../components/OwnershipDemo';
 import { asset } from '../lib/utils';
 import '../styles/home.css';
 
-const shots = {
-  compose: {
-    name: 'Rich text', width: 1240, height: 1048,
-    description: 'Taylor drafts an invitation to spend a weekend together on the Oregon coast.',
-  },
-  markdown: {
-    name: 'Markdown', width: 1240, height: 1046,
-    description: 'Switch to Markdown and the very same invitation is plain text you can edit.',
-  },
-  collaborate: {
-    name: 'Write together', width: 1240, height: 1704,
-    description: 'Rae joins the draft by link and adds an offer to drive. Each line has a credit.',
-  },
-  replies: {
-    name: 'Thread', width: 950, height: 1626,
-    description: 'The replies fill in the details. Noa takes the train, Rae drives and Mira has coffee waiting.',
-  },
-  find: {
-    name: 'Before the trip', width: 1824, height: 1120,
-    description: 'Search for Manzanita to find the house with the big porch and the plan for getting there.',
-  },
-  memory: {
-    name: 'After the trip', width: 1824, height: 1120,
-    description: 'The same search, back home. Now it brings back the voices of friends on the beach.',
-  },
-};
-const writing = ['compose', 'markdown', 'collaborate'] as const;
-const search = ['find', 'memory'] as const;
-const imagePath = (name: string) => asset(`images/${name}.webp`);
+const gallery = ['compose','markdown','collaborate','replies','poll','map','find','memory','vibe'] as const;
+
 const questions = [
-  ['How does MDT work without ads?', 'MDT is open source. Your computer stores your library and can send public posts directly to other readers. That spreads the cost of hosting across the network. There are still servers for discovery, relays, and optional public copies. MDT charges no subscription. If you connect a paid AI service, its usual fees and limits apply.'],
-  ['What can I do with just one friend?', 'Invite them to write a post with you or join a call in their browser. Only the host needs MDT. Recording starts only after both people agree. Published posts are public, even when you write them together.'],
-  ['What can other people access?', 'Peers can download public posts and their attachments from your library. They can’t browse your folders through MDT. Turning on discovery lists your public profile and peer location with a tracker. A signature lets readers verify that the post hasn’t changed since the author signed it.'],
-  ['Can I limit what I share from my computer?', 'Posts and media take up space on your computer. Sharing uses bandwidth while MDT runs. Open Network to see how much you’ve sent and received. You can pause peer uploads and still read, write, and download posts. Discovery and public web copies have separate controls.'],
-  ['Can I keep using Bluesky?', 'Yes. Connect your account to import posts. If you turn on discovery, MDT can find people you follow who have verified their Bluesky profiles on MDT. You can also publish to both places and keep a signed Markdown copy on your computer.'],
-  ['Can I bring my existing posts?', 'You can import from Bluesky, X and Substack. Available history varies by service. X and Substack exports can help bring in older posts. Imports stay local until you choose to share them.'],
-  ['Does my computer have to stay on?', 'You can search and read your library offline. For others to read a post while your computer is off, another peer must have a copy online or you can opt into storing a public copy on a server.'],
-  ['What happens to photos and recordings?', 'They live alongside the Markdown. When you share a bundle, the post and its attachments travel together. MDT checks the files against their original hashes.'],
-  ['Can I edit or withdraw a post?', 'An edit creates a signed revision. A withdrawal asks participating apps to stop listing and sharing the post. Someone who already has a copy may keep it.'],
-  ['What does Vibe share with my model?', 'A new chat can include excerpts from the page you’re viewing. Check the attachments before you send and remove any you want to leave out. Broader library access is off by default. If you use a cloud model, the provider receives your conversation and attached context. Its own data policies apply.'],
-  ['Can other people tell when I use AI?', 'When you use a Vibe draft, MDT signs an AI badge into the post. You can hide the model name and still keep the badge. Sharing an excerpt of the chat is optional.'],
-  ['Can I connect my own agent?', 'Yes. By default, MCP lets your agent search and read public posts stored on this device. You can separately allow access to private imports, searches on a public tracker, and proposals. If your agent proposes a post, a follow, or a feed change, you can review it in Vibe’s Pending actions. It only takes effect if you approve it.'],
-  ['Can someone train AI on my public posts?', 'Yes. Anyone who receives a public post can copy it, including for training.'],
+  ['How does peer-to-peer sharing work?', 'MDT stores posts on your device. A peer with a copy can share it directly with another person. Optional caches help when peers are offline. You can still search and read whatever you’ve already saved.'],
+  ['Are my posts private?', 'Published posts are public, even with an invitation. Anyone who receives a post can keep a copy. Your imports stay local unless you choose to share them.'],
+  ['Do I need an invitation?', 'You can start locally. To join the community, request an invitation from the welcome screen. You can send a link to a friend directly or find people through Bluesky. Invitations shape the community feed. Published posts are public.'],
+  ['Can I bring my old posts?', 'MDT supports imports from Bluesky, X and Substack. Coverage varies by service. X and Substack exports can help recover older posts. Imports stay local until you choose to share them.'],
+  ['Does everyone need the desktop app?', 'A friend can open a shared draft or join a call in their browser. The host runs MDT. Both people have to agree before recording begins.'],
+  ['Can I open my posts in Obsidian?', 'You can export individual posts as Markdown. Our signed files use TOML metadata, which Obsidian doesn’t treat as note properties. The example folder includes linked reading copies. There’s no automatic vault sync. Annotate a copy to keep the original signature intact.'],
+  ['Can I change my mind after publishing?', 'An edit creates a signed revision. A withdrawal asks participating apps to stop listing and sharing the post. Anyone who received a copy can keep it, republish it or use it for training.'],
+  ['What gets sent to an AI model?', 'Using Vibe is optional. A new chat can include excerpts from your current page. Review the attachments and remove anything you don’t want to share. Broader library access is off by default. Cloud providers receive the conversation and attached context you send.'],
+  ['How do I know when someone used AI?', 'When you use a Vibe draft, MDT signs an AI badge into the post. You can hide the model name. MDT can’t identify every piece of text written with another tool.'],
+  ['What should I back up?', 'Keep your full profile somewhere private, including the library, media, proofs and keys. Preview formats can change, so keep a compatible reader too. To share a post, use an export. Your profile can contain private imports and signing keys.'],
 ];
 ---
 <Site>
   <main id="main">
     <section class="intro" aria-labelledby="headline">
-      <img class="landscape" src={imagePath('twilight')} width="1983" height="793" fetchpriority="high" alt="" />
-      <h1 id="headline">A social network <em>of your own.</em></h1>
-      <p>Write with friends and choose what comes first in your feed.<br class="wide-break" /> Keep your posts as Markdown files. MDT is free and has no ads.</p>
+      <img class="landscape" src={asset('images/twilight.webp')} width="1983" height="793" fetchpriority="high" alt="" />
+      <h1 id="headline">Social media <em>worth keeping.</em></h1>
+      <p>A social network with no ads and a feed you control.<br class="wide-break" /> MDT saves posts and replies as Markdown files on your computer.</p>
       <div class="actions">
         <DownloadLink />
         <a class="button secondary" href={asset('request/')}>Request an invitation</a>
@@ -70,152 +42,67 @@ const questions = [
           </svg>Take a tour
         </a>
       </div>
-      <a class="sample-link" href="#files">Read a sample thread without an account <span aria-hidden="true">↓</span></a>
+      <a class="sample-link" href="#compare">Compare MDT with Bluesky, Mastodon and X <span aria-hidden="true">↓</span></a>
     </section>
-    <figure class="showcase" id="product">
-      <a class="workspace" href={imagePath('feed')} aria-label="Enlarge the MDT feed" aria-haspopup="dialog"
-         data-shot="It starts with a question in #firstlight. What does morning look like where you are?">
-        <div class="titlebar" aria-hidden="true"><span></span><span></span><span></span><b>MDT</b></div>
-        <picture>
-          <source media="(max-width:640px)" srcset={imagePath('feed-mobile')} width="780" height="1688" />
-          <img src={imagePath('feed')} width="2560" height="1640" fetchpriority="high" alt="Mira shares a Portland sunrise in MDT and friends reply from around the coast." />
-        </picture>
-      </a>
+    <figure id="product" class="showcase">
+      <Scene name="feed"/>
       <figcaption>
-        <span><strong>Home</strong> &nbsp; / &nbsp; Photos, video, and audio in one thread</span>
-        <a href={imagePath('feed')} id="expand" aria-label="Expand the workspace screenshot">
-          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.45" fill="none" aria-hidden="true"><path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"/></svg>Expand
-        </a>
+        <span><b>MDT for desktop</b> &nbsp; / &nbsp; Photos, video and audio in a single thread</span>
+        <a class="line-link" href="#files">See the files behind a thread <span aria-hidden="true">↓</span></a>
       </figcaption>
     </figure>
+    <div hidden>{gallery.map(name => <Scene name={name}/>)}</div>
     <Tour />
 
-    <section class="story chapter">
-      <div class="preface">
-        <p class="eyebrow">A weekend with #firstlight</p>
-        <h2>“What if we all watched<br class="wide-break"/> the <em>same sunrise?</em>”</h2>
-        <p>Mira posts a photo of Portland at dawn. Noa replies with a video of birds over Vancouver. Rae sends a recording of waves breaking in Seattle.</p>
-        <p>A year of trading sunrises later, they know the sound of each other’s mornings. They’ve never met. Then Taylor asks the question that gets everyone looking at train times.</p>
-      </div>
-      <div class="feature-row" data-switcher>
-        <div class="copy">
-          <h3>One invitation,<br/> written together.</h3>
-          <p>Taylor picks a weekend on the Oregon coast. Rae opens the draft from a link and adds a line about three spare seats from Portland.</p>
-          <p>Switch between rich text and Markdown, or choose <strong>Write together</strong> to see who wrote each line.</p>
-          <div class="modes" role="group" aria-label="Show the invitation in different editing modes">
-            {writing.map((name, i) => <button aria-pressed={i === 0}>{shots[name].name}</button>)}
-          </div>
-        </div>
-        <div class="stage writing">
-          {writing.map((name, i) =>
-            <a href={imagePath(name)} data-shot={shots[name].description} hidden={i !== 0} aria-haspopup="dialog">
-              <img src={imagePath(name)} width={shots[name].width} height={shots[name].height} loading="lazy" alt={shots[name].description} />
-            </a>
-          )}
-        </div>
-      </div>
-
-      <div class="feature-row reverse">
-        <div class="copy">
-          <h3>A feed that helps you show up.</h3>
-          <p>Taylor’s flying in from Oakland. Noa’s train from Vancouver stops in Portland. The beach is still a long drive away.</p>
-          <p>Try <strong>Lend a hand</strong> to see the request Rae might have missed. Each example sorts the same posts. In MDT you can change the rules for your Morning feed.</p>
-          <a class="inline-link" href={imagePath('replies')} data-shot={shots.replies.description} aria-haspopup="dialog">
-            <img src={imagePath('replies')} width="950" height="1626" loading="lazy" alt={shots.replies.description} hidden />
-            Read the planning thread <span aria-hidden="true">↗</span>
-          </a>
-        </div>
-        <FeedExample />
-      </div>
-
-      <section id="agents" class="feature-row" aria-labelledby="agents-heading">
-        <div class="copy">
-          <p class="eyebrow">AI agents</p>
-          <h2 id="agents-heading">Ask Vibe.</h2>
-          <p>Missed a week of plans? Give Vibe the thread and ask who still needs a ride. Ask it to draft a reply or move replies higher in your Morning feed. You can review both before you decide.</p>
-          <p>Run a model on your computer or connect <strong>Codex</strong> or <strong>Claude Code</strong> through its installed CLI. Check the attached posts before sending. Cloud providers receive those posts along with your message.</p>
-          <div class="agent-links">
-            <a class="inline-link" href={asset('images/vibe.png')} data-shot="Vibe turns a ferry ride into a short story with Claude. The chips show which posts are attached." aria-haspopup="dialog">
-              <img src={asset('images/vibe.png')} alt="Vibe chat with Claude beside the MDT feed, with five posts and a selected post attached." width="1240" height="800" loading="lazy" hidden />
-              See Vibe in MDT <span aria-hidden="true">↗</span>
-            </a>
-            <a class="inline-link" href="https://github.com/crs48/mdt/blob/main/docs/VIBE.md#model-settings">Set up Vibe <span aria-hidden="true">↗</span></a>
-            <a class="inline-link" href="https://github.com/crs48/mdt/blob/main/docs/CLI.md#mcp">Give your agent read-only access via MCP <span aria-hidden="true">↗</span></a>
-          </div>
-        </div>
-        <VibeExample />
-      </section>
+    <Benefits />
+    <section id="playground" class="home-section" aria-labelledby="playground-title">
+      <Playground client:load />
     </section>
+    <Comparison />
 
-    <section id="vision" class="chapter vision">
-      <div class="preface">
-        <p class="eyebrow">Our vision</p>
-        <h2>Less time scrolling.<br/><em>More mornings like this.</em></h2>
-        <p>On Saturday, they walk down to the beach in Manzanita before dawn. For once, nobody has to ask what morning looks like where the others are.</p>
+    <section id="files" class="home-section files" aria-labelledby="file-heading">
+      <div class="file-intro" id="how-it-works">
+        <div>
+          <p class="eyebrow">Data ownership</p>
+          <h2 id="file-heading" class="section-heading">Every reply is <em>a file.</em></h2>
+        </div>
+        <p>Choose a post to see its Markdown and inspect the signed original. Download the whole example without installing MDT.</p>
       </div>
-      <img src={imagePath('manzanita')} width="1983" height="793" alt="Friends sit together on driftwood as dawn breaks over the Oregon coast." loading="lazy" />
-      <div class="letter">
-        <p>We love that a stranger on the internet can become one of the most important people in your life.</p>
-        <p>That’s what we want social software to be good at. Helping you find each other, giving you a reason to get together, and letting you keep what you made along the way.</p>
-        <p>So we’re building MDT around a small promise. Even if this app disappears, you can still open the first thing you wrote to each other.</p>
+      <OwnershipDemo client:visible />
+      <div class="file-notes">
+        <p><strong>Open it offline.</strong> Unzip the folder and open the linked notes in <a href="https://obsidian.md/help/data-storage">Obsidian</a> or any text editor. Edit the reading copies and leave the signed originals intact.</p>
+        <a href={asset('format/')} class="line-link">Explore the file format ↗</a>
       </div>
     </section>
 
-    <section id="how-it-works" class="chapter">
-      <div class="feature-row" data-switcher>
-        <div class="copy">
-          <p class="eyebrow">Your library</p>
-          <h2>Keep the whole story.</h2>
-          <p>Search for “Manzanita” before the trip and you’ll find the house with the big porch. Search again back home and you’ll find a recording of everyone laughing over the waves.</p>
-          <p>MDT saves posts and media on your device and shares them peer to peer. You can search your library offline, back it up, or open it in your favorite editor.</p>
-          <div class="modes" role="group" aria-label="Compare search results">
-            {search.map((name, i) => <button aria-pressed={i === 0}>{shots[name].name}</button>)}
-          </div>
+    <section id="vision" aria-labelledby="philosophy-heading">
+      <div class="vision-title">
+        <p class="eyebrow">Our philosophy</p>
+        <h2 id="philosophy-heading">More time with people.<br/><em>Less time performing.</em></h2>
+      </div>
+      <img src={asset('images/manzanita.webp')} alt="Friends sitting together on a beach on the Oregon coast." width="1983" height="793" loading="lazy"/>
+      <dl>
+        <div>
+          <dt>Your attention is yours.</dt>
+          <dd>A friend asking for help should be able to reach you without paying for visibility. There are no sponsored slots in MDT. You decide whose posts to read.</dd>
         </div>
-        <div class="stage library">
-          {search.map((name, i) =>
-            <a href={imagePath(name)} data-shot={shots[name].description} hidden={i !== 0} aria-haspopup="dialog">
-              <picture>
-                <source media="(max-width:520px)" srcset={imagePath(name + '-mobile')} width="780" height="1688" />
-                <img src={imagePath(name)} width={shots[name].width} height={shots[name].height} loading="lazy" alt={shots[name].description} />
-              </picture>
-            </a>
-          )}
+        <div>
+          <dt>Your words should outlast us.</dt>
+          <dd>We believe in <a href="https://interoperable.md/">files you control</a>. If MDT closes tomorrow, you can still read the conversations you saved and use them with tools you choose.</dd>
         </div>
-      </div>
-
-      <div id="files" class="files-head">
-        <h3>Every reply is a file.</h3>
-        <p>Read the thread here, then choose a post to see the signed Markdown you can keep.</p>
-      </div>
-      <ThreadDemo client:visible />
-      <div class="file-links">
-        <span>Fictional friends. Real signed files.</span>
-        <a href={asset('format/')}>Explore the file format ↗</a>
-        <a href={asset('examples/mdt-example-thread.zip')} download>Download the thread ↓</a>
-      </div>
-      <p class="reader-note">
-        Have a post ID? <a href="https://tracker.mdt.sh/">Open the public reader ↗</a>
-        to see posts shared with that tracker. No account or app required.
-      </p>
+        <div>
+          <dt>Leave room for play.</dt>
+          <dd>A poll for six friends is a success if all six laugh. We build for small groups, odd interests and conversations that end with plans to meet up.</dd>
+        </div>
+      </dl>
     </section>
 
-    <section id="faq" class="chapter questions">
+    <section id="faq" class="questions">
       <h2 class="section-heading">Common questions</h2>
       <div>{questions.map(([title, answer]) =>
         <details class="faq-item"><summary>{title}</summary><p>{answer}</p></details>
       )}</div>
     </section>
-    <Downloads heading="Bring a friend." />
+    <Downloads heading="Download MDT" />
   </main>
 </Site>
-<script>
-  document.querySelectorAll('[data-switcher]').forEach(section => {
-    const buttons = section.querySelectorAll('button');
-    const shots = section.querySelectorAll<HTMLElement>('[data-shot]');
-    buttons.forEach((button,i) => button.addEventListener('click', () => {
-      buttons.forEach((other,j) => other.setAttribute('aria-pressed', String(i === j)));
-      shots.forEach((shot,j) => { shot.hidden = i !== j; });
-    }));
-  });
-</script>
