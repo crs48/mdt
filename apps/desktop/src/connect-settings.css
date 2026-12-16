@@ -1,0 +1,110 @@
+.connect-settings h3,
+.connect-settings .connect-check,
+.connect-save {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.connect-settings h3 svg {
+  color: var(--muted-foreground);
+}
+
+.connect-settings p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.connect-settings fieldset {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin: 15px 0 0;
+  border: none;
+  padding: 0;
+}
+
+.connect-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+}
+
+.connect-settings label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.connect-settings select,
+.connect-settings input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  padding: 6px 9px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 400;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+}
+
+.connect-settings select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.connect-fields + p,
+.connect-check + p {
+  margin-top: -7px;
+  font-size: 12px;
+}
+
+.connect-settings .connect-check {
+  cursor: pointer;
+  font-weight: 400;
+}
+
+.connect-settings input[type="checkbox"] {
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary);
+}
+
+.connect-callers > div {
+  max-height: 154px;
+  overflow: auto;
+  margin-top: 6px;
+}
+
+.connect-callers .connect-check {
+  padding: 6px;
+  border-radius: 5px;
+  overflow-wrap: anywhere;
+}
+
+.connect-callers .connect-check:hover {
+  background: var(--accent);
+}
+
+.connect-callers code {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.connect-save {
+  flex-wrap: wrap;
+}
+
+.connect-settings [role="alert"] {
+  color: var(--destructive);
+}

@@ -5,10 +5,12 @@ export function LivePanel({
   live,
   close,
   disabled,
+  invitation,
 }: {
   live: LiveRoom;
   close?: () => void;
   disabled?: boolean;
+  invitation?: React.ReactNode;
 }) {
   const state = useSyncExternalStore(live.subscribe, live.snapshot);
   const [copy, set] = useState("");
@@ -35,6 +37,7 @@ export function LivePanel({
           </button>
         )}
       </div>
+      {live.link && !state.locked && invitation}
       {copy && <small>{copy}</small>}
       {!state.locked && (
         <small>

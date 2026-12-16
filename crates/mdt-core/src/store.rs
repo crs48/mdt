@@ -254,6 +254,7 @@ impl Store {
         crate::outbox::initialize(db)?;
         crate::revisions::initialize(db)?;
         crate::circles::initialize(db)?;
+        crate::connect::initialize(db)?;
         crate::morning::initialize(db)?;
         crate::questions::initialize(db)?;
         crate::public_profile::initialize(db)?;
@@ -811,7 +812,10 @@ impl Store {
         self.write(|db| {
             if enabled {
                 db.execute("INSERT INTO follows VALUES(?,?) ON CONFLICT(author) DO UPDATE SET name=excluded.name", params![author,name])?;
-            } else { db.execute("DELETE FROM follows WHERE author=?", [author])?; }
+            } else {
+                db.execute("DELETE FROM follows WHERE author=?", [author])?;
+                crate::connect::unfollow(db, author)?;
+            }
             Ok(())
         })
     }
@@ -831,6 +835,7 @@ impl Store {
         ensure!(valid_id(author), "Invalid public key");
         self.write(|db| {
             db.execute("INSERT OR IGNORE INTO blocked VALUES(?)", [author])?;
+            crate::connect::forget(db, author)?;
             Ok(())
         })
     }

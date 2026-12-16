@@ -414,6 +414,15 @@ impl Host {
             import_wake: Arc::new(tokio::sync::Notify::new()),
         })
     }
+    /// Circle updates and connection invitations share one encrypted mailbox.
+    pub fn mail_sync_enabled(&self) -> Result<bool> {
+        match self.store.setting("circle-sync")?.as_deref() {
+            Some("on") => Ok(true),
+            Some("off") => Ok(false),
+            _ => Ok(self.discovery.config()?.enabled),
+        }
+    }
+
     pub async fn sync_circles(&self) -> Result<()> {
         use mdt_core::circle_mail::{PAGE, ReadInbox};
         let _guard = self.circle_sync.lock().await;
@@ -1363,11 +1372,7 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
     let circle_mail = tokio::spawn(async move {
         loop {
             let Some(host) = weak.upgrade() else { break };
-            let enabled = match host.store.setting("circle-sync").ok().flatten().as_deref() {
-                Some("on") => true,
-                Some("off") => false,
-                _ => host.discovery.config().is_ok_and(|c| c.enabled),
-            };
+            let enabled = host.mail_sync_enabled().unwrap_or(false);
             if enabled
                 && (!host.device.mobile
                     || host.device.current().is_some_and(|state| state.foreground))

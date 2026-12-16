@@ -12,6 +12,8 @@ export function PostActions({
   onExport,
   onFollow,
   onSaved,
+  onConnect,
+  onTalk,
   children,
 }: {
   post: Post;
@@ -21,6 +23,8 @@ export function PostActions({
   onExport: () => Promise<void>;
   onFollow: () => Promise<void>;
   onSaved: () => Promise<void>;
+  onConnect?: () => void;
+  onTalk?: () => void;
   children: ReactNode;
 }) {
   const [details, setDetails] = useState(false);
@@ -49,6 +53,20 @@ export function PostActions({
             </svg>
           </MenuTrigger>
           <MenuContent className="post-menu">
+            {onTalk && (
+              <MenuItem value="talk" disabled={disabled} onSelect={onTalk}>
+                Want to talk about this?
+              </MenuItem>
+            )}
+            {onConnect && (
+              <MenuItem
+                value="connect"
+                disabled={disabled}
+                onSelect={onConnect}
+              >
+                Connect privately
+              </MenuItem>
+            )}
             <MenuItem value="details" onSelect={() => setDetails(true)}>
               Details & history
             </MenuItem>

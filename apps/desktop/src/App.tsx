@@ -1,6 +1,14 @@
 import { InterestPicks } from "./InterestPicks";
 import { useInterestReading } from "./useInterestReading";
 import { ProfilePage, type ProfileLocation } from "./ProfilePage";
+import { useConnections, type Person } from "./connect";
+import {
+  ConnectProfile,
+  ConnectSheet,
+  ConnectionActivity,
+  SendRoom,
+  ShareViaContact,
+} from "./ConnectPanel";
 import { Network } from "./Network";
 import { Questions, type Destination } from "./Questions";
 import { QuestionFormats, questionCommands, useQuestionPosts } from "./QuestionPost";
@@ -324,6 +332,13 @@ export function App({
   const [activity, setActivity] = useState(false);
   const desktop = isTauri() && data?.mobile === false;
   const alerts = useActivityAlerts(desktop, activity, setActivity);
+  const connections = useConnections(
+    desktop ? data?.author : undefined,
+    activity,
+  );
+  const [calling, setCalling] = useState<Person>();
+  const [writingWith, setWritingWith] = useState<Person>();
+  const updates = alerts.unread || connections.unread;
   const [help, setHelp] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
@@ -791,6 +806,7 @@ export function App({
         e.ctrlKey ||
         e.altKey ||
         directory.section ||
+        connections.target ||
         activity ||
         notificationSettings ||
         social.share ||
@@ -882,6 +898,7 @@ export function App({
   const [introduction, setIntroduction] =
     useState<ReturnType<typeof parseFollow>>();
   const [invitation, setInvitation] = useState<Invitation>();
+  const receiveInvite = useRef<(link: string) => void>(() => {});
   const openInvite = useRef<(next: Invitation) => void>(() => {});
   openInvite.current = (next) => {
     if (invitation?.token === next.token && invitation.kind === next.kind) {
@@ -928,6 +945,7 @@ export function App({
           );
       }
     };
+    receiveInvite.current = receive;
     const stop = watchInvites(receive, () =>
       setError("Unable to open MDT invitations. Try joining in your browser."),
     );
@@ -954,6 +972,27 @@ export function App({
       stop();
     };
   }, [desktop, setError]);
+  function startPrivate(peer: Person, kind: "call" | "write") {
+    connections.show(undefined);
+    setActivity(false);
+    if (busy || inCall || invitation || composing || live) {
+      setError("Finish your current session before inviting someone.");
+      return;
+    }
+    const recipient = { author: peer.author, name: peer.name };
+    if (kind === "call") {
+      setCalling(recipient);
+      navigate("clips");
+      setNotice(
+        "Preview your setup and create an invite for " + peer.name + ".",
+      );
+    } else if (targeted || parts.length || destinations.length) {
+      setError("Finish the current draft before starting a shared one.");
+    } else {
+      setWritingWith(recipient);
+      compose();
+    }
+  }
   function visitProfile(
     author: string,
     name?: string,
@@ -986,6 +1025,8 @@ export function App({
     setVisit(undefined);
     if (composing) rememberSelection();
     if (next !== view) setTrail([]);
+    if (view === "clips" && next !== "clips" && !inCall) setCalling(undefined);
+    if (composing && !live) setWritingWith(undefined);
     if (composing && replyTo) switchDraft(null);
     setComposing(false);
     setPeek(undefined);
@@ -1057,6 +1098,7 @@ export function App({
   }
   function closeComposer() {
     if (busy) return;
+    if (!live) setWritingWith(undefined);
     rememberSelection();
     setComposing(false);
     if (replyTo) {
@@ -1139,6 +1181,8 @@ export function App({
     index: postIndex,
     open: drillInto,
     share: social.setShare,
+    me: data?.author,
+    talk: desktop ? connections.talk : undefined,
     like: (p) => react(p, "like"),
     busy: busy || social.busy,
     media: postMedia,
@@ -1463,6 +1507,7 @@ export function App({
           ),
         );
       setLive(undefined);
+      setWritingWith(undefined);
     }
     publishRequest.current = { content: "", key: "" };
     setLastCrosspost(
@@ -1754,6 +1799,18 @@ export function App({
       {live ? (
         <LivePanel
           live={live}
+          invitation={
+            desktop && (
+              <SendRoom
+                connections={connections}
+                people={people}
+                kind="write"
+                initial={writingWith}
+                link={live.link}
+                expires={live.expires}
+              />
+            )
+          }
           disabled={busy}
           close={() =>
             action(async () => {
@@ -1766,6 +1823,7 @@ export function App({
               } finally {
                 live.stop();
                 setLive(undefined);
+                setWritingWith(undefined);
               }
             })
           }
@@ -2186,10 +2244,37 @@ export function App({
           <ActivityAlerts expanded />
         </Sheet>
       )}
+      {desktop && connections.target && (
+        <ConnectSheet
+          connections={connections}
+          start={startPrivate}
+          people={people}
+          following={
+            !!data?.contacts.some(
+              (p) => p.author === connections.target?.author,
+            )
+          }
+        />
+      )}
       {activity && !notificationSettings && (
         <Sheet title="Activity" close={() => setActivity(false)}>
           {desktop && (
             <ActivityAlerts customize={() => setNotificationSettings(true)} />
+          )}
+          {desktop && (
+            <ConnectionActivity
+              connections={connections}
+              start={startPrivate}
+              join={(link) => {
+                setActivity(false);
+                receiveInvite.current(link);
+              }}
+              open={(post) => {
+                setActivity(false);
+                navigate("feed");
+                setPeek(post);
+              }}
+            />
           )}
           <TagActivity
             tokens={directory.tokens}
@@ -2211,6 +2296,9 @@ export function App({
       )}
       {social.share && (
         <Sheet title="Share post" close={() => social.setShare(undefined)}>
+          {desktop && (
+            <ShareViaContact connections={connections} post={social.share} />
+          )}
           <ShareOptions
             post={social.share}
             reposted={!!social.counts[social.share.id]?.reposted}
@@ -2291,6 +2379,11 @@ export function App({
         </Button>
         <Directory
           state={directory}
+          connect={
+            desktop
+              ? (author, name) => connections.show({ author, name })
+              : undefined
+          }
           person={view === "profile" ? currentProfile?.author ?? "" : person}
           tag={view === "profile" ? "" : tag}
           choose={(kind, id) => {
@@ -2370,10 +2463,8 @@ export function App({
             {view === "feed" && (
               <Button
                 variant="ghost"
-                className={alerts.unread ? "activity-unread" : undefined}
-                aria-label={
-                  alerts.unread ? "Activity, new updates" : "Activity"
-                }
+                className={updates ? "activity-unread" : undefined}
+                aria-label={updates ? "Activity, new updates" : "Activity"}
                 data-tip="Activity"
                 onClick={() => setActivity(true)}
               >
@@ -2724,6 +2815,21 @@ export function App({
                       {visible.length} loaded
                     </span>
                   )}
+                  {desktop && person && person !== data?.author && (
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        connections.show({
+                          author: person,
+                          name:
+                            people.find(([id]) => id === person)?.[1] ||
+                            short(person),
+                        })
+                      }
+                    >
+                      Connect
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     className="density"
@@ -2801,7 +2907,10 @@ export function App({
                           })
                         }
                       >
-                        <UsersRound size={15} /> Write together
+                        <UsersRound size={15} />{" "}
+                        {writingWith
+                          ? "Write with " + writingWith.name
+                          : "Write together"}
                       </Button>
                     )
                   }
@@ -2983,8 +3092,9 @@ export function App({
                     onFocus={() => select(post.id)}
                     onClick={(e) => {
                       if (
+                        e.currentTarget.contains(e.target as Node) &&
                         !(e.target as HTMLElement).closest(
-                          "button,a,input,textarea,video,audio,summary,.post-details",
+                          "button,a,input,textarea,video,audio,summary,.post-details,[role=menu],[role=menuitem]",
                         ) &&
                         !window.getSelection()?.toString()
                       ) {
@@ -3091,6 +3201,24 @@ export function App({
                         (contact) => contact.author === post.metadata.author,
                       )}
                       disabled={busy}
+                      onConnect={
+                        desktop &&
+                        post.metadata.author !== data.author &&
+                        !post.metadata.source
+                          ? () =>
+                              connections.show({
+                                author: post.metadata.author,
+                                name: post.metadata.name,
+                              })
+                          : undefined
+                      }
+                      onTalk={
+                        desktop &&
+                        post.metadata.author !== data.author &&
+                        !post.metadata.source
+                          ? () => connections.talk(post)
+                          : undefined
+                      }
                       onExport={() => action(() => exportPost(post))}
                       onFollow={() =>
                         action(async () => {
@@ -3213,7 +3341,25 @@ export function App({
                     ? () => setInvitation(undefined)
                     : undefined
                 }
-                onActive={setInCall}
+                renderInvite={
+                  desktop
+                    ? (link, expires) => (
+                        <SendRoom
+                          key={link}
+                          connections={connections}
+                          people={people}
+                          initial={calling}
+                          kind="call"
+                          link={link}
+                          expires={expires}
+                        />
+                      )
+                    : undefined
+                }
+                onActive={(status) => {
+                  setInCall(status);
+                  if (!status) setCalling(undefined);
+                }}
               />
             </Suspense>
           </div>
@@ -3226,6 +3372,11 @@ export function App({
         )}
         {view === "network" && (
           <Network
+            onContact={
+              desktop
+                ? (author, name) => connections.show({ author, name })
+                : undefined
+            }
             community={community}
             pendingCircles={data?.circles?.some((circle) => circle.pending)}
             contacts={data?.contacts ?? []}
@@ -3365,6 +3516,12 @@ export function App({
                 Save name
               </Button>
               <Separator />
+              {desktop && (
+                <>
+                  <ConnectProfile connections={connections} people={people} />
+                  <Separator />
+                </>
+              )}
               <h3>Your public key</h3>
               <p>
                 Each post carries your signature. Anyone can verify it, even

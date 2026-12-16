@@ -6,6 +6,7 @@ import {
   defaultInlineContentSpecs,
   defaultStyleSpecs,
 } from "@blocknote/core";
+import { withCollaboration } from "@blocknote/core/yjs";
 import { BlockNoteView } from "@blocknote/mantine";
 import "@blocknote/mantine/style.css";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -93,9 +94,8 @@ export function makeEditor(
   session?: Session,
   placeholder = "Write together…",
 ) {
-  return BlockNoteEditor.create({
+  const options = {
     schema: makeSchema(current),
-    collaboration: session,
     placeholders: { default: placeholder },
     domAttributes: {
       editor: {
@@ -104,7 +104,10 @@ export function makeEditor(
         "aria-multiline": "true",
       },
     },
-  });
+  };
+  return BlockNoteEditor.create(
+    session ? withCollaboration({ ...options, collaboration: session }) : options,
+  );
 }
 export type Editor = ReturnType<typeof makeEditor>;
 // BlockNote escapes Markdown punctuation in custom inline content. Use

@@ -309,6 +309,7 @@ export function NetworkPeople({
 export function PersonDetails({
   person: p,
   profile,
+  onContact,
   refresh,
   posts,
   connect,
@@ -316,6 +317,7 @@ export function PersonDetails({
 }: {
   person: Person;
   profile: () => void;
+  onContact?: () => void;
   refresh: () => Promise<void>;
   posts: () => void;
   connect: () => void;
@@ -427,6 +429,11 @@ export function PersonDetails({
           {following ? <UserCheck /> : <UserPlus />}
           {following ? (confirm ? "Confirm unfollow" : "Unfollow") : "Follow"}
         </Button>
+        {onContact && p.state !== "expired" && (
+          <Button variant="secondary" disabled={busy} onClick={onContact}>
+            Connect privately
+          </Button>
+        )}
         <Button onClick={posts}>
           <FileText />
           View posts
