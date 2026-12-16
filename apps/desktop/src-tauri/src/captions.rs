@@ -33,6 +33,7 @@ impl Worker {
         });
         ensure!(python.is_file(), "{SETUP}");
         let mut child = Command::new(python)
+            .env_remove("CA_API_KEY")
             .args(["-I", "-u", "-c", SCRIPT])
             .current_dir(root)
             .stdin(Stdio::piped())

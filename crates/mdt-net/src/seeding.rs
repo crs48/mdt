@@ -288,6 +288,7 @@ pub async fn detect_power() -> Power {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(2),
             tokio::process::Command::new("/usr/bin/pmset")
+                .env_remove("CA_API_KEY")
                 .args(["-g", "batt"])
                 .kill_on_drop(true)
                 .output(),

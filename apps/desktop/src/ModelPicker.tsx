@@ -106,6 +106,8 @@ function choices(
 }
 
 export function ModelPicker({
+  open,
+  onOpenChange,
   snapshot,
   models,
   mobile,
@@ -114,6 +116,8 @@ export function ModelPicker({
   discover,
   onChoose,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   snapshot: Snapshot;
   models: string[];
   mobile: boolean;
@@ -124,7 +128,10 @@ export function ModelPicker({
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
+  const setOpen = (next: boolean) => {
+    if (!next) setQuery("");
+    onOpenChange(next);
+  };
   const config = snapshot.config;
   const selected = key(config);
   const groups = open ? choices(snapshot, models, mobile, query) : [];
@@ -141,10 +148,7 @@ export function ModelPicker({
       query={query}
       onQueryChange={setQuery}
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) setQuery("");
-      }}
+      onOpenChange={setOpen}
       filter={false}
       autoHighlight
       disabled={disabled}

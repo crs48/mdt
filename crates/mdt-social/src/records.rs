@@ -311,9 +311,10 @@ pub fn x(tweet: &Value, account: &str, includes: &Value, archive: bool) -> Resul
                 .iter()
                 .filter(|v| v["content_type"] == "video/mp4")
                 .max_by_key(|v| {
-                    v["bit_rate"]
-                        .as_u64()
-                        .or_else(|| v["bitrate"].as_u64())
+                    // ZIP exports often encode bitrates as decimal strings.
+                    [&v["bit_rate"], &v["bitrate"]]
+                        .into_iter()
+                        .find_map(|b| b.as_u64().or_else(|| b.as_str()?.parse().ok()))
                         .unwrap_or(0)
                 })
                 .context("X did not provide a downloadable MP4")?;

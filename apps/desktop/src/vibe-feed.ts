@@ -3,7 +3,15 @@ import type { Entry } from "./Morning";
 import type { Post } from "./types";
 
 const place = z.object({
-  view: z.enum(["feed", "profile", "library", "network", "transfers", "clips"]),
+  view: z.enum([
+    "feed",
+    "discover",
+    "profile",
+    "library",
+    "network",
+    "transfers",
+    "clips",
+  ]),
   following: z.boolean(),
   explore: z.boolean().optional(),
   morning: z.boolean(),
