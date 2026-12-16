@@ -300,38 +300,47 @@ async fn disconnected_circle_members_can_read_and_decline_but_cannot_participate
     app.call(post("Still public", "public")).await.unwrap();
 }
 
+async fn relay_request(socket: &mut tokio::net::TcpStream, route: &str) -> anyhow::Result<Vec<u8>> {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+    let mut input = BufReader::new(socket);
+    let mut line = String::new();
+    input.read_line(&mut line).await?;
+    assert_eq!(line, format!("POST /v1/circle-mail/{route} HTTP/1.1\r\n"));
+    let mut length = None;
+    loop {
+        line.clear();
+        assert!(input.read_line(&mut line).await? > 0);
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = Some(value.trim().parse::<usize>()?);
+        }
+    }
+    let mut body = vec![0; length.unwrap()];
+    input.read_exact(&mut body).await?;
+    Ok(body)
+}
+
+async fn relay_read(listener: &tokio::net::TcpListener) -> anyhow::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let (mut socket, _) = listener.accept().await?;
+    let body = relay_request(&mut socket, "read").await?;
+    let read: mdt_core::circle_mail::ReadInbox = serde_json::from_slice(&body)?;
+    read.verify(mdt_core::now())?;
+    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]").await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn enabling_the_circle_inbox_persists_through_the_normal_rpc() {
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     let root = tempfile::tempdir().unwrap();
     let app = host(root.path());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut config = app.discovery.config().unwrap();
     config.url = format!("http://{}", listener.local_addr().unwrap());
     app.discovery.configure(config).unwrap();
-    let relay = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let mut input = BufReader::new(&mut socket);
-        let mut line = String::new();
-        input.read_line(&mut line).await.unwrap();
-        assert_eq!(line, "POST /v1/circle-mail/read HTTP/1.1\r\n");
-        let mut length = None;
-        loop {
-            line.clear();
-            assert!(input.read_line(&mut line).await.unwrap() > 0);
-            if line == "\r\n" {
-                break;
-            }
-            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                length = Some(value.trim().parse::<usize>().unwrap());
-            }
-        }
-        let mut body = vec![0; length.unwrap()];
-        input.read_exact(&mut body).await.unwrap();
-        let read: mdt_core::circle_mail::ReadInbox = serde_json::from_slice(&body).unwrap();
-        read.verify(mdt_core::now()).unwrap();
-        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]").await.unwrap();
-    });
+    let relay = tokio::spawn(async move { relay_read(&listener).await.unwrap() });
     app.call(Request::SyncCircles).await.unwrap();
     relay.await.unwrap();
     assert_eq!(
@@ -340,4 +349,61 @@ async fn enabling_the_circle_inbox_persists_through_the_normal_rpc() {
     );
     app.store.set_setting("circle-sync", "off").unwrap();
     assert!(app.store.set_setting("circle-sync", "invalid").is_err());
+}
+
+#[tokio::test]
+async fn cancelling_a_contact_card_during_an_upload_skips_it_and_sends_the_next_request()
+-> anyhow::Result<()> {
+    use mdt_core::circle_mail::Envelope;
+    use tokio::io::AsyncWriteExt;
+    let root = tempfile::tempdir()?;
+    let app = host(root.path());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let mut config = app.discovery.config()?;
+    config.url = format!("http://{}", listener.local_addr()?);
+    app.discovery.configure(config)?;
+    let settings = |card: serde_json::Value| {
+        json!({
+            "type":"settings","settings":{
+                "requests":"mutuals","calls":"mutuals","automatic":false,"selected":[],"card":card
+            }
+        })
+    };
+    let act = |action| app.store.connect_action(serde_json::from_value(action)?);
+    act(settings(
+        json!({"service":"telegram","link":"@private_test"}),
+    ))?;
+    for name in ["bob", "carol"] {
+        let peer = Store::open(&root.path().join(name))?;
+        app.store
+            .receive_public(&peer.publish("Hello".into(), None)?)?;
+        let author = peer.identity().public_key();
+        act(json!({"type":"send","kind":"request","author":author}))?;
+        if name == "bob" {
+            act(json!({"type":"send","kind":"card","author":author}))?;
+        }
+    }
+    let queued = app.store.pending_circle_mail()?;
+    assert_eq!(queued.len(), 3);
+    let relay = async {
+        relay_read(&listener).await?;
+        for index in [0, 2] {
+            let (mut socket, _) = listener.accept().await?;
+            let body = relay_request(&mut socket, "put").await?;
+            let mail: Envelope = serde_json::from_slice(&body)?;
+            assert_eq!(mail.slot, queued[index].slot);
+            if index == 0 {
+                // Remove the card before acknowledging the first request.
+                assert_eq!(act(settings(serde_json::Value::Null))?.pending, 2);
+            }
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnull").await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::try_join!(app.sync_circles(), relay)
+    })
+    .await??;
+    assert!(app.store.pending_circle_mail()?.is_empty());
+    Ok(())
 }

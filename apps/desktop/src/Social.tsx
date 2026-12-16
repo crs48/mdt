@@ -172,6 +172,8 @@ export type Tools = {
   index: Map<string, Post>;
   open: (p: Post) => void;
   share: (p: Post) => void;
+  talk?: (p: Post) => void;
+  me?: string;
   like: (p: Post) => void;
   saved: string[];
   bookmark: (id: string) => void;

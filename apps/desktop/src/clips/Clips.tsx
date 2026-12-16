@@ -142,11 +142,13 @@ export default function Clips({
   initialName = "",
   dismiss,
   onActive,
+  renderInvite,
 }: {
   token?: string;
   initialName?: string;
   dismiss?: () => void;
   onActive?: (active: string) => void;
+  renderInvite?: (link: string, expires: number) => React.ReactNode;
 }) {
   const host = token === undefined;
   const [state, update] = useState(initial);
@@ -994,6 +996,7 @@ export default function Clips({
                           {copied ? "Copied" : "Copy invite"}
                         </button>
                       </div>
+                      {renderInvite?.(invite, expires.current)}
                     </>
                   ) : (
                     <LoaderCircle />

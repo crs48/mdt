@@ -59,6 +59,10 @@ seeding policy, and mobile file pickers. See [mobile behavior and release checks
 phone builds, full file round trips, and iOS/Android distribution have
 **not yet been validated**. This is not a production release.
 
+## Connect privately
+
+Choose Signal, Telegram, X, or Bluesky in **Profile → Account → Private connections**. Use **Connect** in People to exchange contact links or send a call or shared draft invitation. On a post, choose **Want to talk about this?** to send its author a private invitation. Check **Activity** for replies. [How delivery and privacy work](docs/CONNECT.md)
+
 ## Turn your profile into a website
 
 Open **Your profile → Personal website**, choose a theme, and add a short bio, a portrait, links, or a pinned post. Under **People**, introduce someone by website or MDT key, explain why you recommend them and optionally link to a favorite piece of theirs. Following from a website asks for confirmation in MDT.

@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod circle_mail;
 pub mod circles;
 pub mod collection;
+pub mod connect;
 mod conversations;
 pub use conversations::{Reaction, ReactionCounts};
 pub mod community;

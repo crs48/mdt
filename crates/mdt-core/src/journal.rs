@@ -104,6 +104,33 @@ const TABLES: &[Table] = &[
         post_column: None,
     },
     Table {
+        name: "connect_private",
+        columns: &["author", "revision", "sealed"],
+        keys: 1,
+        post_column: None,
+    },
+    Table {
+        name: "connect_inbox",
+        columns: &["author", "kind", "revision", "expires", "id", "sealed"],
+        keys: 2,
+        post_column: None,
+    },
+    Table {
+        name: "connect_sent",
+        columns: &[
+            "author",
+            "kind",
+            "revision",
+            "slot",
+            "expires",
+            "automatic",
+            "shares",
+            "follows",
+        ],
+        keys: 2,
+        post_column: None,
+    },
+    Table {
         name: "circle_preferences",
         columns: &["owner", "id", "revision", "active"],
         keys: 2,

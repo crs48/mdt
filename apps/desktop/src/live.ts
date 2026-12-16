@@ -93,6 +93,7 @@ export class LiveRoom {
   private late = false;
   private constructor(private name: string) {}
   link = "";
+  readonly expires = Date.now() + 4 * 3600 * 1000;
   get session() {
     return this.binding;
   }

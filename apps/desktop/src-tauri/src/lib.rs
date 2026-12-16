@@ -3,6 +3,8 @@ mod alerts;
 mod captions;
 mod clips;
 mod communities;
+#[cfg(desktop)]
+mod connect;
 mod files;
 mod media_privacy;
 mod notes;
@@ -1380,6 +1382,12 @@ pub fn run() {
         .invoke_handler({
             let handler: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
                 Box::new(tauri::generate_handler![
+                    #[cfg(desktop)]
+                    connect::connect_state,
+                    #[cfg(desktop)]
+                    connect::connect_action,
+                    #[cfg(desktop)]
+                    connect::connect_open,
                     directory,
                     tag_invite,
                     verify_tag_invite,

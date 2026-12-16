@@ -1,0 +1,148 @@
+.connect-pane,
+.connect-activity,
+.connect-share {
+  padding: 18px 22px;
+  font-size: 13px;
+}
+.connect-pane,
+.connect-profile,
+.connect-invite,
+.connect-share,
+.connect-sync {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connect-profile {
+  margin-block: 18px;
+}
+.connect-pane p,
+.connect-invite p,
+.connect-sync p,
+.connect-share p,
+.connect-room p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.connect-pane [role="alert"],
+.connect-invite [role="alert"],
+.connect-sync [role="alert"],
+.connect-share [role="alert"],
+.connect-room [role="alert"] {
+  color: var(--destructive);
+}
+.connect-identity,
+.connect-controls,
+.connect-room {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.connect-identity {
+  margin-right: auto;
+  font-size: 14px;
+}
+.connect-identity strong {
+  overflow-wrap: anywhere;
+}
+.connect-identity code,
+.connect-invite small,
+.connect-sync span {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.connect-pane blockquote,
+.connect-excerpt {
+  border: 0;
+  border-left: 2px solid var(--ring);
+  background: var(--accent);
+  font: inherit;
+  line-height: 1.55;
+  color: var(--ink);
+  margin: 0;
+  padding: 12px 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-radius: 0 6px 6px 0;
+}
+.connect-excerpt:hover {
+  color: var(--foreground);
+}
+.connect-pane .connect-edit {
+  justify-self: start;
+  color: var(--ring);
+  padding: 0;
+}
+.connect-host,
+.connect-invite {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.connect-activity,
+.connect-share {
+  border-bottom: 1px solid var(--border);
+}
+.connect-invite {
+  margin-top: 14px;
+  gap: 10px;
+}
+.connect-invite p {
+  color: var(--foreground);
+}
+.connect-sync .connect-controls strong {
+  margin-right: auto;
+}
+.connect-profile .connect-sync {
+  padding: 15px 0;
+  border-block: 1px solid var(--border);
+  font-size: 13px;
+}
+.connect-share label {
+  display: grid;
+  gap: 6px;
+}
+.connect-share select,
+.connect-room select {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: var(--foreground);
+  background: var(--card);
+  padding: 7px 10px;
+  border: 1px solid var(--input);
+  border-radius: 7px;
+}
+.connect-room {
+  font-size: 12px;
+  justify-content: center;
+  margin: 8px 0;
+}
+.connect-room p {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+.connect-room select {
+  max-width: min(100%, 220px);
+}
+.connect-room button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: white;
+}
+.connect-room button:disabled {
+  opacity: 0.6;
+}
+.connect-pane label input,
+.connect-sync label input {
+  accent-color: var(--primary);
+  width: auto;
+}
+.connect-profile section > .connect-controls {
+  padding: 7px 0;
+}

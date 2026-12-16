@@ -53,6 +53,7 @@ enum Message {
     Roster(Roster),
     Preference(Preference),
     DevicePostV1(devices::Proposal),
+    ConnectV1(crate::connect::Snapshot),
 }
 #[derive(Serialize, Deserialize)]
 struct Signed {
@@ -61,13 +62,18 @@ struct Signed {
     signature: String,
 }
 
+impl Message {
+    fn bytes(&self) -> Result<Vec<u8>> {
+        let domain: &[u8] = match self {
+            Self::ConnectV1(_) => b"MDT private connect v1\0",
+            _ => b"MDT private circle update\0",
+        };
+        domain_bytes(domain, self)
+    }
+}
 impl Signed {
     fn verify(&self) -> Result<()> {
-        Identity::verify(
-            &self.sender,
-            &domain_bytes(b"MDT private circle update\0", &self.message)?,
-            &self.signature,
-        )
+        Identity::verify(&self.sender, &self.message.bytes()?, &self.signature)
     }
 }
 pub(super) fn schema(db: &Connection) -> Result<()> {
@@ -144,7 +150,7 @@ fn queue(
     rev: i64,
     message: Message,
 ) -> Result<Envelope> {
-    let signature = identity.sign(&domain_bytes(b"MDT private circle update\0", &message)?);
+    let signature = identity.sign(&message.bytes()?);
     let mail = Envelope::seal(
         identity,
         &address(db, identity, to)?,
@@ -451,11 +457,8 @@ impl Store {
             if active {
                 if let Some(value) = supplied {
                     remember_address(db, recipient, value)?;
-                } else if !db.query_row("SELECT EXISTS(SELECT 1 FROM circle_addresses WHERE author=?)",[recipient],|r|r.get::<_,bool>(0))? {
-                    let raw: String = db.query_row("SELECT data FROM posts WHERE author=? LIMIT 1", [recipient], |r| r.get(0))
-                        .optional()?.context("Ask this author for their MDT mail address before inviting them")?;
-                    let post = crate::archive::hydrate(self.root(), db, serde_json::from_str(&raw)?)?;
-                    remember_address(db, recipient, &Identity::address_from_document(&post)?)?;
+                } else {
+                    self.resolve_mail_address(db, recipient)?;
                 }
                 db.execute("INSERT INTO circle_people VALUES(?,?,?,?) ON CONFLICT(owner,id,author) DO UPDATE SET name=excluded.name",
                     params![owner,id,recipient,name])?;
@@ -467,11 +470,59 @@ impl Store {
             Ok(serde_json::to_string(&envelope)?)
         })
     }
+    fn resolve_mail_address(&self, db: &Connection, recipient: &str) -> Result<()> {
+        if !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM circle_addresses WHERE author=?)",
+            [recipient],
+            |r| r.get::<_, bool>(0),
+        )? {
+            let raw: String = db
+                .query_row(
+                    "SELECT data FROM posts WHERE author=? LIMIT 1",
+                    [recipient],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .context(
+                    "A signed MDT post or invitation address from this person is needed first",
+                )?;
+            let post = crate::archive::hydrate(self.root(), db, serde_json::from_str(&raw)?)?;
+            remember_address(db, recipient, &Identity::address_from_document(&post)?)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn queue_connect(
+        &self,
+        db: &Connection,
+        snapshot: crate::connect::Snapshot,
+    ) -> Result<Envelope> {
+        let recipient = snapshot.recipient.clone();
+        self.resolve_mail_address(db, &recipient)?;
+        queue(
+            db,
+            self.identity(),
+            &recipient,
+            &snapshot.channel(),
+            snapshot.revision,
+            Message::ConnectV1(snapshot),
+        )
+    }
     pub fn pending_circle_mail(&self) -> Result<Vec<Envelope>> {
+        self.queued_circle_mail(crate::circle_mail::PAGE)
+    }
+    pub fn next_circle_mail(&self) -> Result<Option<Envelope>> {
+        Ok(self.queued_circle_mail(1)?.pop())
+    }
+    fn queued_circle_mail(&self, limit: usize) -> Result<Vec<Envelope>> {
         let db = self.connection()?;
         let rows = db
-            .prepare("SELECT data FROM circle_outgoing ORDER BY rowid LIMIT 16")?
-            .query_map([], |r| r.get::<_, String>(0))?
+            .prepare(
+                "SELECT o.data FROM circle_outgoing o LEFT JOIN connect_sent c ON c.slot=o.slot
+                WHERE c.slot IS NULL OR c.expires>? ORDER BY o.rowid LIMIT ?",
+            )?
+            .query_map([crate::now() as i64, limit as i64], |r| {
+                r.get::<_, String>(0)
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.iter().map(|s| Ok(serde_json::from_str(s)?)).collect()
     }
@@ -525,6 +576,9 @@ impl Store {
                     },
                     "Invalid roster membership"
                 );
+            }
+            Message::ConnectV1(snapshot) => {
+                snapshot.validate(&update.sender, &me, envelope.revision)?;
             }
             Message::DevicePostV1(p) => ensure!(
                 p.account == me
@@ -623,6 +677,13 @@ impl Store {
                     Message::Roster(r) => apply_roster(db,r)?,
                     Message::Preference(p) => apply_preference(db,p)?,
                     Message::DevicePostV1(p) => devices::receive(db,&signed,p)?,
+                    Message::ConnectV1(snapshot) => {
+                        let sender = &signed.sender;
+                        if crate::connect::receive(self, db, sender, snapshot)? {
+                            remember_address(db, sender, &Identity::address_from_control(&signed.signature)?)?;
+                            crate::connect::respond(self, db, sender, snapshot)?;
+                        }
+                    }
                 }
             }
             db.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",

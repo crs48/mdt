@@ -300,6 +300,7 @@ function SharingSummary({
 type NetworkProps = {
   children?: ReactNode;
   pendingCircles?: boolean;
+  onContact?: (author: string, name: string) => void;
   community?: Community;
   contacts: Snapshot["contacts"];
   known: [string, string][];
@@ -318,6 +319,7 @@ type NetworkProps = {
 export function Network({
   children,
   pendingCircles,
+  onContact,
   community,
   contacts,
   known,
@@ -461,6 +463,13 @@ export function Network({
           <PersonDetails
             person={panel}
             profile={() => visitProfile(panel.id, panel.name)}
+            onContact={
+              onContact &&
+              (() => {
+                close();
+                onContact(panel.id, panel.name);
+              })
+            }
             refresh={refresh}
             posts={() => posts(panel.id)}
             connect={connect}

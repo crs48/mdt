@@ -394,6 +394,12 @@ workspace(async (_, page) => {
     0,
   );
   await profile.getByText("Follows you", { exact: true }).waitFor();
+  assert.equal(await profile.getByLabel("Preferred messenger").count(), 0);
+  await click(/^Connect privately$/);
+  const connect = page.getByRole("dialog", { name: "Connect privately" });
+  await connect.getByText("Eli Brooks", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await connect.waitFor({ state: "detached" });
   assert.equal(
     await profile.locator("a.profile-site").getAttribute("href"),
     "https://elibrooks.example/studio",

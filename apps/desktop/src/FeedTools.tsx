@@ -1,7 +1,7 @@
 import { AiBadge } from "./AiBadge";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, Reply, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Reply, Sparkles, X, MessagesSquare } from "lucide-react";
 
 import { Button } from "./components/ui";
 import { Reactions, RichPost, type Tools } from "./Social";
@@ -330,6 +330,19 @@ export function Conversation({
                 >
                   <Sparkles />
                 </Button>
+                {tools.talk &&
+                  tools.me !== p.metadata.author &&
+                  !p.metadata.source && (
+                    <Button
+                      variant="ghost"
+                      aria-label="Want to talk about this?"
+                      data-tip="Want to talk about this?"
+                      disabled={!!draft}
+                      onClick={() => tools.talk?.(p)}
+                    >
+                      <MessagesSquare />
+                    </Button>
+                  )}
                 <Reactions post={p} tools={tools} />
               </div>
             </div>

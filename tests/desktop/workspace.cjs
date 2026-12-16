@@ -353,6 +353,21 @@ async function workspace(scenario, options = {}) {
             if (a.test) window.testRequested = true;
             return !!window.alertsEnabled;
           }
+          if (cmd === "connect_state")
+            return {
+              settings: {
+                card: null,
+                requests: "mutuals",
+                automatic: false,
+                calls: "mutuals",
+                selected: [],
+              },
+              contacts: [],
+              invitations: [],
+              pending: 0,
+              enabled: true,
+              problem: null,
+            };
           if (cmd === "activity")
             return [posts.find((p) => p.metadata.reply_to)];
           if (cmd === "reactions")

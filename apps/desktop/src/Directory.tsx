@@ -79,11 +79,13 @@ export function Directory({
   person,
   tag,
   choose,
+  connect,
 }: {
   state: DirectoryState;
   person: string;
   tag: string;
   choose: (section: Section, key: string) => void;
+  connect?: (author: string, name: string) => void;
 }) {
   const { section, show, tags, people, tokens, update, me } = state;
   const [query, search] = useState("");
@@ -143,6 +145,17 @@ export function Directory({
               <small>{short(id)}</small>
             ) : null}
           </Button>
+          {full && !isTag && connect && id !== me && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                show(undefined);
+                connect(id, String(name));
+              }}
+            >
+              Connect
+            </Button>
+          )}
           {full &&
             isTag &&
             (active.has(id) ? (
