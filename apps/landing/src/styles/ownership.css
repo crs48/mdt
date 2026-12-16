@@ -1,0 +1,138 @@
+.own-demo {
+  --own-pad: clamp(16px, 3cqi, 32px);
+  container: ownership / inline-size;
+  color-scheme: dark;
+  color: var(--foreground);
+  background: var(--muted);
+  font: 400 15px/1.5 Inter, sans-serif;
+  letter-spacing: -.016em;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  box-shadow: 0 2px 6px #0002, 0 20px 56px -16px #0005;
+  overflow: hidden;
+}
+.own-demo :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.own-demo [role="tabpanel"]:focus-visible, .own-demo pre:focus-visible { outline-offset: -3px; }
+.own-demo button, .own-demo a { transition: background .18s, color .18s; }
+.own-demo svg { flex-shrink: 0; }
+.own-columns { display: grid; grid-template-columns: 45fr 55fr; }
+.own-thread, .own-viewer { min-width: 0; }
+.own-thread { border-right: 1px solid var(--border); display: flex; flex-direction: column; background: #141518; }
+.own-label, .own-tabs {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  border-bottom: 1px solid var(--border);
+  padding-inline: var(--own-pad);
+}
+.own-label { gap: 10px; font-size: 14px; font-weight: 570; }
+.own-label span { margin-left: auto; font-size: 12px; font-weight: 450; color: var(--muted-foreground); }
+.own-posts {
+  --avatar: 36px;
+  --inset: clamp(10px, 1.5cqi, 16px);
+  display: grid;
+  align-content: center;
+  flex: 1;
+  padding: calc(var(--own-pad) - var(--inset));
+}
+.own-post {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--avatar) 1fr 17px;
+  align-items: start;
+  gap: clamp(8px, 1.25cqi, 14px);
+  padding: 17px var(--inset);
+  text-align: left;
+  color: #d9dae1;
+  border-radius: 8px;
+  font-size: clamp(14px, 1.5cqi, 16px);
+  letter-spacing: -.02em;
+}
+.own-post:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset: calc(22px + var(--avatar)) auto -12px calc(var(--inset) + var(--avatar) / 2);
+  border-left: 1px solid #414249;
+  z-index: 1;
+}
+.own-avatar { width: var(--avatar); height: auto; }
+.own-post strong { color: var(--foreground); display: block; font-size: 14px; font-weight: 570; margin-bottom: 4px; }
+.own-post:hover { background: #202126; }
+.own-post[aria-pressed=true] { background: #252735; box-shadow: inset 2px 0 var(--accent); }
+.own-post[aria-pressed=true] strong { color: var(--accent); }
+.own-arrow { color: var(--accent); align-self: center; opacity: 0; transform: translateX(-4px); transition: opacity .18s, transform .18s; }
+.own-post:hover .own-arrow, .own-post[aria-pressed=true] .own-arrow { opacity: 1; transform: none; }
+.own-tabs { gap: clamp(18px, 3cqi, 32px); }
+.own-tabs button { align-self: stretch; color: var(--muted-foreground); font-size: 13px; font-weight: 550; }
+.own-tabs button:hover { color: var(--foreground); }
+.own-tabs button[data-state=active] { color: var(--accent); box-shadow: 0 2px var(--accent); }
+.own-tabs button:focus-visible { outline-offset: 3px; border-radius: 4px; outline: 1px solid var(--accent); }
+.own-note {
+  display: flex;
+  flex-direction: column;
+  min-height: 355px;
+  padding: var(--own-pad);
+}
+.own-note[hidden] { display: none; }
+.own-path { display: flex; gap: 8px; align-items: center; color: var(--muted-foreground); font: 12px/1.6 var(--font-mono, monospace); letter-spacing: -.02em; }
+.own-path strong { color: var(--foreground); font-weight: 550; }
+.own-author { font-size: clamp(26px, 2.75cqi, 32px); font-weight: 535; line-height: 1.15; margin: 28px 0 16px; letter-spacing: -.045em; }
+.own-author span { color: var(--muted-foreground); font-weight: 440; font-size: .86em; }
+.own-body { color: #d9dae1; font-size: clamp(16px, 1.8cqi, 20px); line-height: 1.55; letter-spacing: -.024em; text-wrap: pretty; }
+.own-links { display: grid; justify-items: start; padding-top: 20px; margin-top: auto; font-size: 14px; }
+.own-links button { min-height: 35px; color: var(--muted-foreground); }
+.own-links span { color: var(--accent); font-weight: 520; text-decoration: underline; text-decoration-color: #676991; text-underline-offset: 4px; }
+.own-links button:hover span { text-decoration-color: currentColor; }
+.own-signed { display: flex; flex-direction: column; }
+.own-signed pre {
+  font: 12px/1.6 var(--font-mono, monospace);
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  height: 264px;
+  padding: 15px var(--own-pad);
+  margin: 0;
+  border-block: 1px solid var(--border);
+  background: #111215;
+  color: #d9dae1;
+}
+.own-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: var(--own-pad); min-height: 46px; font-size: 12px; color: var(--muted-foreground); }
+.own-tools a, .own-tools button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--accent); font-weight: 560; white-space: nowrap; }
+.own-tools a:hover, .own-tools button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.own-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 20px var(--own-pad);
+  border-top: 1px solid var(--border);
+}
+.own-bottom span { font-size: 13px; line-height: 1.55; max-width: 47ch; color: var(--muted-foreground); text-wrap: pretty; }
+.own-bottom a { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; gap: 9px; min-height: 46px; padding-inline: 18px; border-radius: 8px; background: var(--primary); border: 1px solid #ffffff21; box-shadow: inset 0 1px #ffffff15; color: white; font-size: 14px; font-weight: 550; }
+.own-bottom a:hover { background: #5056c0; }
+.own-bottom small { font-size: 12px; font-weight: 500; color: #fff; }
+@container ownership (width < 710px) {
+  .own-columns { grid-template-columns: 1fr; }
+  .own-thread { border-right: 0; border-bottom: 1px solid var(--border); }
+  .own-posts { --avatar: 30px; }
+  .own-post { padding-block: 13px; }
+  .own-post strong { margin-bottom: 2px; }
+  .own-post:not(:last-child)::after { top: calc(17px + var(--avatar)); bottom: -9px; }
+  .own-arrow, .own-post:hover .own-arrow, .own-post[aria-pressed=true] .own-arrow { transform: rotate(90deg); }
+  .own-tabs, .own-label { min-height: 49px; }
+  .own-note { min-height: 303px; }
+  .own-author { margin-block: 20px 10px; }
+  .own-links { padding-top: 14px; }
+  .own-links button { min-height: 40px; }
+  .own-signed pre { height: 210px; }
+  .own-bottom { flex-direction: column; align-items: start; gap: 14px; padding-block: 16px; }
+  .own-bottom span { max-width: none; }
+  .own-bottom a { width: 100%; }
+}
+@container ownership (width < 330px) {
+  .own-tabs { gap: 14px; }
+  .own-tabs button, .own-bottom span { font-size: 12px; }
+  .own-tools { padding-inline: 10px; font-size: 11px; }
+}

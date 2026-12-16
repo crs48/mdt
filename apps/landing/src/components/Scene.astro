@@ -1,0 +1,30 @@
+---
+import { asset } from '../lib/utils';
+
+const frames = {
+  feed: ['feed.webp', 2560, 1640, 'View photos, watch videos and play audio right in your feed.', 'feed-mobile.webp'],
+  compose: ['compose.webp', 1240, 1048, 'Format a post with headings, links and lists in the rich text editor.'],
+  markdown: ['markdown.webp', 1240, 1046, 'Switch to Markdown to edit the source of your draft.'],
+  collaborate: ['collaborate.webp', 1240, 1704, 'Write together in real time and see who wrote each line.'],
+  replies: ['replies.webp', 950, 1626, 'Read the original post and its replies in one thread.'],
+  poll: ['story/poll.webp', 1116, 436, 'Vote in a poll and see the tally on your device.', 'story/poll-mobile.webp'],
+  map: ['story/map.webp', 1058, 556, 'See which peers your device connects to on a live map.'],
+  find: ['find.webp', 1824, 1120, 'Search your feed and see matching words highlighted in each post.', 'find-mobile.webp'],
+  memory: ['memory.webp', 1824, 1120, 'Extend your search to older posts and replies.', 'memory-mobile.webp'],
+  vibe: ['vibe.png', 1240, 800, 'Choose which posts to share with Claude in a Vibe chat.'],
+} as const;
+interface Props { name:keyof typeof frames; hidden?:boolean }
+const {name, hidden} = Astro.props;
+const [file, width, height, caption, mobile] = frames[name];
+const path = (file:string) => asset('images/' + file);
+---
+<a class:list={['scene',name]} data-shot={caption} href={path(file)} aria-label={'Enlarge screenshot. ' + caption} aria-haspopup="dialog" hidden={hidden}>
+  {name === 'feed' && <div class="windowbar" aria-hidden="true"><i></i><i></i><i></i><span>MDT</span></div>}
+  <picture>
+    {mobile && <source media={name === 'feed' ? '(max-width:640px)' : '(max-width:560px)'} srcset={path(mobile)} width={name === 'poll' ? 800 : 780} height={name === 'poll' ? 746 : 1688}/>}
+    <img src={path(file)} width={width} height={height} alt={caption} loading={name==='feed' ? 'eager':'lazy'}/>
+  </picture>
+  <span class="enlarge" aria-hidden="true">
+    <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg>
+  </span>
+</a>

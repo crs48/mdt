@@ -51,7 +51,13 @@
     show(index);
     tour.showModal();
   }
-  document.querySelectorAll<HTMLAnchorElement>('#start-tour,#expand').forEach(link => link.addEventListener('click', event => open(event, 0)));
+  document.addEventListener('click', event => {
+    const trigger = event.target instanceof Element && event.target.closest<HTMLElement>('#start-tour, [data-tour-start]');
+    if (!trigger) return;
+    const name = trigger.dataset.tourStart;
+    const index = name ? slides.findIndex(slide => slide.classList.contains(name)) : 0;
+    if (index >= 0 && slides.length) open(event, index);
+  });
   slides.forEach((slide,index) => slide.addEventListener('click', event => open(event,index)));
   tour.querySelectorAll<HTMLButtonElement>('[data-step]').forEach(button => {
     button.addEventListener('click', () => show(current + Number(button.dataset.step)));
@@ -88,7 +94,7 @@
     max-width:none;
     max-height:none;
     background:#08090cec;
-    color:var(--foreground);
+    color:#fafafa; --border:#ffffff38;
     backdrop-filter:blur(24px);
     padding:0 clamp(10px,3vw,44px);
     grid-template-rows:auto minmax(0,1fr) auto;

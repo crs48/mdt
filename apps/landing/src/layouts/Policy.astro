@@ -11,16 +11,16 @@ interface Props {
 
 const { page, summary, contents } = Astro.props;
 const privacy = page === 'privacy';
+const scene = privacy ? 'twilight' : 'manzanita';
 const nextPage = privacy ? 'terms/' : 'privacy/';
-const picture = privacy ? 'twilight' : 'manzanita';
 ---
 <Site title={privacy ? 'Privacy at MDT' : 'Terms of use — MDT'} description={summary}>
-  <main id="main" class="policy" data-page={page}>
-    <header class="policy-hero">
-      <img src={asset(`images/${picture}.webp`)} width="1983" height="793" alt="" fetchpriority="high" />
-      <p class="policy-date"><span>Draft</span> <time datetime="2026-12-15">December 15, 2026</time></p>
+  <main id="main" class="policy guide-page" data-scene={scene}>
+    <header class="guide-banner">
+      <img src={asset(`images/${scene}.webp`)} width="1983" height="793" alt="" fetchpriority="high" />
+      <p class="policy-date"><span class="eyebrow">Draft</span> <time datetime="2026-12-15">December 15, 2026</time></p>
       <h1>{privacy ? <>Privacy <em>at MDT</em></> : <>Terms <em>of use</em></>}</h1>
-      <p class="policy-summary">{summary}</p>
+      <p class="lede">{summary}</p>
     </header>
     <nav class="policy-tabs" aria-label="Terms and privacy">
       <a href={asset('privacy/')} aria-current={privacy ? 'page' : undefined}>
@@ -52,7 +52,7 @@ const picture = privacy ? 'twilight' : 'manzanita';
           </ol>
         </details>
       </nav>
-      <article class="policy-copy">
+      <article class="policy-copy guide-copy">
         <slot />
         <div class="policy-end">
           <a href={asset(nextPage)}>Read {privacy ? 'the terms of use' : 'about privacy'} <span aria-hidden="true">→</span></a>
