@@ -552,7 +552,7 @@ impl Discovery {
             )
             .optional()?;
         if following && previous.as_ref().is_none_or(|(old, _)| !*old) {
-            store.follow(&binding.author, &binding.handle, true)?;
+            store.follow_discovered(&binding.author, &binding.handle)?;
         }
         // Prefer a verified canonical Bluesky binding over its supplemental X alias.
         let retained = if binding.platform == "x" {
@@ -575,32 +575,68 @@ impl Discovery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn friend(author: &str) -> Match {
+        Match {
+            binding: Binding {
+                platform: "bluesky".into(),
+                account: "did:plc:abcdefghijklmnopqrstuvwx".into(),
+                handle: "friend.test".into(),
+                author: author.to_owned(),
+                verified_at: now(),
+                expires_at: now() + 86400,
+                alias: None,
+                proof: None,
+            },
+            presence: None,
+        }
+    }
+
+    #[test]
+    fn discovery_preserves_local_names_and_unfollows_across_tracker_changes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(dir.path())?;
+        let discovery = Discovery::open(store.root())?;
+        let author = "a".repeat(64);
+        let mut progress = Progress::default();
+
+        store.follow(&author, "Local name", true)?;
+        discovery.accept_match(&store, friend(&author), true, &mut progress)?;
+        assert_eq!(store.follows()?[0].name, "Local name");
+        store.follow(&author, "", false)?;
+        drop(store);
+        let store = Store::open(dir.path())?;
+        store.rebuild_index()?;
+        discovery.configure(Config {
+            url: "http://127.0.0.1:3210".into(),
+            enabled: true,
+            ..Config::default()
+        })?;
+        assert!(discovery.snapshot()?.matches.is_empty());
+        discovery.accept_match(&store, friend(&author), true, &mut progress)?;
+        assert!(store.follows()?.is_empty());
+        assert_eq!(discovery.snapshot()?.matches.len(), 1);
+
+        // The preference applies to this author only. Other imported follows
+        // still work, and the user can explicitly follow this friend again.
+        let mut other = friend(&"b".repeat(64));
+        other.binding.handle = format!("{}.{}.test", "b".repeat(50), "c".repeat(50));
+        discovery.accept_match(&store, other, true, &mut progress)?;
+        assert_eq!(store.follows()?.len(), 1);
+        assert_eq!(store.follows()?[0].name.len(), 80);
+        store.follow(&author, "Friend", true)?;
+        assert_eq!(store.follows()?.len(), 2);
+        Ok(())
+    }
+
     #[test]
     fn direct_sync_only_timestamps_an_existing_match() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
         let discovery = Discovery::open(store.root()).unwrap();
         let author = "a".repeat(64);
-        let binding = Binding {
-            platform: "bluesky".into(),
-            account: "did:plc:abcdefghijklmnopqrstuvwx".into(),
-            handle: "friend.test".into(),
-            author: author.clone(),
-            verified_at: now(),
-            expires_at: now() + 86400,
-            alias: None,
-            proof: None,
-        };
         discovery
-            .accept_match(
-                &store,
-                Match {
-                    binding,
-                    presence: None,
-                },
-                false,
-                &mut Progress::default(),
-            )
+            .accept_match(&store, friend(&author), false, &mut Progress::default())
             .unwrap();
         discovery.record_sync(&"b".repeat(64)).unwrap();
         assert_eq!(discovery.snapshot().unwrap().matches[0].last_sync, 0);

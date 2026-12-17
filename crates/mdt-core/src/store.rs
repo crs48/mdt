@@ -810,15 +810,38 @@ impl Store {
     pub fn follow(&self, author: &str, name: &str, enabled: bool) -> Result<()> {
         ensure!(valid_id(author) && name.len() <= 80, "Invalid contact");
         self.write(|db| {
+            // Keep this choice in the private profile journal. Tracker matches
+            // may arrive after an unfollow or be cleared on a tracker change.
+            let opt_out = format!("unfollowed:{author}");
             if enabled {
+                db.execute("DELETE FROM settings WHERE key=?", [opt_out])?;
                 db.execute("INSERT INTO follows VALUES(?,?) ON CONFLICT(author) DO UPDATE SET name=excluded.name", params![author,name])?;
             } else {
+                db.execute("INSERT OR IGNORE INTO settings VALUES(?,'1')", [opt_out])?;
                 db.execute("DELETE FROM follows WHERE author=?", [author])?;
                 crate::connect::unfollow(db, author)?;
             }
             Ok(())
         })
     }
+
+    /// Imported connections can add a follow only if the user has not already
+    /// chosen a name or opted out. Check and insert in the same transaction.
+    pub fn follow_discovered(&self, author: &str, handle: &str) -> Result<()> {
+        ensure!(valid_id(author), "Invalid contact");
+        // A verified social handle can be longer than a local display name.
+        let name = &handle[..handle.floor_char_boundary(80)];
+        self.write(|db| {
+            db.execute(
+                "INSERT OR IGNORE INTO follows(author,name)
+                 SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key=?3)
+                 AND NOT EXISTS(SELECT 1 FROM blocked WHERE author=?1)",
+                params![author, name, format!("unfollowed:{author}")],
+            )?;
+            Ok(())
+        })
+    }
+
     pub fn follows(&self) -> Result<Vec<Contact>> {
         let db = self.connection()?;
         Ok(db
