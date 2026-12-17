@@ -148,6 +148,10 @@ function launch(name) {
     stdio: "inherit",
     env: {
       ...process.env,
+      // Exercise normal background sync without contacting Community Archive.
+      MDT_DISCOVER_PILOT: undefined,
+      MDT_COMMUNITY_ARCHIVE_START: undefined,
+      CA_API_KEY: undefined,
       MDT_PROFILE: profile,
       MDT_EPHEMERAL_PROFILE: profile,
     },
