@@ -58,6 +58,9 @@ pub struct Progress {
     pub matched: usize,
     pub received: usize,
     pub media_received: usize,
+    /// Peers we attempted but could not fully sync in this batch.
+    #[serde(default)]
+    pub sync_pending: usize,
     #[serde(default)]
     pub warnings: Vec<String>,
     #[serde(default)]
@@ -228,6 +231,16 @@ impl Discovery {
             Ok(())
         })
     }
+    fn record_download(&self, progress: &mut Progress, result: mdt_net::SyncResult) -> Result<()> {
+        progress.received += result.received;
+        progress.media_received += result.media_received;
+        if result.caught_up && result.media_pending == 0 {
+            self.record_sync(&result.author)?;
+        } else {
+            progress.sync_pending += 1;
+        }
+        Ok(())
+    }
     pub fn client(&self) -> Result<Client> {
         let config = self.config()?;
         ensure!(config.enabled, "Enable tracker discovery in Your network");
@@ -267,6 +280,13 @@ impl Discovery {
                 "Discovery time limit reached; the next check resumes saved progress.".into(),
             ),
         }
+        let pending = progress.sync_pending;
+        if pending > 0 {
+            let peers = if pending == 1 { "peer" } else { "peers" };
+            progress.warnings.push(format!(
+                "Sync is incomplete for {pending} {peers}. MDT will retry during discovery."
+            ));
+        }
         progress.status = if progress.warnings.is_empty() {
             if progress.source == "bluesky" {
                 "fallback"
@@ -280,8 +300,7 @@ impl Discovery {
         progress.detail = if progress.source == "bluesky" && progress.warnings.is_empty() {
             "Using Bluesky fallback discovery. Public tracker search and caching are unavailable; verified peers can still exchange posts and media.".into()
         } else if progress.warnings.is_empty() {
-            "Discovery checked. Public posts and matched connections are up to date for this batch."
-                .into()
+            "Discovery check complete.".into()
         } else {
             progress.warnings.join(" · ")
         };
@@ -439,12 +458,8 @@ impl Discovery {
                     )
                     .await
                     {
-                        Ok(Ok(result)) => {
-                            progress.received += result.received;
-                            progress.media_received += result.media_received;
-                            self.record_sync(&result.author)?;
-                        }
-                        _ => continue,
+                        Ok(Ok(result)) => self.record_download(progress, result)?,
+                        _ => progress.sync_pending += 1,
                     }
                 }
             }
@@ -650,6 +665,84 @@ mod tests {
         assert!((start..=now()).contains(&matches[0].last_sync));
         assert!(matches[0].new);
         assert!(store.follows().unwrap().is_empty());
+    }
+
+    #[cfg(feature = "server")]
+    #[tokio::test]
+    async fn discovery_reports_refused_and_incomplete_sync_until_media_arrives() -> Result<()> {
+        use mdt_net::{Node, seeding};
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir()?;
+        let source = Arc::new(Store::open(&dir.path().join("source"))?);
+        let reader = Arc::new(Store::open(&dir.path().join("reader"))?);
+        let author = source.identity().public_key();
+        let file = dir.path().join("hello.txt");
+        std::fs::write(&file, "A file that will become available later")?;
+        let media = source.blobs().import(&file)?;
+        let post = source.publish_with_attachments("Hello".into(), None, vec![media.clone()])?;
+        let writer = Node::start(source.clone(), true).await?;
+        let node = Node::start(reader.clone(), true).await?;
+        let server = crate::server::Server::open(&dir.path().join("tracker"))?;
+        server.registry.announce(
+            &Announcement::create(
+                source.identity(),
+                writer.ticket()?,
+                vec![post.id.clone()],
+                now(),
+            )?,
+            now(),
+        )?;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let app = crate::server::router(server, dir.path().join("web"));
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let social = Social::open(reader.clone(), Arc::new(|_| {}))?;
+        let discovery = Discovery::open(reader.root())?;
+        discovery.configure(Config {
+            url,
+            enabled: true,
+            cache_posts: false,
+            sync_connections: true,
+            bluesky_fallback: false,
+        })?;
+        discovery.accept_match(&reader, friend(&author), true, &mut Progress::default())?;
+        let check = || discovery.tick(&reader, &social, &node, true);
+
+        // The writer stopped serving after announcing its ticket.
+        writer
+            .configure_seeding(seeding::Config {
+                mode: seeding::Mode::Off,
+                ..Default::default()
+            })
+            .await?;
+        let refused = check().await?;
+        assert_eq!(refused.status, "needs_attention");
+        assert_eq!(refused.sync_pending, 1);
+        assert!(refused.detail.contains("incomplete for 1 peer"));
+        assert_eq!(refused.received, 0);
+        assert_eq!(discovery.snapshot()?.matches[0].last_sync, 0);
+
+        // Keep partial progress but don't mark the peer as synced.
+        std::fs::remove_file(source.blobs().path(&media.hash)?)?;
+        writer.configure_seeding(seeding::Config::default()).await?;
+        let partial = check().await?;
+        assert_eq!(partial.status, "needs_attention");
+        assert_eq!(partial.sync_pending, 1);
+        assert_eq!((partial.received, partial.media_received), (1, 0));
+        assert_eq!(discovery.snapshot()?.matches[0].last_sync, 0);
+
+        source.blobs().import(&file)?;
+        let complete = check().await?;
+        assert_eq!(complete.status, "connected", "{}", complete.detail);
+        assert_eq!(complete.sync_pending, 0);
+        assert_eq!((complete.received, complete.media_received), (0, 1));
+        assert!(reader.blobs().available(&media));
+        assert!(discovery.snapshot()?.matches[0].last_sync > 0);
+        writer.close().await;
+        node.close().await;
+        task.abort();
+        Ok(())
     }
 
     #[cfg(feature = "server")]
