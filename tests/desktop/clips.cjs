@@ -1,7 +1,9 @@
 const liveRelay =
   process.env.MDT_LIVE_RELAY === "1" && require("./live-relay.cjs");
+const loopback = process.env.MDT_LOOPBACK_RTC === "1";
 // Run with playwright-core, ffmpeg and ffprobe available. Uses two pages, synthetic media,
 // simulated IPC and tracker. MDT_SIMULATE_RTC=1 substitutes a local transport.
+// MDT_LOOPBACK_RTC=1 uses real WebRTC when only loopback traffic is allowed.
 // In a sandbox denying UDP/TCP sockets, MDT_EXPECT_NO_ICE=1 verifies the failure UI.
 const { chromium } = require("playwright-core");
 const { build } = require("vite");
@@ -10,6 +12,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 async function test() {
+  if (loopback && (liveRelay || process.env.MDT_SIMULATE_RTC))
+    throw Error(
+      "Use MDT_LOOPBACK_RTC without MDT_LIVE_RELAY or MDT_SIMULATE_RTC.",
+    );
   const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "clips-"));
   const source = path.join(dir, "recording");
   const clip = path.join(dir, "clip.mp4");
@@ -44,6 +50,12 @@ async function test() {
       "--use-fake-device-for-media-stream",
       "--use-fake-ui-for-media-stream",
       "--autoplay-policy=no-user-gesture-required",
+      ...(loopback
+        ? [
+            "--allow-loopback-in-peer-connection",
+            "--disable-features=WebRtcHideLocalIpsWithMdns",
+          ]
+        : []),
       ...(process.env.MDT_SINGLE_PROCESS
         ? ["--single-process", "--no-zygote"]
         : []),
@@ -51,6 +63,24 @@ async function test() {
   });
   try {
     const context = await browser.newContext();
+    if (loopback) {
+      // Chromium may still advertise only LAN addresses. Keep its real ICE
+      // ports and transport, but route both test pages to the same machine.
+      await context.addInitScript(() => {
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(options) {
+            super({ ...options, iceServers: [] });
+          }
+          setRemoteDescription(description) {
+            const sdp = description.sdp.replace(
+              /^(a=candidate:\S+ \S+ \S+ \S+) \S+ /gm,
+              "$1 127.0.0.1 ",
+            );
+            return super.setRemoteDescription({ ...description, sdp });
+          }
+        };
+      });
+    }
     let events = [];
     const pageErrors = [];
     let analyzed = 0,
