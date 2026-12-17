@@ -13,10 +13,12 @@ workspace(async (_, page) => {
       url: "https://tracker.example",
     };
     window.previewPosts = ({ posts, make }) => {
-      window.deliver = (text) => {
+      window.deliver = (text, interrupted = false) => {
         posts.unshift(make(0, text, 1));
         progress.checked_at++;
-        progress.received = 1;
+        progress.status = interrupted ? "needs_attention" : "connected";
+        progress.received = interrupted ? 0 : 1;
+        progress.sync_pending = interrupted ? 1 : 0;
         window.dispatchEvent(new Event("mdt-community"));
       };
     };
@@ -57,6 +59,9 @@ workspace(async (_, page) => {
   const feed = page.locator(".feed");
   await page.evaluate(() => window.deliver("Arrived in the background"));
   await feed.getByText("Arrived in the background").first().waitFor();
+  // A peer may time out fetching proofs after saving the post locally.
+  await page.evaluate(() => window.deliver("Saved before timeout", true));
+  await feed.getByText("Saved before timeout").first().waitFor();
   const refresh = page.getByRole("button", { name: "Refresh", exact: true });
   await refresh.click();
   await page.waitForFunction(() => window.checks === 1);
@@ -75,6 +80,15 @@ workspace(async (_, page) => {
   assert.equal(await feed.getByText("Keep reading").count(), 0);
   await update.click();
   await feed.getByText("Keep reading").first().waitFor();
+  await page.evaluate(() => {
+    window.scrollTo(0, 500);
+    window.deliver("Interrupted while reading", true);
+  });
+  const reload = page.getByRole("button", { name: "Reload feed" });
+  await reload.waitFor();
+  assert.equal(await feed.getByText("Interrupted while reading").count(), 0);
+  await reload.click();
+  await feed.getByText("Interrupted while reading").first().waitFor();
   // The Network panel first observes a check in flight. It has no previous
   // completed check to compare against when the reader goes straight home.
   await page.evaluate(() => {

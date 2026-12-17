@@ -1286,20 +1286,23 @@ export function App({
       );
   }, [refresh, setError]);
   // Onboarding already polls the native discovery worker even when Network
-  // is closed. Re-read local data only after a completed check added content.
+  // is closed. A transfer can commit posts before timing out on proofs or
+  // media, in which case the worker never gets the final download counts.
   const network = onboarding?.network;
   const lastCheck = useRef(network?.busy ? undefined : network?.progress.checked_at);
   useEffect(() => {
     // Network polls independently. A check can finish between its last poll
     // and the reader returning Home, so leave it pending for the feed.
     if (!network || network.busy || view === "network") return;
-    const { checked_at, received, media_received, matched } = network.progress;
+    const { checked_at, received, media_received, matched, sync_pending } =
+      network.progress;
+    const changed = received || media_received || matched;
     const previous = lastCheck.current;
     lastCheck.current = checked_at;
     if (
       !checked_at ||
       previous === checked_at ||
-      (!received && !media_received && !matched) ||
+      (!changed && !sync_pending) ||
       morning
     )
       return;
@@ -1308,7 +1311,9 @@ export function App({
       posts.length > 50 ||
       (view === "feed" && (window.scrollY > 0 || searching || busy))
     ) {
-      setFeedUpdate("Feed updated");
+      setFeedUpdate((current) =>
+        changed ? "Feed updated" : current || "Reload feed",
+      );
       return;
     }
     void refresh().catch((e) => setError(String(e)));

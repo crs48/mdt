@@ -45,6 +45,7 @@ export type OnboardingState = {
       matched: number;
       received: number;
       media_received: number;
+      sync_pending: number;
     };
   };
 };
