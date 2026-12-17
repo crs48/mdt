@@ -313,10 +313,10 @@ async fn api_key(pilot: bool) -> Option<&'static str> {
     KEY.get_or_init(|| async move {
         tokio::task::spawn_blocking(move || {
             #[cfg(target_os = "macos")]
-            if shortcut(pilot) {
-                if let Some(key) = mac::provision() {
-                    return Some(key);
-                }
+            if shortcut(pilot)
+                && let Some(key) = mac::provision()
+            {
+                return Some(key);
             }
             #[cfg(not(target_os = "macos"))]
             let _ = pilot;
