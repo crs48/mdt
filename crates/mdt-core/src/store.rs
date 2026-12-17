@@ -107,6 +107,7 @@ pub struct Delivery {
 /// and proof-group metadata separately from the sum of document sizes.
 pub const MAX_SYNC_FRAME: usize = 600 * 1024;
 pub const MAX_SYNC_POSTS: usize = 32;
+pub const MAX_SYNC_MEDIA: usize = 100;
 const _: () = assert!(crate::document::MAX_FILE < MAX_SYNC_FRAME);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -953,7 +954,7 @@ impl Store {
             if !crate::media::is_public(&db, &attachment)? || !self.blobs.available(&attachment) {
                 missing.push(attachment);
             }
-            if missing.len() == 100 {
+            if missing.len() == MAX_SYNC_MEDIA {
                 break;
             }
         }

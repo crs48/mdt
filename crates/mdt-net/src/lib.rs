@@ -588,11 +588,7 @@ impl Node {
         }
         .await;
         if let Ok(result) = &mut result {
-            let store = self.store.clone();
-            let author = author.to_owned();
-            let missing =
-                tokio::task::spawn_blocking(move || store.missing_media_by_author(&author))
-                    .await??;
+            let missing = self.missing_media_by_author(author).await?;
             let mut budget = 128 * 1024 * 1024u64;
             result.media_pending = missing.len();
             for attachment in missing {
@@ -605,6 +601,11 @@ impl Node {
                     result.media_received += 1;
                     result.media_pending -= 1;
                 }
+            }
+            // A full batch can hide additional files. Check for the next batch
+            // before reporting completion without exceeding the download limit.
+            if result.media_received == mdt_core::store::MAX_SYNC_MEDIA {
+                result.media_pending = self.missing_media_by_author(author).await?.len();
             }
         }
         // Optional final stream. An older server can close it without losing posts.
@@ -623,6 +624,12 @@ impl Node {
         }
         connection.close(0u32.into(), b"sync complete");
         result
+    }
+
+    async fn missing_media_by_author(&self, author: &str) -> Result<Vec<mdt_core::Attachment>> {
+        let store = self.store.clone();
+        let author = author.to_owned();
+        tokio::task::spawn_blocking(move || store.missing_media_by_author(&author)).await?
     }
 
     async fn download_attachment(
