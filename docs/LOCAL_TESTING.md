@@ -2,6 +2,48 @@
 
 The local lab runs real MDT code with synthetic identities and disposable data. It exercises multi-provider fetch, signed files, media hashes, provider interruption/recovery, a stopped/reopened reader, transfer-counter persistence, rebuilding after removal of SQLite, and withdrawal visibility after reconstruction. Production durability and serving budgets remain enabled.
 
+## Three native desktop peers
+
+From the repository root, use Node 24, pnpm, the Tauri development prerequisites and a graphical desktop session. The runner has been exercised on macOS.
+
+```sh
+pnpm build
+node tests/desktop/peers.mjs
+```
+
+The runner builds the debug app and a local tracker, serves the built renderer on `127.0.0.1:18746`, and opens three native windows. Each process gets a temporary profile with a separate signing key and loopback transport. Leave the windows alone while the test runs. It drives controls in the WebViews, uses native commands for fixtures and assertions, and advances animations in background windows so dialogs can close. The app's actual discovery timer runs normally. Allow about two minutes after compilation.
+
+```mermaid
+sequenceDiagram
+    participant A as Ada
+    participant B as Ben
+    participant C as Cam
+    A->>B: Signed posts and attachment
+    B->>B: Follow Ada and save a private bookmark
+    B->>A: Public reply and like
+    B->>C: Ben's own signed events
+    A->>C: Parent post and attachment
+    B->>A: Withdraw like
+    B->>B: Restart with the same profile
+    A-->>B: Next scheduled sync updates Following
+    B->>B: Unfollow and check local history
+```
+
+The runner checks invalid and self tickets, repeat sync, exact file contents, activity counts and the open Following feed. It stops its own processes and removes their temporary profiles on completion. It requires no social accounts or public relay.
+
+On macOS the runner disables App Nap for these test processes only. The test verifies delivery between awake apps. A sleeping Mac or a throttled background process can miss the scheduled interval.
+
+## Local Clips calls
+
+With Playwright Core, its Chromium browser, FFmpeg and ffprobe available, run both guest modes from the repository root.
+
+```sh
+MDT_LOOPBACK_RTC=1 node tests/desktop/clips.cjs
+MDT_LOOPBACK_RTC=1 MDT_NATIVE_GUEST=1 node tests/desktop/clips.cjs
+```
+
+These checks use real browser WebRTC with synthetic media, simulated IPC and a mock relay. The runner disables public ICE servers and routes candidate addresses through loopback. They cover recording, review, MP4 export and hangup. They leave connectivity through routers and public relays untested.
+
 ## Working checklist
 
 - [x] Add bounded scenarios using the production fetch path.
