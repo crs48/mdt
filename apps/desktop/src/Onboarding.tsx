@@ -42,6 +42,9 @@ export type OnboardingState = {
       detail: string;
       announced: number;
       checked_at: number;
+      matched: number;
+      received: number;
+      media_received: number;
     };
   };
 };
