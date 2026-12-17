@@ -27,6 +27,13 @@ export function isProfilePost(post: Post) {
   );
 }
 
+// Verified handles can exceed the local contact name's 80-byte limit. Keep
+// the full handle in the profile and shorten only the saved display label.
+export function followAuthor(author: string, name: string, enabled: boolean) {
+  const { read } = new TextEncoder().encodeInto(name, new Uint8Array(80));
+  return invoke("follow", { author, name: name.slice(0, read), enabled });
+}
+
 // Comparison only needs the viewer's interests. Repeated pages only need the
 // next posts. Both paths can skip loading all three selected documents.
 export function readProfile(
