@@ -7,7 +7,11 @@ workspace(async (_, page) => {
     const api = window.__TAURI_INTERNALS__;
     const invoke = api.invoke;
     const progress = { status: "connected", checked_at: 1, received: 0 };
-    const config = { enabled: true, sync_connections: true };
+    const config = {
+      enabled: true,
+      sync_connections: true,
+      url: "https://tracker.example",
+    };
     window.previewPosts = ({ posts, make }) => {
       window.deliver = (text) => {
         posts.unshift(make(0, text, 1));
@@ -24,11 +28,18 @@ workspace(async (_, page) => {
         const { method } = args.request;
         const network = {
           config: { ...config },
-          progress: { ...progress },
-          busy: false,
+          progress: {
+            ...progress,
+            status: window.checking ? "checking" : progress.status,
+          },
+          busy: !!window.checking,
+          matches: [],
         };
         if (method === "onboarding_status") return { ...result, network };
-        if (method === "network_status") return network;
+        if (method === "network_status") {
+          window.sawBusy ||= network.busy;
+          return network;
+        }
         if (method === "discover") {
           window.checks++;
           return network.progress;
@@ -64,6 +75,26 @@ workspace(async (_, page) => {
   assert.equal(await feed.getByText("Keep reading").count(), 0);
   await update.click();
   await feed.getByText("Keep reading").first().waitFor();
+  // The Network panel first observes a check in flight. It has no previous
+  // completed check to compare against when the reader goes straight home.
+  await page.evaluate(() => {
+    window.checking = true;
+    window.dispatchEvent(new Event("mdt-community"));
+  });
+  await page.locator(".section-network").click();
+  await page.waitForFunction(() => window.sawBusy);
+  await page
+    .locator(".network-status", { hasText: "Network connecting" })
+    .waitFor();
+  await page.evaluate(() => {
+    window.checking = false;
+    window.deliver("Delivered while browsing Network");
+  });
+  await page
+    .locator(".network-status", { hasText: "Network connected" })
+    .waitFor();
+  await page.locator(".section-feed").click();
+  await feed.getByText("Delivered while browsing Network").first().waitFor();
   console.log(
     "Automatic delivery, manual refresh, paused sync and reading position passed.",
   );

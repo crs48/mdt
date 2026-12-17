@@ -1281,7 +1281,9 @@ export function App({
   const network = onboarding?.network;
   const lastCheck = useRef(network?.busy ? undefined : network?.progress.checked_at);
   useEffect(() => {
-    if (!network || network.busy) return;
+    // Network polls independently. A check can finish between its last poll
+    // and the reader returning Home, so leave it pending for the feed.
+    if (!network || network.busy || view === "network") return;
     const { checked_at, received, media_received, matched } = network.progress;
     const previous = lastCheck.current;
     lastCheck.current = checked_at;
@@ -1289,7 +1291,6 @@ export function App({
       !checked_at ||
       previous === checked_at ||
       (!received && !media_received && !matched) ||
-      view === "network" ||
       morning
     )
       return;
