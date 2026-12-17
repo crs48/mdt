@@ -179,6 +179,7 @@ workspace(async (_, page) => {
           synced.last_sync = Math.floor(Date.now() / 1000);
           return {
             author: synced.binding.author,
+            peer: { name: "Noa Rivera" },
             received: 4,
             media_received: 2,
             media_pending: 0,
@@ -349,6 +350,11 @@ workspace(async (_, page) => {
   await network
     .locator('[aria-label="Allow seeding"][aria-checked="false"]')
     .waitFor();
+  await button("Connect peer").click();
+  const paused = dialog("Direct connection");
+  await paused.getByText(/Turn on Allow seeding/).waitFor();
+  assert.equal(await button("Start peer sharing", paused).count(), 0);
+  await dismiss(paused);
   await seed.click();
   await network
     .locator('[aria-label="Allow seeding"][aria-checked="true"]')
@@ -399,6 +405,12 @@ workspace(async (_, page) => {
   assert.deepEqual(await page.evaluate(() => window.networkCalls.sync), [
     friend,
   ]);
+  await direct.getByText("Noa Rivera", { exact: true }).waitFor();
+  await direct.getByText("Following", { exact: true }).waitFor();
+  await button("View posts", direct).waitFor();
+  await fits(direct);
+  await direct.locator(".ticket-input").fill("another ticket");
+  assert.equal(await button("View posts", direct).count(), 0);
   await dismiss(direct);
   await button("All").click();
   await noa.getByText(/Synced/).waitFor();

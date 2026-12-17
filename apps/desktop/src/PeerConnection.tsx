@@ -6,8 +6,10 @@ import {
   Check,
   CircleAlert,
   Copy,
+  FileText,
   RefreshCw,
   Ticket,
+  UserPlus,
 } from "lucide-react";
 import {
   Button,
@@ -16,9 +18,12 @@ import {
   FieldLabel,
   Textarea,
 } from "./components/ui";
+import { followAuthor } from "./publicProfile";
 import "./peer-connection.css";
 
 type SyncResult = {
+  author: string;
+  peer: { name: string };
   received: number;
   media_received: number;
   media_pending: number;
@@ -41,7 +46,7 @@ function describe(result: SyncResult) {
     : "Posts and media are up to date.";
 }
 
-type Action = "sync" | "ticket" | "copy";
+type Action = "sync" | "ticket" | "copy" | "follow";
 type Feedback = { action: Action; text: string; error?: boolean };
 
 export function PeerConnection({
@@ -49,17 +54,25 @@ export function PeerConnection({
   setTicket,
   peer,
   setPeer,
+  contacts,
+  posts,
+  paused,
   onSynced,
 }: {
   ticket: string;
   setTicket: (value: string) => void;
   peer: string;
   setPeer: (value: string) => void;
+  contacts: { author: string }[];
+  posts: (author: string) => void;
+  paused?: string;
   onSynced: () => Promise<void>;
 }) {
   const pending = useRef(false);
   const [busy, setBusy] = useState<Action>();
   const [feedback, setFeedback] = useState<Feedback>();
+  const [synced, setSynced] = useState<SyncResult>();
+  const following = contacts.some((c) => c.author === synced?.author);
   const output = useRef<HTMLTextAreaElement>(null);
 
   async function run(action: Action) {
@@ -69,9 +82,11 @@ export function PeerConnection({
     setFeedback(undefined);
     try {
       if (action === "sync") {
+        setSynced(undefined);
         const result = await invoke<SyncResult>("sync_peer", {
           ticket: peer.trim(),
         });
+        setSynced(result);
         const text = describe(result);
         try {
           await onSynced();
@@ -83,6 +98,10 @@ export function PeerConnection({
             text: text + " Refresh Home to see the changes.",
           });
         }
+      } else if (action === "follow") {
+        if (!synced || following) return;
+        await followAuthor(synced.author, synced.peer.name, true);
+        await onSynced();
       } else if (action === "ticket") {
         setTicket(await invoke<string>("peer_ticket"));
         setFeedback({
@@ -102,11 +121,13 @@ export function PeerConnection({
         action,
         error: true,
         text:
-          action === "copy"
-            ? "Clipboard unavailable. Copy the selected ticket manually."
-            : action === "sync"
-              ? `Couldn’t sync. ${String(error)}. Check the ticket and try again.`
-              : `Couldn’t get your ticket. ${String(error)}. Try again.`,
+          action === "follow"
+            ? `Couldn’t update Following. ${String(error)}`
+            : action === "copy"
+              ? "Clipboard unavailable. Copy the selected ticket manually."
+              : action === "sync"
+                ? `Couldn’t sync. ${String(error)}. Check the ticket and try again.`
+                : `Couldn’t get your ticket. ${String(error)}. Try again.`,
       });
     } finally {
       setBusy(undefined);
@@ -140,10 +161,12 @@ export function PeerConnection({
             autoCapitalize="none"
             autoCorrect="off"
             value={peer}
-            readOnly={busy === "sync"}
+            readOnly={busy === "sync" || busy === "follow"}
             onValueChange={(value) => {
               setPeer(value);
-              if (feedback?.action === "sync") setFeedback(undefined);
+              setSynced(undefined);
+              if (feedback?.action === "sync" || feedback?.action === "follow")
+                setFeedback(undefined);
             }}
             submitShortcut="mod+enter"
             onSubmit={() => run("sync")}
@@ -159,7 +182,38 @@ export function PeerConnection({
             <RefreshCw /> Sync with peer
           </Button>
         </div>
-        {feedback?.action === "sync" && status}
+        {(feedback?.action === "sync" || feedback?.action === "follow") &&
+          status}
+        {synced && (
+          <div className="peer-actions peer-result">
+            <span>
+              <bdi>{synced.peer.name}</bdi>
+              <small>
+                {synced.author.slice(0, 8)}…{synced.author.slice(-6)}
+              </small>
+            </span>
+            {following ? (
+              <span>
+                <Check /> Following
+              </span>
+            ) : (
+              <Button
+                variant="secondary"
+                disabled={!!busy}
+                onClick={() => run("follow")}
+              >
+                <UserPlus /> Follow
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              disabled={!!busy}
+              onClick={() => posts(synced.author)}
+            >
+              <FileText /> View posts
+            </Button>
+          </div>
+        )}
       </section>
 
       <section>
@@ -171,7 +225,12 @@ export function PeerConnection({
           details. Anyone with it can request public posts and files on this
           device while sharing is on.
         </p>
-        {ticket && (
+        {paused && (
+          <p className="peer-feedback" role="status">
+            {paused}
+          </p>
+        )}
+        {ticket && !paused && (
           <Textarea
             ref={output}
             className="ticket-output"
@@ -182,27 +241,31 @@ export function PeerConnection({
             onFocus={(event) => event.currentTarget.select()}
           />
         )}
-        <div className="peer-actions">
-          {busy === "ticket" && <span role="status">Getting ticket…</span>}
-          <Button
-            variant={ticket ? "ghost" : "secondary"}
-            disabled={!!busy}
-            onClick={() => run("ticket")}
-          >
-            {ticket ? <RefreshCw /> : <Ticket />}
-            {ticket ? "Refresh ticket" : "Start peer sharing"}
-          </Button>
-          {ticket && (
+        {!paused && (
+          <div className="peer-actions">
+            {busy === "ticket" && <span role="status">Getting ticket…</span>}
             <Button
-              variant="secondary"
+              variant={ticket ? "ghost" : "secondary"}
               disabled={!!busy}
-              onClick={() => run("copy")}
+              onClick={() => run("ticket")}
             >
-              <Copy /> Copy ticket
+              {ticket ? <RefreshCw /> : <Ticket />}
+              {ticket ? "Refresh ticket" : "Start peer sharing"}
             </Button>
-          )}
-        </div>
-        {feedback?.action !== "sync" && status}
+            {ticket && (
+              <Button
+                variant="secondary"
+                disabled={!!busy}
+                onClick={() => run("copy")}
+              >
+                <Copy /> Copy ticket
+              </Button>
+            )}
+          </div>
+        )}
+        {!paused &&
+          (feedback?.action === "ticket" || feedback?.action === "copy") &&
+          status}
       </section>
     </div>
   );

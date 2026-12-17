@@ -87,6 +87,16 @@
   font-size: 12px;
 }
 
+.peer-result > span:first-child {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+
+.peer-result small {
+  display: block;
+  color: var(--muted-foreground);
+}
+
 .peer-connection .peer-feedback {
   display: flex;
   align-items: flex-start;
