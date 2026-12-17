@@ -1,6 +1,7 @@
 import {
   Hash,
   House,
+  Compass,
   Search,
   SquarePen,
   Keyboard,
@@ -47,6 +48,7 @@ function ActionIcon({ id }: { id: string }) {
         tags: Hash,
         people: UsersRound,
         feed: House,
+        discover: Compass,
         search: Search,
         compose: SquarePen,
         keys: Keyboard,

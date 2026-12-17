@@ -56,6 +56,7 @@ import {
   AlignLeft,
   Bookmark,
   House,
+  Compass,
   UsersRound,
   ArrowDownUp,
   LibraryBig,
@@ -127,6 +128,7 @@ import {
 } from "./invites";
 const Join = lazy(() => import("./Join"));
 const Clips = lazy(() => import("./clips/Clips"));
+const Discover = lazy(() => import("./discover/Discover"));
 const Vibe = lazy(() => import("./Vibe"));
 import type { Attachment, Cursor, Post, Snapshot } from "./types";
 
@@ -142,8 +144,9 @@ type ThreadPart = {
   text: string;
   files: Attachment[];
 };
-type View = "clips" | "feed" | "network" | "transfers" | "library" | "profile";
+type View = Place["view"];
 type IconName =
+  | "discover"
   | "clips"
   | "search"
   | "refresh"
@@ -163,6 +166,7 @@ type IconName =
 const icons = {
   clips: Clapperboard,
   feed: House,
+  discover: Compass,
   network: UsersRound,
   transfers: ArrowDownUp,
   library: LibraryBig,
@@ -200,6 +204,9 @@ export function App({
   const [inCall, setInCall] = useState("");
   const [view, setView] = useState<View>("feed");
   const [data, setData] = useState<Snapshot>();
+  useEffect(() => {
+    if (data?.discover_pilot) setView("discover");
+  }, [data?.discover_pilot]);
   const [profilePath, setProfilePath] = useState<ProfileLocation[]>([]);
   const profileOrigin = useRef<View>("feed");
   const currentProfile = profilePath.at(-1);
@@ -254,7 +261,9 @@ export function App({
   const [compareSaved, compare] = useState(false);
   const [chatDocked, setChatDocked] = useState(false);
   const [appliedDraft, setAppliedDraft] = useState<Proposal>();
+  const [providerRevision, updateProvider] = useState(0);
   const [chatRequest, openChat] = useState<{
+    chooseModel?: boolean;
     morning: boolean;
     writing?: { target: string | null; thread: Post[]; draft: string };
   }>();
@@ -1732,6 +1741,7 @@ export function App({
   }
   const tabs: { view: View; label: string; icon: IconName }[] = [
     { view: "feed", label: "Home", icon: "feed" },
+    { view: "discover", label: "Discover", icon: "discover" },
     { view: "network", label: "Network", icon: "network" },
     { view: "transfers", label: "Transfers", icon: "transfers" },
     { view: "library", label: "Library", icon: "library" },
@@ -2645,7 +2655,9 @@ export function App({
                             "invitations",
                             "find people",
                           ]
-                        : undefined,
+                        : tab.view === "discover"
+                          ? ["Community Archive", "X likes", "X posts", "For you"]
+                          : undefined,
                   detail: "Go to",
                   run: () =>
                     tab.view === "feed" ? home() : navigate(tab.view),
@@ -3407,6 +3419,22 @@ export function App({
             </Suspense>
           </div>
         )}
+        {view === "discover" && data && (
+          <Suspense fallback={<p className="panel">Loading Discover…</p>}>
+            <Discover
+              key={data.author}
+              self={data.author}
+              pilot={data.discover_pilot}
+              contacts={data.contacts}
+              providerRevision={providerRevision}
+              configure={() => openChat({ morning: false, chooseModel: true })}
+              open={(post) => {
+                navigate("feed");
+                setPeek(post);
+              }}
+            />
+          </Suspense>
+        )}
         {view === "transfers" && (
           <Transfers
             preferences={preferences}
@@ -3696,6 +3724,7 @@ export function App({
               },
             }}
             request={chatRequest}
+            onProviderChange={() => updateProvider((v) => v + 1)}
             capture={capture}
             onVisit={showVisit}
             onDockChange={setChatDocked}

@@ -3,11 +3,16 @@ mod alerts;
 mod captions;
 mod clips;
 mod communities;
+mod community_archive;
 #[cfg(desktop)]
 mod connect;
+mod discover;
+mod discover_cache;
+mod discovery_ai;
 mod files;
 mod media_privacy;
 mod notes;
+mod profile_location;
 use mdt_core::catalog::Catalog;
 use mdt_core::{
     Attachment, FeedCursor, FeedPage, Store,
@@ -26,7 +31,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 struct AppState {
     store: Arc<Store>,
     agent: Arc<mdt_api::Host>,
-    _agent_server: mdt_api::Server,
+    _agent_server: Option<mdt_api::Server>,
+    discover_pilot: bool,
     background_writer: tokio::sync::Mutex<()>,
     vibe: Arc<Vibe>,
     preview: Arc<Preview>,
@@ -70,6 +76,7 @@ async fn blocking<T: Send + 'static>(
 struct Snapshot {
     mail_address: String,
     mobile: bool,
+    discover_pilot: bool,
     name: String,
     author: String,
     draft: String,
@@ -355,6 +362,7 @@ async fn snapshot(
     community: Option<bool>,
 ) -> CommandResult<Snapshot> {
     let store = state.store.clone();
+    let discover_pilot = state.discover_pilot;
     let circle_identity = state.agent.circle_identity().map_err(|e| e.to_string())?;
     blocking(move || {
         let (feed, morning) = if morning.unwrap_or(false) {
@@ -377,6 +385,7 @@ async fn snapshot(
         Ok(Snapshot {
             mail_address: store.identity().mail_address(),
             mobile: cfg!(mobile),
+            discover_pilot,
             name: store.name()?,
             author: store.identity().public_key(),
             draft: store.setting("draft")?.unwrap_or_default(),
@@ -1318,10 +1327,25 @@ pub fn run() {
                     }
                 });
             }
-            let root = std::env::var_os("MDT_PROFILE")
-                .map(PathBuf::from)
-                .unwrap_or(app.path().app_local_data_dir()?);
+            let default_root = app.path().app_local_data_dir()?;
+            let root = profile_location::resolve(default_root.clone())?;
+            #[cfg(target_os = "macos")]
+            let first_separate_profile = std::env::var_os("MDT_PROFILE").is_none()
+                && root != default_root
+                && !root.join("mdt.sqlite").try_exists()?;
             let store = Arc::new(mdt_social::credentials::open_profile(&root)?);
+            #[cfg(target_os = "macos")]
+            if first_separate_profile {
+                use tauri_plugin_dialog::DialogExt;
+                app.dialog()
+                    .message(format!(
+                        "This version uses a new identity and a separate library at {}. Your earlier profile and signed files remain at {}. Open them with the earlier version of MDT.",
+                        root.display(),
+                        default_root.display()
+                    ))
+                    .title("Your earlier MDT library is preserved")
+                    .show(|_| {});
+            }
             #[cfg(desktop)]
             {
                 let preferences =
@@ -1350,7 +1374,17 @@ pub fn run() {
                 isolated,
                 device.clone(),
             )?);
-            let server = tauri::async_runtime::block_on(mdt_api::listen(agent.clone()))?;
+            // The local replay has no CLI bridge or background discovery jobs.
+            // Explicit read-only queries still go through the main window.
+            let discover_pilot = std::env::var_os("MDT_PROFILE").is_some()
+                && std::env::var("MDT_DISCOVER_PILOT").as_deref() == Ok("1");
+            let server = if discover_pilot {
+                None
+            } else {
+                Some(tauri::async_runtime::block_on(mdt_api::listen(
+                    agent.clone(),
+                ))?)
+            };
             #[cfg(desktop)]
             alerts::start(app.handle(), store.clone())?;
             app.manage(AppState {
@@ -1358,6 +1392,7 @@ pub fn run() {
                 social,
                 agent,
                 _agent_server: server,
+                discover_pilot,
                 background_writer: tokio::sync::Mutex::new(()),
                 vibe: Arc::new(Vibe::open(&root)?),
                 preview: Arc::new(Preview::default()),
@@ -1406,6 +1441,21 @@ pub fn run() {
                     verify_tag_invite,
                     tag_activity,
                     snapshot,
+                    community_archive::community_archive_start,
+                    community_archive::community_archive_page,
+                    community_archive::community_archive_clear,
+                    discover::discover_origin,
+                    discover::discover_local,
+                    discover::discover_likes,
+                    discover::discover_network,
+                    discover_cache::discover_settings,
+                    discover_cache::discover_save_settings,
+                    discover_cache::discover_annotations,
+                    discover_cache::discover_save_annotations,
+                    discover_cache::discover_reset,
+                    discovery_ai::discover_provider,
+                    discovery_ai::discover_classify,
+                    discovery_ai::discover_draft,
                     morning_recipe,
                     morning_compare,
                     morning_preview,

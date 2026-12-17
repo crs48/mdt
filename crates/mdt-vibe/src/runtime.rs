@@ -14,6 +14,8 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+pub mod discovery;
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -735,6 +737,7 @@ impl Vibe {
         let work = tempfile::tempdir()?;
         let mut command = Command::new(executable);
         command
+            .env_remove("CA_API_KEY")
             .current_dir(work.path())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

@@ -29,6 +29,9 @@ mdt-net.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+rusqlite = "0.44"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 anyhow.workspace = true
 mdt-social.workspace = true
 mdt-tracker.workspace = true
@@ -41,3 +44,6 @@ tauri-plugin-notification = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
