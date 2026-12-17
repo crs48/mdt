@@ -755,7 +755,6 @@
         -1 * (var(--toast-offset) + var(--toast-index) * 12px) +
           var(--toast-swipe-y, 0px)
       );
-    height: var(--toast-height);
   }
   .notification[data-type="error"] {
     border-color: var(--foreground);
