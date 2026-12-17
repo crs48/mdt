@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import {
   BadgeCheck,
   Check,
@@ -18,6 +17,7 @@ import {
 import { Seal, timeLabel } from "./FeedTools";
 import { Button } from "./components/ui";
 import { ConnectionMap } from "./ConnectionMap";
+import { followAuthor } from "./publicProfile";
 import type { Snapshot } from "./types";
 import type { DiscoveryState, Match } from "./Discovery";
 
@@ -337,11 +337,7 @@ export function PersonDetails({
     setBusy(true);
     setError("");
     try {
-      await invoke("follow", {
-        author: p.id,
-        name: match?.binding.handle || p.name,
-        enabled: !following,
-      });
+      await followAuthor(p.id, match?.binding.handle || p.name, !following);
       setFollowing(!following);
       ask(false);
       await refresh();

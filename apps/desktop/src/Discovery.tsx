@@ -54,7 +54,7 @@ export function useDiscovery(
   const [error, setError] = useState("");
   const running = useRef(false);
   const sequence = useRef(0);
-  const lastCheck = useRef<number | undefined>(undefined);
+  const lastCheck = useRef<number | "checking" | undefined>(undefined);
   const load = useCallback(async () => {
     const id = ++sequence.current;
     try {
@@ -63,7 +63,10 @@ export function useDiscovery(
         setState(next);
         setUnavailable(false);
         // A background discovery run can add follows while Network is open.
-        if (!next.busy) {
+        if (next.busy) {
+          // The very first poll may be partway through a download.
+          lastCheck.current = "checking";
+        } else {
           const previous = lastCheck.current;
           lastCheck.current = next.progress.checked_at;
           if (

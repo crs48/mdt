@@ -424,6 +424,15 @@ export function Network({
         <Sheet title="Direct connection" close={close}>
           <PeerConnection
             {...peer}
+            contacts={contacts}
+            posts={posts}
+            paused={
+              sharing.status && !sharing.serving
+                ? sharing.enabled
+                  ? sharing.status.paused_reason ?? "Sharing is paused."
+                  : "Turn on Allow seeding in Network to share your posts."
+                : undefined
+            }
             onSynced={async () => {
               await Promise.all([refresh(), discovery.load()]);
             }}

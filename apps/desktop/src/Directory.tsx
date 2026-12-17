@@ -42,7 +42,10 @@ export function useDirectory(
       report("Could not save tag alerts.");
     }
   }
-  const latest = data?.feed.posts[0]?.id;
+  // A sync can add older or filtered posts without changing the first ID.
+  // Native snapshots replace the first post (or the empty feed), while
+  // appending older pages and local UI updates preserve its identity.
+  const firstPage = data?.feed.posts[0] ?? data?.feed;
   useEffect(() => {
     if (!me) return;
     let current = true;
@@ -56,7 +59,7 @@ export function useDirectory(
     return () => {
       current = false;
     };
-  }, [me, latest, report]);
+  }, [me, firstPage, report]);
   const people = useMemo(() => {
     const all = new Map(index?.people);
     for (const c of data?.contacts ?? [])

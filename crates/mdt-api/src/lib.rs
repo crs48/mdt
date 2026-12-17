@@ -363,6 +363,7 @@ pub struct Host {
     pub social: Arc<Social>,
     pub node: Mutex<Option<Arc<Node>>>,
     pub discovery: Arc<mdt_tracker::local::Discovery>,
+    discovery_run: Mutex<Option<mdt_tracker::local::Progress>>,
     pub device: Arc<mdt_net::device::DeviceMonitor>,
     local_only: bool,
     circle_sync: Mutex<()>,
@@ -405,6 +406,7 @@ impl Host {
             node: Mutex::new(None),
             local_only,
             discovery,
+            discovery_run: Mutex::new(None),
             device,
             circle_sync: Mutex::new(()),
             circle_bindings: Default::default(),
@@ -491,6 +493,32 @@ impl Host {
         // that perform several sequential operations on the same runtime thread.
         Box::pin(self.dispatch(request)).await
     }
+
+    /// Saving tracker settings wakes the worker just as the desktop asks to
+    /// find people. Join an overlapping check, but always start a fresh one if
+    /// the previous check had already finished when this request arrived.
+    async fn discover(&self) -> Result<mdt_tracker::local::Progress> {
+        let mut completed = match self.discovery_run.try_lock() {
+            Ok(guard) => guard,
+            Err(_) => {
+                let guard = self.discovery_run.lock().await;
+                if let Some(progress) = &*guard {
+                    return Ok(progress.clone());
+                }
+                // The earlier check was cancelled or failed before completion.
+                guard
+            }
+        };
+        *completed = None;
+        let node = self.node().await?;
+        let progress = self
+            .discovery
+            .tick(&self.store, &self.social, &node, self.local_only)
+            .await?;
+        *completed = Some(progress.clone());
+        Ok(progress)
+    }
+
     async fn dispatch(&self, request: Request) -> Result<Value> {
         match request {
             Request::InviteRequest { operation } => self.invite_request(operation).await,
@@ -834,12 +862,7 @@ impl Host {
             )?),
             Request::Discover => {
                 self.discovery.retry_identity()?;
-                let node = self.node().await?;
-                Ok(serde_json::to_value(
-                    self.discovery
-                        .tick(&self.store, &self.social, &node, self.local_only)
-                        .await?,
-                )?)
+                Ok(serde_json::to_value(self.discover().await?)?)
             }
             Request::NetworkSeen => {
                 self.discovery.mark_seen()?;
@@ -1356,13 +1379,8 @@ pub async fn listen(host: Arc<Host>) -> Result<Server> {
             if host.device.mobile && !host.device.current().is_some_and(|state| state.foreground) {
                 continue;
             }
-            if host.discovery.config().is_ok_and(|config| config.enabled)
-                && let Ok(node) = host.node().await
-            {
-                let _ = host
-                    .discovery
-                    .tick(&host.store, &host.social, &node, host.local_only)
-                    .await;
+            if host.discovery.config().is_ok_and(|config| config.enabled) {
+                let _ = host.discover().await;
             }
         }
     });

@@ -300,6 +300,51 @@ async fn peers_resolve_revisions_received_before_their_original_and_preserve_his
 }
 
 #[tokio::test]
+async fn full_media_batch_reports_files_left_for_the_next_sync() -> anyhow::Result<()> {
+    use mdt_net::seeding::{Config, Mode, Network};
+
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    let source = Arc::new(Store::open(a.path())?);
+    let reader = Arc::new(Store::open(b.path())?);
+    // 105 distinct small files exceed the candidate limit but fit the byte budget.
+    for post in 0..5 {
+        let mut attachments = Vec::new();
+        for file in 0..21 {
+            let path = a.path().join(format!("{post}-{file}.txt"));
+            std::fs::write(&path, format!("File {post}-{file}"))?;
+            attachments.push(source.blobs().import(&path)?);
+        }
+        source.publish_with_attachments(format!("Post {post}"), None, attachments)?;
+    }
+    source.set_setting(
+        "seeding_config",
+        &serde_json::to_string(&Config {
+            mode: Mode::Full,
+            network: Network::Unmetered,
+        })?,
+    )?;
+    let writer = Node::start(source, true).await?;
+    let receiver = Node::start(reader.clone(), true).await?;
+    let ticket = writer.ticket()?;
+
+    let first = receiver.sync(&ticket).await?;
+    assert!(first.caught_up);
+    assert_eq!((first.received, first.media_received), (5, 100));
+    assert_eq!(reader.missing_media()?.len(), 5);
+    assert_eq!(first.media_pending, 5);
+
+    let next = receiver.sync(&ticket).await?;
+    assert!(next.caught_up);
+    assert_eq!((next.received, next.media_received), (0, 5));
+    assert_eq!(next.media_pending, 0);
+    assert!(reader.missing_media()?.is_empty());
+    receiver.close().await;
+    writer.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn unavailable_media_does_not_starve_other_files_on_the_same_peer() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();

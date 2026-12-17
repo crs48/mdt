@@ -65,12 +65,16 @@ export function Sheet({
       className="sheet"
       aria-label={title}
       onKeyDownCapture={(e) => {
-        // BlockNote normally consumes Escape to blur the editor.
+        // BlockNote consumes Escape to blur. WebKit can also make the next
+        // dialog cancel event non-cancelable after dismissing a reply. Handle
+        // Escape in both editors so returning to the thread keeps it open.
         if (
           e.key !== "Escape" ||
           e.nativeEvent.isComposing ||
           !(
-            e.target instanceof HTMLElement && e.target.closest(".bn-editor")
+            e.target instanceof HTMLElement &&
+            e.target.closest("dialog") === e.currentTarget &&
+            e.target.closest(".bn-editor, .composer textarea")
           ) ||
           document.querySelector(
             ".bn-suggestion-menu,.bn-suggestion-decorator,[role=menu]",

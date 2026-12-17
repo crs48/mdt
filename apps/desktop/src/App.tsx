@@ -1285,6 +1285,39 @@ export function App({
         "Open the native MDT app with pnpm desktop to use your local identity and peer network.",
       );
   }, [refresh, setError]);
+  // Onboarding already polls the native discovery worker even when Network
+  // is closed. A transfer can commit posts before timing out on proofs or
+  // media, in which case the worker never gets the final download counts.
+  const network = onboarding?.network;
+  const lastCheck = useRef(network?.busy ? undefined : network?.progress.checked_at);
+  useEffect(() => {
+    // Network polls independently. A check can finish between its last poll
+    // and the reader returning Home, so leave it pending for the feed.
+    if (!network || network.busy || view === "network") return;
+    const { checked_at, received, media_received, matched, sync_pending } =
+      network.progress;
+    const changed = received || media_received || matched;
+    const previous = lastCheck.current;
+    lastCheck.current = checked_at;
+    if (
+      !checked_at ||
+      previous === checked_at ||
+      (!changed && !sync_pending) ||
+      morning
+    )
+      return;
+    // Keep loaded pages and the user's reading position intact.
+    if (
+      posts.length > 50 ||
+      (view === "feed" && (window.scrollY > 0 || searching || busy))
+    ) {
+      setFeedUpdate((current) =>
+        changed ? "Feed updated" : current || "Reload feed",
+      );
+      return;
+    }
+    void refresh().catch((e) => setError(String(e)));
+  }, [network, view, morning, posts.length, searching, busy, refresh, setError]);
   useEffect(() => {
     if (!initialized.current || replyTo) return;
     draftTimer.current = setTimeout(() => {
@@ -1371,7 +1404,7 @@ export function App({
 
   async function refreshWithSync() {
     await refresh();
-    if (!morning) return;
+    if (!morning && !following && !explore) return;
     const status = await invoke<{
       busy: boolean;
       config: { enabled: boolean; sync_connections: boolean };
@@ -2376,6 +2409,7 @@ export function App({
           variant="primary"
           className={`write-button ${view === "feed" && composing ? "hide-while-writing" : ""}`}
           aria-label="Write a post"
+          disabled={!data || busy}
           data-tip="Write a post|C"
           onClick={() => compose()}
         >
@@ -2432,7 +2466,7 @@ export function App({
                     ? "Network needs attention"
                     : "Network connecting"
               : ticket
-                ? "Peer sharing on"
+                ? "Direct peer mode"
                 : "Local mode"}
           </div>
         </div>
@@ -2669,6 +2703,20 @@ export function App({
         {view === "feed" ? (
           <>
             <SetupProgress state={onboarding} />
+            {!morning && feedUpdate && (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() =>
+                  action(async () => {
+                    await refresh();
+                    window.scrollTo(0, 0);
+                  })
+                }
+              >
+                {feedUpdate} ↑
+              </Button>
+            )}
             {data?.circles?.some((c) => c.pending) && (
               <Button onClick={() => navigate("network")}>
                 Review circle invitations (

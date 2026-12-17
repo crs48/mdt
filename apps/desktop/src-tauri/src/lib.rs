@@ -1026,7 +1026,10 @@ async fn sync_peer(state: State<'_, AppState>, ticket: String) -> CommandResult<
     // The download already succeeded even if its status cannot be saved.
     let discovery = state.agent.discovery.clone();
     let author = result.author.clone();
-    if let Err(error) = blocking(move || discovery.record_sync(&author)).await {
+    if result.caught_up
+        && result.media_pending == 0
+        && let Err(error) = blocking(move || discovery.record_sync(&author)).await
+    {
         eprintln!("Could not save the peer sync timestamp: {error}");
     }
     Ok(result)
@@ -1290,11 +1293,19 @@ async fn vibe_export_view(path: PathBuf, code: String) -> CommandResult<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let device = Arc::new(mdt_net::device::DeviceMonitor::default());
+    // The native smoke test runs multiple disposable profiles on loopback.
+    // open_profile also requires an exact, absolute path match.
+    let isolated = cfg!(all(desktop, debug_assertions))
+        && std::env::var_os("MDT_EPHEMERAL_PROFILE")
+            .is_some_and(|profile| Some(profile) == std::env::var_os("MDT_PROFILE"));
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder
-        .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
-        .plugin(tauri_plugin_deep_link::init());
+    let builder = if isolated {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
+    }
+    .plugin(tauri_plugin_deep_link::init());
     builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
@@ -1304,7 +1315,9 @@ pub fn run() {
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 #[cfg(target_os = "linux")]
-                app.deep_link().register_all()?;
+                if !isolated {
+                    app.deep_link().register_all()?;
+                }
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |_| {
                     if let Some(main) = handle.get_webview_window("main") {
@@ -1358,7 +1371,7 @@ pub fn run() {
             let agent = Arc::new(mdt_api::Host::with_device(
                 store.clone(),
                 social.clone(),
-                false,
+                isolated,
                 device.clone(),
             )?);
             // The local replay has no CLI bridge or background discovery jobs.

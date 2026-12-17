@@ -456,6 +456,9 @@ impl Discovery {
                 {
                     continue;
                 }
+                // Multiple announcements can point to the same author. Count
+                // a failure only if none of the attempted endpoints worked.
+                let mut failed = false;
                 for presence in peers {
                     if presence.verify(now()).is_err() {
                         continue;
@@ -476,17 +479,14 @@ impl Discovery {
                     )
                     .await
                     {
-                        progress.received += result.received;
-                        progress.media_received += result.media_received;
-                        self.db()?.write(|db| {
-                            db.execute(
-                                "UPDATE matches SET last_sync=? WHERE author=?",
-                                params![now() as i64, author],
-                            )?;
-                            Ok(())
-                        })?;
+                        self.record_download(progress, result)?;
+                        failed = false;
                         break;
                     }
+                    failed = true;
+                }
+                if failed {
+                    progress.sync_pending += 1;
                 }
             }
         }
@@ -731,6 +731,7 @@ mod tests {
         assert_eq!(progress.matched, 1);
         assert_eq!(progress.received, 1);
         assert_eq!(progress.media_received, 1);
+        assert_eq!(progress.sync_pending, 0);
         assert_eq!(target.get(&post.id).unwrap().unwrap(), post);
         assert!(target.blobs().available(&media));
         assert_eq!(
@@ -764,6 +765,27 @@ mod tests {
             )
             .await
             .unwrap();
+        // Fresh and cached copies of the same ticket count as one failure.
+        source_node
+            .configure_seeding(mdt_net::seeding::Config {
+                mode: mdt_net::seeding::Mode::Off,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let mut refused = Progress::default();
+        discovery
+            .run_with_directory(
+                &target,
+                &social,
+                &target_node,
+                true,
+                &mut refused,
+                &directory,
+            )
+            .await
+            .unwrap();
+        assert_eq!(refused.sync_pending, 1);
         let mut expired = directory.found[0].presence.clone().unwrap();
         expired.presence.expires_at = now() - 1;
         discovery

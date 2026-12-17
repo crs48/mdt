@@ -42,7 +42,12 @@ import { ProfileCover } from "./ProfileCover";
 import { ProfileEditor } from "./ProfileEditor";
 import { InterestStudio, SuggestedReading } from "./InterestStudio";
 import { topicKey as keyOf } from "./interests";
-import { readProfile, rootOf, type PublicProfile } from "./publicProfile";
+import {
+  followAuthor,
+  readProfile,
+  rootOf,
+  type PublicProfile,
+} from "./publicProfile";
 import type { Post, Snapshot } from "./types";
 import "./profile.css";
 
@@ -266,7 +271,7 @@ function Follow({
     if (following && !confirm) return setConfirm(true);
     setBusy(true);
     try {
-      await invoke("follow", { author, name, enabled: !following });
+      await followAuthor(author, name, !following);
       setConfirm(false);
       await refresh();
     } catch (e) {
