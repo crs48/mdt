@@ -69,6 +69,7 @@ export type Circle = {
   members: { author: string; name: string }[];
 };
 export type Snapshot = {
+  discover_pilot?: boolean;
   mail_address: string;
   morning?: import("./Morning").Edition | null;
   circles: Circle[];

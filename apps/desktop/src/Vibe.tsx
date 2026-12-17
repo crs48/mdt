@@ -240,7 +240,9 @@ type Props = {
   reviewing: boolean;
   mobile: boolean;
   writing: Writing;
+  onProviderChange: () => void;
   request?: {
+    chooseModel?: boolean;
     morning: boolean;
     writing?: { target: string | null; thread: Post[]; draft: string };
   };
@@ -261,6 +263,7 @@ export default function Vibe({
   clearSearch,
   mobile,
   request,
+  onProviderChange,
   writing,
   onProposal,
   page,
@@ -303,6 +306,7 @@ export default function Vibe({
   active.current = focus;
   const config = snapshot?.config;
   const [savingModel, setSavingModel] = useState(false);
+  const [pickingModel, setPickingModel] = useState(false);
   const allowed = (post: Post) =>
     !post.metadata.source || config?.include_private;
 
@@ -381,6 +385,7 @@ export default function Vibe({
     follow.current = true;
     setHover("");
     setFocus(id);
+    setPickingModel(false);
     show("chat");
     setMenu(false);
     setActivity("");
@@ -513,7 +518,11 @@ export default function Vibe({
   useEffect(() => {
     if (snapshot && request && request !== handled.current) {
       handled.current = request;
-      start(request.morning, request.writing);
+      if (request.chooseModel && current) {
+        setMenu(false);
+        show("chat");
+      } else start(request.morning, request.writing);
+      if (request.chooseModel) setPickingModel(true);
     }
   }, [request, snapshot]);
   useEffect(() => {
@@ -611,7 +620,7 @@ export default function Vibe({
     return () => clearTimeout(timer);
   }, [sessions, !!snapshot]);
   useEffect(() => {
-    if (focus && mode === "chat" && !mobile)
+    if (focus && mode === "chat" && !mobile && !pickingModel)
       input.current?.focus({ preventScroll: true });
     if (focus)
       host
@@ -1817,6 +1826,7 @@ export default function Vibe({
                   onClick={async () => {
                     try {
                       await invoke("vibe_configure", { config });
+                      onProviderChange();
                       setActivity("Settings saved");
                       show("chat");
                     } catch (e) {
@@ -2120,6 +2130,8 @@ export default function Vibe({
                 />
                 <PromptInputFooter>
                   <ModelPicker
+                    open={pickingModel}
+                    onOpenChange={setPickingModel}
                     snapshot={snapshot}
                     mobile={mobile}
                     models={models}
@@ -2140,6 +2152,7 @@ export default function Vibe({
                       try {
                         await invoke("vibe_configure", { config: next });
                         configure(next);
+                        onProviderChange();
                         setActivity("");
                         input.current?.focus({ preventScroll: true });
                       } catch (e) {

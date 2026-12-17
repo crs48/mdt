@@ -60,6 +60,7 @@ pub async fn clip_render(
             .find(|p| std::path::Path::new(p).is_file())
             .unwrap_or("ffmpeg");
         let result = Command::new(binary)
+            .env_remove("CA_API_KEY")
             .args([
                 "-nostdin",
                 "-v",

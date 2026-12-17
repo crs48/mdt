@@ -102,8 +102,13 @@ pub fn import(
     ensure!(!scripts.is_empty(), "This archive has no tweet data files");
     let mut files = HashMap::new();
     for (i, name) in names.iter().enumerate() {
-        if name.contains("/tweet_media/") {
-            let base = name.rsplit('/').next().unwrap();
+        // X has used both singular and plural media directories. Only match
+        // files directly in those directories, never a directory entry.
+        let mut parts = name.rsplit('/');
+        if let Some(base) = parts.next().filter(|s| !s.is_empty())
+            && matches!(parts.next(), Some("tweet_media" | "tweets_media"))
+            && parts.next() == Some("data")
+        {
             ensure!(
                 files.insert(base.to_owned(), i).is_none(),
                 "Archive has ambiguous media filenames"
@@ -225,4 +230,56 @@ pub fn import(
     );
     report(&progress)?;
     Ok(progress)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    #[test]
+    fn archive_imports_plural_media_directory_and_uses_mp4_not_poster() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("archive.zip");
+        let mut zip = ZipWriter::new(File::create(&path)?);
+        let options = SimpleFileOptions::default();
+        zip.start_file("data/account.js", options)?;
+        zip.write_all(br#"[{"account":{"accountId":"123"}}]"#)?;
+        zip.start_file("data/tweets.js", options)?;
+        let posts = json!([{"tweet":{
+            "id_str":"456","full_text":"My clip","created_at":"2018-10-11T20:19:24Z",
+            "extended_entities":{"media":[{
+                "type":"video","media_url_https":"https://pbs.twimg.com/media/poster.jpg",
+                "video_info":{"variants":[
+                    {"content_type":"video/mp4","bitrate":"100","url":"https://video.twimg.com/clip.mp4?tag=12"},
+                    {"content_type":"video/mp4","bitrate":"90","url":"https://video.twimg.com/low.mp4"},
+                    {"content_type":"application/x-mpegURL","url":"https://video.twimg.com/clip.m3u8"}
+                ]}
+            }]}
+        }}]);
+        write!(zip, "window.YTD.tweets.part0 = {posts};")?;
+        zip.add_directory("data/tweets_media/", options)?;
+        zip.start_file("data/tweets_media/456-poster.jpg", options)?;
+        zip.write_all(b"poster")?;
+        zip.start_file("data/tweets_media/456-clip.mp4", options)?;
+        zip.write_all(b"clip")?;
+        zip.finish()?;
+        let store = Arc::new(Store::open(&dir.path().join("profile"))?);
+        let result = import(
+            store.clone(),
+            &path,
+            None,
+            &CancellationToken::new(),
+            |_| Ok(()),
+        )?;
+        assert_eq!((result.imported, result.media, result.failed), (1, 1, 0));
+        let feed = store.feed(None, false, None)?;
+        let media = &feed.posts[0].metadata.attachments[0];
+        assert_eq!(media.name, "456-clip.mp4");
+        assert_eq!(media.mime, "video/mp4");
+        assert_eq!(std::fs::read(store.blobs().path(&media.hash)?)?, b"clip");
+        assert!(store.public_page(0)?.posts.is_empty());
+        Ok(())
+    }
 }
