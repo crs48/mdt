@@ -1017,7 +1017,10 @@ async fn sync_peer(state: State<'_, AppState>, ticket: String) -> CommandResult<
     // The download already succeeded even if its status cannot be saved.
     let discovery = state.agent.discovery.clone();
     let author = result.author.clone();
-    if let Err(error) = blocking(move || discovery.record_sync(&author)).await {
+    if result.caught_up
+        && result.media_pending == 0
+        && let Err(error) = blocking(move || discovery.record_sync(&author)).await
+    {
         eprintln!("Could not save the peer sync timestamp: {error}");
     }
     Ok(result)
