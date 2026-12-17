@@ -945,5 +945,12 @@ async function workspace(scenario, options = {}) {
     await b.close();
   }
 }
+// On macOS, WebKit uses Option+Tab to include buttons in keyboard navigation.
+// End scrolls the document instead of moving the caret to the end of a line.
+const macWebKit = process.platform === "darwin" && process.env.MDT_WEBKIT;
+workspace.keys = {
+  nextControl: macWebKit ? "Alt+Tab" : "Tab",
+  lineEnd: macWebKit ? "Meta+ArrowRight" : "End",
+};
 module.exports = workspace;
 if (require.main === module) workspace();

@@ -129,7 +129,7 @@ workspace(
       "50",
     );
     await page.getByLabel("About downloads").focus();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(workspace.keys.nextControl);
     const tip = page.getByRole("tooltip");
     assert.match(await tip.innerText(), /download at any ratio/);
     assert.ok(await tip.evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -161,7 +161,7 @@ workspace(
     await closeTip();
     // Reach a post by keyboard. Text in the excerpt cannot create markup.
     await rows.first().locator(".transfer-peer button").focus();
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(workspace.keys.nextControl);
     await tip.getByText(/Photo notes/).waitFor();
     assert.equal(await tip.locator("img").count(), 0);
     assert.match(await tip.innerText(), /Mira Chen/);

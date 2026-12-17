@@ -32,6 +32,8 @@ workspace(async (_, page) => {
                 el.getAttribute("aria-label") ||
                 el.title ||
                 el.innerText.trim() ||
+                // WebKit reports an empty innerText inside collapsed drawers.
+                (el.closest("[inert]") && el.textContent.trim()) ||
                 el.getAttribute("aria-labelledby") ||
                 el.querySelector("[aria-label],img[alt]")
               ),
@@ -54,7 +56,7 @@ workspace(async (_, page) => {
   await page.getByText("Rich text", { exact: true }).first().click();
   await check("[aria-label=Bold]", "B");
   await audit();
-  await page.keyboard.press("Tab");
+  await page.keyboard.press(workspace.keys.nextControl);
   await tip.waitFor();
   await page.keyboard.press("Escape");
   await tip.waitFor({ state: "hidden" });

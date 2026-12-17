@@ -88,8 +88,13 @@ if (require.main === module)
         .getByText("Meet by the lake")
         .first()
         .click();
-      await g.keyboard.press("End");
+      await g.keyboard.press(workspace.keys.lineEnd);
       await g.keyboard.insertText(" at six.");
+      await g
+        .locator(".bn-editor")
+        .getByText("Meet by the lake at six.")
+        .first()
+        .waitFor();
       await g.keyboard.press("Enter");
       await g.keyboard.insertText("Bring tea.");
       await p.locator(".bn-editor").getByText("Bring tea.").waitFor();
