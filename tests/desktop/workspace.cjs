@@ -21,6 +21,9 @@ async function workspace(scenario, options = {}) {
     const external = [];
     await p.route("**/*", (route) => {
       const url = new URL(route.request().url());
+      // WebKit routes object URLs for media through this handler. The browser
+      // owns the bytes, and the embedded origin is not a path in dist.
+      if (url.protocol === "blob:") return route.continue();
       if (url.origin !== "https://mdt.test") {
         external.push(url.href);
         return route.fulfill({ contentType: "text/html", body: "provider" });
@@ -627,6 +630,11 @@ async function workspace(scenario, options = {}) {
     await key("ArrowLeft");
     const offset = await editor.evaluate((el) => el.selectionStart);
     await key("Escape");
+    await editor.waitFor({ state: "detached" });
+    assert.ok(
+      await nested.evaluate((button) => button.closest("dialog").open),
+      "Dismissing a reply twice must leave the conversation open",
+    );
     await nested.click();
     await editor.waitFor();
     assert.equal(await editor.evaluate((el) => el.selectionStart), offset);
